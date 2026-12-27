@@ -35,7 +35,7 @@ class StatusTab extends StatelessWidget {
             leading: Stack(
               children: [
                 AppAvatar(url: me.avatar, radius: 28),
-                Positioned(
+                const Positioned(
                   bottom: 0,
                   left: 0,
                   child: CircleAvatar(
