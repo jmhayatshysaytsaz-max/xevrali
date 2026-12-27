@@ -47,6 +47,13 @@ jobs:
       - name: Resolve Flutter dependencies
         run: flutter pub get
 
+      - name: Configure local Android and Flutter SDK paths
+        shell: bash
+        run: |
+          FLUTTER_BIN="$(command -v flutter)"
+          FLUTTER_SDK="$(dirname "$(dirname "$(readlink -f "$FLUTTER_BIN")")")"
+          printf 'flutter.sdk=%s\nsdk.dir=%s\n' "$FLUTTER_SDK" "$ANDROID_SDK_ROOT" > android/local.properties
+
       - name: Generate missing Gradle wrapper
         working-directory: android
         run: gradle wrapper --gradle-version 8.7
