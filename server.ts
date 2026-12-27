@@ -20,7 +20,7 @@ import {
   revokeSession,
   saveStore,
   verifyPassword,
-} from './server/store.ts';
+} from './store.ts';
 import type {
   AdminPermissionKey,
   StoredAdminPermissions,
@@ -30,8 +30,8 @@ import type {
   StoredMemberRestriction,
   StoredMessage,
   StoredUser,
-} from './server/store.ts';
-import { resolveSafeUploadedFile, saveDataUrlAsMedia, saveUploadedMedia } from './server/media.ts';
+} from './store.ts';
+import { resolveSafeUploadedFile, saveDataUrlAsMedia, saveUploadedMedia } from './media.ts';
 import {
   checkGroupMessageAllowed,
   getActiveMemberRestriction,
@@ -41,7 +41,7 @@ import {
   RealtimeHub,
   recordGroupAudit,
   sanitizeUserPublic,
-} from './server/realtime.ts';
+} from './realtime.ts';
 
 const ADMIN_PERMISSION_KEYS: AdminPermissionKey[] = [
   'addMembers',

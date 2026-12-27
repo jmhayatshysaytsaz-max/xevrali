@@ -1,39 +1,59 @@
-# Xevrali (زِورالی) — Native Flutter Android & iOS Client
+# ZIRULI (زِورالی)
 
-Shared Flutter + Dart mobile application connecting to the Xevrali Express backend (`server.ts`).
+Messaging application by **BAHRAM DIGITAL**.
 
-## Backend Connection
+This repository currently contains:
+- A Flutter Android/iOS client (Dart sources under `lib/`).
+- An Express + WebSocket backend (`server.ts`, `store.ts`, `realtime.ts`, `media.ts`).
+- A React/Vite web client.
 
-By default the mobile app targets:
-`https://ais-pre-eca6i2shushpscqrzpnpuv-1020882385750.europe-west2.run.app`
+## Flutter client
 
-Override at build/run time with:
+Run these commands from the repository root:
+
 ```bash
-flutter run --dart-define=API_BASE_URL=http://10.0.2.2:3000
+flutter pub get
+flutter analyze
+flutter test
+flutter run --target lib/main.dart
 ```
 
-## Android (APK & AAB)
+Android release builds (once the Android platform project is configured):
 
-1. Ensure Flutter SDK (3.22+), JDK 17, and Android SDK (API 35) are installed.
-2. Create `android/key.properties` for release signing (optional; falls back to debug signing if omitted).
-3. Build an installable APK or Play Store App Bundle (AAB):
 ```bash
-cd flutter_app
-flutter pub get
-flutter build apk --release --split-per-abi
+flutter build apk --release
 flutter build appbundle --release
 ```
-Outputs:
-- `build/app/outputs/flutter-apk/app-arm64-v8a-release.apk` (optimized for Samsung Galaxy A15 / modern ARM64 phones)
-- `build/app/outputs/bundle/release/app-release.aab`
 
-## iOS (Xcode, IPA, TestFlight & App Store)
+## Backend
 
-1. On macOS with Xcode 15+ and CocoaPods:
+Install dependencies and start the API:
+
 ```bash
-cd flutter_app
-flutter pub get
-cd ios && pod install && cd ..
-flutter build ipa --release --export-options-plist=ios/ExportOptions.plist
+npm install
+npm run start
 ```
-2. Open `ios/Runner.xcworkspace` in Xcode to set your Apple Developer Team & Bundle Identifier (`com.gapchat.app`), then archive and upload to TestFlight / App Store Connect.
+
+The server listens on port 3000 by default. Set `PORT` to override it.
+The optional Gemini endpoint requires `GEMINI_API_KEY`; never commit API keys.
+
+Health check: `GET /api/health`.
+
+## Web client
+
+Start the Vite development server in a separate terminal:
+
+```bash
+npm run dev:web
+```
+
+Build the web client:
+
+```bash
+npm run build
+```
+
+## Data and uploads
+
+The backend stores runtime data in the repository's `data/` directory.
+Keep runtime data and secrets out of Git; back up production data before deployment.
