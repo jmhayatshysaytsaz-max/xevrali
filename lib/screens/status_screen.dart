@@ -40,8 +40,8 @@ class StatusTab extends StatelessWidget {
                   left: 0,
                   child: CircleAvatar(
                     radius: 10,
-                    backgroundColor: const Color(0xFF075E54),
-                    child: const Icon(Icons.add, size: 14, color: Colors.white),
+                    backgroundColor: Color(0xFF075E54),
+                    child: Icon(Icons.add, size: 14, color: Colors.white),
                   ),
                 ),
               ],
