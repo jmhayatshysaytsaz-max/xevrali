@@ -717,7 +717,7 @@ class _GroupMembersScreenState extends State<GroupMembersScreen> with SingleTick
                                                 memberId: b.id1,
                                                 reinvite: val == 'unban_reinvite',
                                               );
-                                              if (!mounted) return;
+                                              if (!context.mounted) return;
                                               ScaffoldMessenger.of(context).showSnackBar(
                                                 SnackBar(
                                                   content: Text(
