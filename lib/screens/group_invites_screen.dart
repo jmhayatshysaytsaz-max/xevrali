@@ -164,7 +164,7 @@ class _GroupInvitesScreenState extends State<GroupInvitesScreen> {
                                   groupId: contact.id,
                                   expiresInHours: _inviteHours,
                                 );
-                                if (!mounted) return;
+                                if (!context.mounted) return;
                                 setState(() => _busy = false);
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(content: Text(err ?? 'لینک جدید جایگزین شد.')),
