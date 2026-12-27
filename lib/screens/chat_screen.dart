@@ -1451,10 +1451,10 @@ class _ChatScreenState extends State<ChatScreen> {
                                     if (msg.isFailed)
                                       const Row(
                                         mainAxisSize: MainAxisSize.min,
-                                        children: const [
-                                          const Icon(Icons.error_outline, size: 14, color: Colors.red),
-                                          const SizedBox(width: 4),
-                                          const Text(
+                                        children: [
+                                          Icon(Icons.error_outline, size: 14, color: Colors.red),
+                                          SizedBox(width: 4),
+                                          Text(
                                             'ارسال ناموفق • لمس برای تلاش مجدد',
                                             style: TextStyle(fontSize: 10, color: Colors.red),
                                           ),
