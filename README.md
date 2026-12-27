@@ -18,7 +18,7 @@ flutter test
 flutter run --target lib/main.dart
 ```
 
-Android release builds (once the Android platform project is configured):
+Android release builds are not ready yet: the Android source/configuration files have been restored, but the Gradle wrapper files are still missing. Generate/restore the Gradle wrapper before running these commands:
 
 ```bash
 flutter build apk --release
