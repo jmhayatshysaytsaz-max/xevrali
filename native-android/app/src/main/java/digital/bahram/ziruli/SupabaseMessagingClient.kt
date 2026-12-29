@@ -9,7 +9,7 @@ import org.json.JSONTokener
 import java.net.URLEncoder
 
 data class ZiruliConversation(val id: String, val title: String, val kind: String)
-data class ZiruliMessage(val id: String, val senderId: String, val body: String, val createdAt: String)
+data class ZiruliMessage(val id: String, val senderId: String, val body: String, val createdAt: String, val attachmentPath: String? = null)
 
 class SupabaseMessagingClient(private val baseUrl: String, private val publishableKey: String, private val accessToken: String) {
     private val http = OkHttpClient()
@@ -32,7 +32,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
     }
 
     fun loadMessages(conversationId: String): List<ZiruliMessage> {
-        val url = baseUrl.trimEnd('/') + "/rest/v1/messages?select=id,sender_id,body,created_at&conversation_id=eq.$conversationId&order=created_at.asc&limit=100"
+        val url = baseUrl.trimEnd('/') + "/rest/v1/messages?select=id,sender_id,body,created_at,metadata&conversation_id=eq.$conversationId&order=created_at.asc&limit=100"
         val req = auth(Request.Builder().url(url)).get().build()
         http.newCall(req).execute().use { response ->
             val raw = response.body?.string().orEmpty()
@@ -40,7 +40,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             val rows = JSONArray(raw)
             return (0 until rows.length()).mapNotNull { i ->
                 val row = rows.optJSONObject(i) ?: return@mapNotNull null
-                ZiruliMessage(row.optString("id"), row.optString("sender_id"), row.optString("body"), row.optString("created_at"))
+                ZiruliMessage(row.optString("id"), row.optString("sender_id"), row.optString("body"), row.optString("created_at"), row.optJSONObject("metadata")?.optString("path")?.takeIf { it.isNotBlank() })
             }
         }
     }
@@ -104,6 +104,21 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
 
     fun joinConversationByInvite(code: String): String =
         rpc("join_conversation_by_invite", JSONObject().put("p_code", code.trim()))
+
+    fun createSignedAttachmentUrl(objectPath: String): String {
+        val payload = JSONObject().put("expiresIn", 3600).toString()
+        val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/storage/v1/object/sign/ziruli-media/$objectPath"))
+            .header("Content-Type", "application/json")
+            .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        http.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "دریافت لینک فایل ناموفق بود (${response.code}). $raw" }
+            val signed = JSONObject(raw).optString("signedURL")
+            check(signed.isNotBlank()) { "لینک امن فایل دریافت نشد." }
+            return if (signed.startsWith("http")) signed else baseUrl.trimEnd('/') + signed
+        }
+    }
 
     fun sendAttachment(
         conversationId: String,
