@@ -38,7 +38,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
     }
 
     fun loadMessages(conversationId: String): List<ZiruliMessage> {
-        val url = baseUrl.trimEnd('/') + "/rest/v1/messages?select=id,sender_id,body,created_at,metadata,edited_at,deleted_at&conversation_id=eq.$conversationId&order=created_at.asc&limit=100"
+        val url = baseUrl.trimEnd('/') + "/rest/v1/messages?select=id,sender_id,body,created_at,metadata,edited_at,deleted_at&conversation_id=eq.$conversationId&order=created_at.desc&limit=100"
         val req = auth(Request.Builder().url(url)).get().build()
         http.newCall(req).execute().use { response ->
             val raw = response.body?.string().orEmpty()
@@ -47,7 +47,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             return (0 until rows.length()).mapNotNull { i ->
                 val row = rows.optJSONObject(i) ?: return@mapNotNull null
                 ZiruliMessage(row.optString("id"), row.optString("sender_id"), row.optString("body"), row.optString("created_at"), row.optJSONObject("metadata")?.optString("path")?.takeIf { it.isNotBlank() }, row.optString("edited_at").takeIf { it.isNotBlank() && it != "null" }, row.optString("deleted_at").takeIf { it.isNotBlank() && it != "null" })
-            }
+            }.reversed()
         }
     }
 
