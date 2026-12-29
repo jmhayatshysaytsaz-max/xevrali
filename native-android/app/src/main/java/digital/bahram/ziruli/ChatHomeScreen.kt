@@ -218,6 +218,16 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                                 } else Modifier
                             )
                         )
+                        if (message.deletedAt == null) {
+                            Button(onClick = {
+                                scope.launch {
+                                    try {
+                                        withContext(Dispatchers.IO) { client.toggleReaction(message.id, userId) }
+                                        status = "واکنش ثبت شد."
+                                    } catch (e: Exception) { status = e.message ?: "ثبت واکنش ناموفق بود" }
+                                }
+                            }) { Text("❤️") }
+                        }
                         if (message.senderId == userId && message.deletedAt == null) {
                             if (editingMessageId == message.id) {
                                 OutlinedTextField(
