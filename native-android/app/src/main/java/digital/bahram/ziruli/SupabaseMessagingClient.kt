@@ -6,6 +6,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
+import java.net.URLEncoder
 
 data class ZiruliConversation(val id: String, val title: String, val kind: String)
 data class ZiruliMessage(val id: String, val senderId: String, val body: String, val createdAt: String)
@@ -76,6 +77,19 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             val raw = response.body?.string().orEmpty()
             check(response.isSuccessful) { "تغییر شناسه ناموفق بود (${response.code}). $raw" }
         }
+    }
+
+    fun createDirectConversationByHandle(handle: String): String {
+        val encoded = URLEncoder.encode(handle.trim().removePrefix("@"), "UTF-8")
+        val url = baseUrl.trimEnd('/') + "/rest/v1/profiles?select=id&handle=eq.$encoded"
+        val req = auth(Request.Builder().url(url)).get().build()
+        val userId = http.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "جستجوی شناسه ناموفق بود (${response.code}). $raw" }
+            JSONArray(raw).optJSONObject(0)?.optString("id").orEmpty()
+        }
+        check(userId.isNotBlank()) { "این شناسه پیدا نشد." }
+        return createDirectConversation(userId)
     }
 
     fun createDirectConversation(otherUserId: String): String =
