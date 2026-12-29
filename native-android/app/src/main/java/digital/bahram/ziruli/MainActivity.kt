@@ -22,6 +22,7 @@ class MainActivity : ComponentActivity() {
         val prefs = getSharedPreferences("ziruli_session", MODE_PRIVATE)
         val authClient = SupabaseAuthClient(applicationContext)
         setContent {
+            val scope = rememberCoroutineScope()
             var accessToken by remember { mutableStateOf("") }
             var userId by remember { mutableStateOf("") }
             var restoring by remember { mutableStateOf(true) }
@@ -56,9 +57,13 @@ class MainActivity : ComponentActivity() {
                             userId = userId,
                             accessToken = accessToken,
                             onSignOut = {
-                                prefs.edit().clear().apply()
-                                accessToken = ""
-                                userId = ""
+                                val tokenToRevoke = accessToken
+                                scope.launch {
+                                    try { withContext(Dispatchers.IO) { authClient.signOut(tokenToRevoke) } }
+                                    catch (_: Exception) { prefs.edit().clear().apply() }
+                                    accessToken = ""
+                                    userId = ""
+                                }
                             }
                         )
                         else -> AuthScreen(client = authClient) { result ->
