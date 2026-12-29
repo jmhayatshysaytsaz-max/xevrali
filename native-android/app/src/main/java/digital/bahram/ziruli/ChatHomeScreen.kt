@@ -62,7 +62,10 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                             ?: throw IllegalStateException("خواندن فایل ممکن نشد.")
                     }
                     withContext(Dispatchers.IO) { client.sendAttachment(target.id, userId, fileName, mimeType, bytes) }
-                    refreshMessages(target)
+                    val refreshed = withContext(Dispatchers.IO) { client.loadMessages(target.id) }
+                    messages = refreshed
+                    try { withContext(Dispatchers.IO) { client.markMessagesRead(refreshed, userId) } }
+                    catch (_: Exception) { }
                     status = "فایل ارسال شد."
                 } catch (e: Exception) { status = e.message ?: "ارسال فایل ناموفق بود" }
             }
