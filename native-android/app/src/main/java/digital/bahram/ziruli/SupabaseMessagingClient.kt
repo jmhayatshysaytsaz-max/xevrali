@@ -56,6 +56,28 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         }
     }
 
+    fun loadMyHandle(userId: String): String? {
+        val url = baseUrl.trimEnd('/') + "/rest/v1/profiles?select=handle&id=eq.$userId"
+        val req = auth(Request.Builder().url(url)).get().build()
+        http.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "دریافت شناسه ناموفق بود (${response.code}). $raw" }
+            val rows = JSONArray(raw)
+            return if (rows.length() == 0) null else rows.optJSONObject(0)?.optString("handle")
+        }
+    }
+
+    fun changeMyHandle(newHandle: String) {
+        val body = JSONObject().put("p_new_handle", newHandle.trim())
+            .toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+        val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/rpc/change_my_handle"))
+            .header("Content-Type", "application/json").post(body).build()
+        http.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "تغییر شناسه ناموفق بود (${response.code}). $raw" }
+        }
+    }
+
     fun createDirectConversation(otherUserId: String): String =
         rpc("create_direct_conversation", JSONObject().put("p_other_user", otherUserId.trim()))
 
