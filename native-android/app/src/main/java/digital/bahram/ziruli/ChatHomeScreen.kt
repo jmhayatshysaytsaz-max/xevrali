@@ -38,6 +38,8 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     var messages by remember { mutableStateOf<List<ZiruliMessage>>(emptyList()) }
     var selected by remember { mutableStateOf<ZiruliConversation?>(null) }
     var draft by remember { mutableStateOf("") }
+    var editingMessageId by remember { mutableStateOf<String?>(null) }
+    var editDraft by remember { mutableStateOf("") }
     var targetUserId by remember { mutableStateOf("") }
     var groupTitle by remember { mutableStateOf("") }
     var inviteCode by remember { mutableStateOf("") }
@@ -197,23 +199,64 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                 if (inviteResult.isNotBlank()) Text("کد دعوت: $inviteResult", color = Color(0xFF9FE3C8))
             }
             LazyColumn(Modifier.weight(1f, fill = true)) {
-                items(messages) { message ->
-                    Text(
-                        (if (message.senderId == userId) "من: " else "مخاطب: ") +
-                            (if (message.attachmentPath != null) "📎 " else "") + message.body +
-                            (if (message.attachmentPath != null) "  • دانلود" else ""),
-                        color = if (message.senderId == userId) Color(0xFF9FE3C8) else Color.White,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp).then(
-                            if (message.attachmentPath != null) Modifier.clickable {
-                                scope.launch {
-                                    try {
-                                        val url = withContext(Dispatchers.IO) { client.createSignedAttachmentUrl(message.attachmentPath) }
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                                    } catch (e: Exception) { status = e.message ?: "بازکردن فایل ناموفق بود" }
-                                }
-                            } else Modifier
+                items(messages, key = { it.id }) { message ->
+                    Column(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
+                        Text(
+                            (if (message.senderId == userId) "من: " else "مخاطب: ") +
+                                (if (message.deletedAt != null) "این پیام حذف شده است" else
+                                    (if (message.attachmentPath != null) "📎 " else "") + message.body) +
+                                (if (message.editedAt != null && message.deletedAt == null) "  • ویرایش‌شده" else ""),
+                            color = if (message.senderId == userId) Color(0xFF9FE3C8) else Color.White,
+                            modifier = Modifier.fillMaxWidth().then(
+                                if (message.attachmentPath != null && message.deletedAt == null) Modifier.clickable {
+                                    scope.launch {
+                                        try {
+                                            val url = withContext(Dispatchers.IO) { client.createSignedAttachmentUrl(message.attachmentPath) }
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                        } catch (e: Exception) { status = e.message ?: "بازکردن فایل ناموفق بود" }
+                                    }
+                                } else Modifier
+                            )
                         )
-                    )
+                        if (message.senderId == userId && message.deletedAt == null) {
+                            if (editingMessageId == message.id) {
+                                OutlinedTextField(
+                                    value = editDraft,
+                                    onValueChange = { editDraft = it },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = { Text("ویرایش پیام") }
+                                )
+                                Row {
+                                    Button(onClick = {
+                                        val updated = editDraft.trim()
+                                        scope.launch {
+                                            try {
+                                                withContext(Dispatchers.IO) { client.editMessage(message.id, updated) }
+                                                editingMessageId = null
+                                                editDraft = ""
+                                                refreshMessages(selected!!)
+                                                status = "پیام ویرایش شد."
+                                            } catch (e: Exception) { status = e.message ?: "ویرایش پیام ناموفق بود" }
+                                        }
+                                    }, enabled = editDraft.isNotBlank()) { Text("ذخیره") }
+                                    Button(onClick = { editingMessageId = null; editDraft = "" }) { Text("لغو") }
+                                }
+                            } else {
+                                Row {
+                                    Button(onClick = { editingMessageId = message.id; editDraft = message.body }) { Text("ویرایش") }
+                                    Button(onClick = {
+                                        scope.launch {
+                                            try {
+                                                withContext(Dispatchers.IO) { client.deleteMessage(message.id) }
+                                                refreshMessages(selected!!)
+                                                status = "پیام حذف شد."
+                                            } catch (e: Exception) { status = e.message ?: "حذف پیام ناموفق بود" }
+                                        }
+                                    }) { Text("حذف") }
+                                }
+                            }
+                        }
+                    }
                 }
             }
             Row(Modifier.fillMaxWidth()) {
