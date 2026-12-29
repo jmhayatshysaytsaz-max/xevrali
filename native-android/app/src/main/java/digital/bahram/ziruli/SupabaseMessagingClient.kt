@@ -18,6 +18,8 @@ data class ZiruliMessage(val id: String, val senderId: String, val body: String,
 class SupabaseMessagingClient(private val baseUrl: String, private val publishableKey: String, private val accessToken: String) {
     private val http = OkHttpClient()
     private fun auth(request: Request.Builder) = request.header("apikey", publishableKey).header("Authorization", "Bearer $accessToken")
+    private fun nowIsoUtc(): String = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
+        .apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
 
     fun loadConversations(userId: String): List<ZiruliConversation> {
         val url = baseUrl.trimEnd('/') + "/rest/v1/conversation_members?select=conversation_id,conversations(id,kind,title,last_message_at)&user_id=eq.$userId"
@@ -240,7 +242,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
     fun editMessage(messageId: String, newText: String) {
         require(newText.isNotBlank()) { "متن پیام نمی‌تواند خالی باشد." }
         val payload = JSONObject().put("body", newText.trim())
-            .put("edited_at", java.time.Instant.now().toString()).toString()
+            .put("edited_at", nowIsoUtc()).toString()
         val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/messages?id=eq.$messageId"))
             .header("Content-Type", "application/json")
             .header("Prefer", "return=minimal")
@@ -252,7 +254,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
     }
 
     fun deleteMessage(messageId: String) {
-        val payload = JSONObject().put("deleted_at", java.time.Instant.now().toString())
+        val payload = JSONObject().put("deleted_at", nowIsoUtc())
             .put("body", "این پیام حذف شده است").toString()
         val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/messages?id=eq.$messageId"))
             .header("Content-Type", "application/json")
