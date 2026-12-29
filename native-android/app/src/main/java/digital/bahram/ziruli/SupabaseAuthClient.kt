@@ -11,7 +11,7 @@ class SupabaseAuthClient(context: Context) {
     private val appContext = context.applicationContext
     private val http = OkHttpClient()
 
-    data class AuthResult(val accessToken: String, val refreshToken: String, val email: String)
+    data class AuthResult(val accessToken: String, val refreshToken: String, val email: String, val userId: String)
 
     fun signIn(email: String, password: String): AuthResult =
         authenticate("token?grant_type=password", email, password)
@@ -48,6 +48,7 @@ class SupabaseAuthClient(context: Context) {
             val json = JSONObject(raw)
             val access = json.optString("access_token")
             val refresh = json.optString("refresh_token")
+            val userId = json.optJSONObject("user")?.optString("id").orEmpty()
             if (access.isBlank()) {
                 throw IllegalStateException("حساب ساخته شد؛ اما هنوز نشست ورود دریافت نشده است. ایمیل را تأیید کن و سپس وارد شو.")
             }
@@ -56,8 +57,9 @@ class SupabaseAuthClient(context: Context) {
                 .putString("access_token", access)
                 .putString("refresh_token", refresh)
                 .putString("email", email.trim())
+                .putString("user_id", userId)
                 .apply()
-            return AuthResult(access, refresh, email.trim())
+            return AuthResult(access, refresh, email.trim(), userId)
         }
     }
 }
