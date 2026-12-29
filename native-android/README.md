@@ -24,6 +24,10 @@ gradle :app:assembleDebug
 
 GitHub Actions workflow: `.github/workflows/ziruli-android.yml`. It installs Android SDK 36, builds a debug APK, and uploads the APK as an artifact. The workflow has not yet been observed completing successfully; no APK artifact is confirmed.
 
+## Supabase migrations
+
+The hosted project currently has 13 migration entries. This repository now includes the eight later migrations with their matching Supabase version timestamps. The first five baseline migrations (core schema, RPC permission lockdown, private RLS helpers, storage/realtime, and group/message triggers) were applied before migration files were added and still need to be exported into this repository for a fully reproducible fresh deployment.
+
 ## Supabase configuration
 
 The app is configured with the ZIRULI Supabase project URL and its public publishable key. The key is client-safe and must remain protected by Row Level Security. Never place a service-role or secret key in the Android app.
