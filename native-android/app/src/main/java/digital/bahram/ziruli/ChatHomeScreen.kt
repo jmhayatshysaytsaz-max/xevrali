@@ -1,4 +1,8 @@
 package digital.bahram.ziruli
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.provider.OpenableColumns
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -40,6 +44,27 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     var status by remember { mutableStateOf("در حال دریافت گفتگوها…") }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val target = selected
+        if (uri != null && target != null) {
+            scope.launch {
+                try {
+                    val fileName = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else "attachment" }
+                        ?: "attachment"
+                    val mimeType = context.contentResolver.getType(uri) ?: "application/octet-stream"
+                    val bytes = withContext(Dispatchers.IO) {
+                        context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                            ?: throw IllegalStateException("خواندن فایل ممکن نشد.")
+                    }
+                    withContext(Dispatchers.IO) { client.sendAttachment(target.id, userId, fileName, mimeType, bytes) }
+                    refreshMessages(target)
+                    status = "فایل ارسال شد."
+                } catch (e: Exception) { status = e.message ?: "ارسال فایل ناموفق بود" }
+            }
+        }
+    }
 
     fun refreshConversations() {
         scope.launch {
@@ -158,6 +183,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
             Row(Modifier.fillMaxWidth()) {
                 OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f),
                     label = { Text("پیام") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text))
+                Button(onClick = { attachmentPicker.launch(arrayOf("*/*")) }) { Text("پیوست") }
                 Button(onClick = {
                     val target = selected ?: return@Button
                     val text = draft.trim()
