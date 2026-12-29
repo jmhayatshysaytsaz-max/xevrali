@@ -31,6 +31,8 @@ class MainActivity : ComponentActivity() {
                         accessToken = session.accessToken
                         userId = session.userId
                     }
+                } catch (_: Exception) {
+                    // Keep the sign-in screen available if the network is temporarily unavailable.
                 } finally {
                     restoring = false
                 }
