@@ -12,6 +12,9 @@ This is the Kotlin + Jetpack Compose Android client foundation. Existing Flutter
 - User handle display and server-enforced seven-day change cooldown.
 - Private file upload/download links for supported MIME types; 20 MB maximum, matching the private `ziruli-media` bucket.
 - Message read receipts.
+- Edit and soft-delete own messages (server RLS limits updates to the message author).
+- Toggle a heart reaction on messages.
+- Server-side Supabase logout with local session cleanup.
 - Automatic message refresh polling while a conversation is open (6-second interval). This is a temporary fallback, not a Supabase Realtime websocket subscription.
 
 ## Build
@@ -26,7 +29,7 @@ GitHub Actions workflow: `.github/workflows/ziruli-android.yml`. It installs And
 
 ## Supabase migrations
 
-The hosted project currently has 13 migration entries. This repository now includes the nine later migrations with their matching Supabase version timestamps. The first five baseline migrations (core schema, RPC permission lockdown, private RLS helpers, storage/realtime, and group/message triggers) were applied before migration files were added and still need to be exported into this repository for a fully reproducible fresh deployment.
+The hosted project currently has 14 migration entries. This repository now includes the nine later migrations with their matching Supabase version timestamps. The first five baseline migrations (core schema, RPC permission lockdown, private RLS helpers, storage/realtime, and group/message triggers) were applied before migration files were added and still need to be exported into this repository for a fully reproducible fresh deployment.
 
 ## Supabase configuration
 
@@ -37,7 +40,7 @@ The app is configured with the ZIRULI Supabase project URL and its public publis
 - Google OAuth and password recovery (requires provider configuration).
 - True Supabase Realtime subscriptions (current screen polls every six seconds).
 - Push notifications via Firebase Cloud Messaging (requires Firebase project configuration).
-- Full feature parity with the previous client: reactions, polls, message editing/deletion/forwarding, typing/presence, admin controls, profile media, and privacy settings.
+- Full feature parity with the previous client: polls, message forwarding, typing/presence, admin controls, profile media, and privacy settings. Message reactions and own-message edit/soft-delete have initial native UI support.
 - Full media preview/player experience and camera/microphone capture.
 - Unit/integration tests, successful cloud build, and physical Galaxy A15 two-device acceptance test.
 - Release signing and production AAB/APK.
