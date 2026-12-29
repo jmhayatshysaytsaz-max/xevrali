@@ -1,23 +1,41 @@
 # ZIRULI native Android client
 
-This directory begins the Kotlin + Jetpack Compose Android client. Existing Flutter, web, and Express files remain untouched while the native client is migrated feature by feature.
+This is the Kotlin + Jetpack Compose Android client foundation. Existing Flutter, web, and Express files remain in the repository as migration references; the Android target is native Kotlin and does not use a WebView.
+
+## Implemented in this branch
+
+- Supabase email/password sign-up and sign-in; Gmail addresses work as email addresses, but Google OAuth is not configured.
+- Refresh-token session restoration and local sign-out.
+- Online conversation list and text message send/read.
+- Direct conversations started by a public user handle.
+- Group creation, invite-code creation, and joining by invite.
+- User handle display and server-enforced seven-day change cooldown.
+- Private file upload/download links for supported MIME types; 20 MB maximum, matching the private `ziruli-media` bucket.
+- Message read receipts.
+- Automatic message refresh polling while a conversation is open (6-second interval). This is a temporary fallback, not a Supabase Realtime websocket subscription.
 
 ## Build
+
 Requires JDK 17, Android SDK 36, and Gradle 8.13.
+
 ```bash
 gradle :app:assembleDebug
 ```
-The GitHub Actions workflow `.github/workflows/ziruli-android.yml` builds and uploads a debug APK artifact.
+
+GitHub Actions workflow: `.github/workflows/ziruli-android.yml`. It installs Android SDK 36, builds a debug APK, and uploads the APK as an artifact. The workflow has not yet been observed completing successfully; no APK artifact is confirmed.
 
 ## Supabase configuration
-Provide Gradle properties `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` at build time; never commit credentials. The publishable key is intended for client apps and must be protected by RLS. Never place a service-role or secret key in the Android app.
 
-Current implementation includes email/password sign-up and sign-in against Supabase Auth. Gmail addresses can be used as email addresses; Google OAuth is not yet configured. The current screen is a foundation only and does not yet load conversations or messages.
+The app is configured with the ZIRULI Supabase project URL and its public publishable key. The key is client-safe and must remain protected by Row Level Security. Never place a service-role or secret key in the Android app.
 
-## Remaining migration work
-- Persist and refresh auth sessions; implement logout and account recovery.
-- Add Google OAuth after Google OAuth client configuration is supplied.
-- Map existing chat/group features to the Supabase schema and implement repositories.
-- Add realtime subscriptions, media upload/download, and push notifications (requires Firebase/FCM project credentials).
-- Port all remaining Flutter screens and behavior to native Compose.
-- Run automated tests and a physical Galaxy A15 acceptance test.
+## Remaining work / not yet verified
+
+- Google OAuth and password recovery (requires provider configuration).
+- True Supabase Realtime subscriptions (current screen polls every six seconds).
+- Push notifications via Firebase Cloud Messaging (requires Firebase project configuration).
+- Full feature parity with the previous client: reactions, polls, message editing/deletion/forwarding, typing/presence, admin controls, profile media, and privacy settings.
+- Full media preview/player experience and camera/microphone capture.
+- Unit/integration tests, successful cloud build, and physical Galaxy A15 two-device acceptance test.
+- Release signing and production AAB/APK.
+
+Do not treat this foundation as a release-ready messenger until the outstanding work and device tests are completed.
