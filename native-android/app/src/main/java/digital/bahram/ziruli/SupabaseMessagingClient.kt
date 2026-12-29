@@ -98,7 +98,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         require(bytes.isNotEmpty()) { "فایل خالی است." }
         require(bytes.size <= 20 * 1024 * 1024) { "حداکثر حجم فایل ۲۰ مگابایت است." }
         val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(100).ifBlank { "attachment" }
-        val objectPath = "$userId/${System.currentTimeMillis()}_$safeName"
+        val objectPath = "$conversationId/$userId/${System.currentTimeMillis()}_$safeName"
         val uploadBody = bytes.toRequestBody(mimeType.toMediaType())
         val upload = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/storage/v1/object/ziruli-media/$objectPath"))
             .header("Content-Type", mimeType)
