@@ -118,13 +118,13 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
             Text("گفتگوهای من", color = Color.White, modifier = Modifier.padding(vertical = 12.dp))
             Button(onClick = { refreshConversations() }, enabled = !busy) { Text("به‌روزرسانی") }
             OutlinedTextField(value = targetUserId, onValueChange = { targetUserId = it },
-                modifier = Modifier.fillMaxWidth(), label = { Text("شناسه کاربر برای گفتگوی جدید") }, singleLine = true)
+                modifier = Modifier.fillMaxWidth(), label = { Text("شناسه کاربر برای گفتگوی جدید (مثلاً @bahram)") }, singleLine = true)
             Button(onClick = {
                 val target = targetUserId.trim()
                 if (target.isNotBlank()) scope.launch {
                     busy = true
                     try {
-                        withContext(Dispatchers.IO) { client.createDirectConversation(target) }
+                        withContext(Dispatchers.IO) { client.createDirectConversationByHandle(target) }
                         targetUserId = ""
                         refreshConversations()
                     } catch (e: Exception) { status = e.message ?: "ساخت گفتگو ناموفق بود" }
