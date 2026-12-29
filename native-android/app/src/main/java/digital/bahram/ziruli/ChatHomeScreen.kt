@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
@@ -32,6 +31,9 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     var messages by remember { mutableStateOf<List<ZiruliMessage>>(emptyList()) }
     var selected by remember { mutableStateOf<ZiruliConversation?>(null) }
     var draft by remember { mutableStateOf("") }
+    var targetUserId by remember { mutableStateOf("") }
+    var groupTitle by remember { mutableStateOf("") }
+    var inviteCode by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("در حال دریافت گفتگوها…") }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -62,6 +64,48 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
         if (selected == null) {
             Text("گفتگوهای من", color = Color.White, modifier = Modifier.padding(vertical = 12.dp))
             Button(onClick = { refreshConversations() }, enabled = !busy) { Text("به‌روزرسانی") }
+            OutlinedTextField(value = targetUserId, onValueChange = { targetUserId = it },
+                modifier = Modifier.fillMaxWidth(), label = { Text("شناسه کاربر برای گفتگوی جدید") }, singleLine = true)
+            Button(onClick = {
+                val target = targetUserId.trim()
+                if (target.isNotBlank()) scope.launch {
+                    busy = true
+                    try {
+                        withContext(Dispatchers.IO) { client.createDirectConversation(target) }
+                        targetUserId = ""
+                        refreshConversations()
+                    } catch (e: Exception) { status = e.message ?: "ساخت گفتگو ناموفق بود" }
+                    finally { busy = false }
+                }
+            }, enabled = targetUserId.isNotBlank() && !busy) { Text("شروع گفتگوی خصوصی") }
+            OutlinedTextField(value = groupTitle, onValueChange = { groupTitle = it },
+                modifier = Modifier.fillMaxWidth(), label = { Text("نام گروه جدید") }, singleLine = true)
+            Button(onClick = {
+                val title = groupTitle.trim()
+                if (title.isNotBlank()) scope.launch {
+                    busy = true
+                    try {
+                        withContext(Dispatchers.IO) { client.createGroupConversation(title) }
+                        groupTitle = ""
+                        refreshConversations()
+                    } catch (e: Exception) { status = e.message ?: "ساخت گروه ناموفق بود" }
+                    finally { busy = false }
+                }
+            }, enabled = groupTitle.isNotBlank() && !busy) { Text("ساخت گروه") }
+            OutlinedTextField(value = inviteCode, onValueChange = { inviteCode = it },
+                modifier = Modifier.fillMaxWidth(), label = { Text("کد دعوت گروه") }, singleLine = true)
+            Button(onClick = {
+                val code = inviteCode.trim()
+                if (code.isNotBlank()) scope.launch {
+                    busy = true
+                    try {
+                        withContext(Dispatchers.IO) { client.joinConversationByInvite(code) }
+                        inviteCode = ""
+                        refreshConversations()
+                    } catch (e: Exception) { status = e.message ?: "پیوستن به گروه ناموفق بود" }
+                    finally { busy = false }
+                }
+            }, enabled = inviteCode.isNotBlank() && !busy) { Text("پیوستن به گروه") }
             LazyColumn {
                 items(conversations) { conversation ->
                     Column(Modifier.fillMaxWidth().clickable { selected = conversation; refreshMessages(conversation) }.padding(vertical = 14.dp)) {
