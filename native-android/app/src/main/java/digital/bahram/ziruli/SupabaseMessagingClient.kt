@@ -5,6 +5,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import org.json.JSONTokener
 
 data class ZiruliConversation(val id: String, val title: String, val kind: String)
 data class ZiruliMessage(val id: String, val senderId: String, val body: String, val createdAt: String)
@@ -42,6 +43,28 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             }
         }
     }
+
+    private fun rpc(name: String, payload: JSONObject): String {
+        val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+        val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/rpc/$name"))
+            .header("Content-Type", "application/json")
+            .post(body).build()
+        http.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "عملیات ناموفق بود (${response.code}). $raw" }
+            return JSONTokener(raw).nextValue().toString().trim('"')
+        }
+    }
+
+    fun createDirectConversation(otherUserId: String): String =
+        rpc("create_direct_conversation", JSONObject().put("p_other_user", otherUserId.trim()))
+
+    fun createGroupConversation(title: String): String =
+        rpc("create_group_conversation", JSONObject().put("p_title", title.trim())
+            .put("p_kind", "group").put("p_description", ""))
+
+    fun joinConversationByInvite(code: String): String =
+        rpc("join_conversation_by_invite", JSONObject().put("p_code", code.trim()))
 
     fun sendText(conversationId: String, userId: String, text: String) {
         val payload = JSONObject().put("conversation_id", conversationId).put("sender_id", userId)
