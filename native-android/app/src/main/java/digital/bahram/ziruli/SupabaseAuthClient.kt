@@ -19,6 +19,40 @@ class SupabaseAuthClient(context: Context) {
     fun signUp(email: String, password: String): AuthResult =
         authenticate("signup", email, password)
 
+    fun refreshSession(): AuthResult? {
+        val prefs = appContext.getSharedPreferences("ziruli_session", Context.MODE_PRIVATE)
+        val refreshToken = prefs.getString("refresh_token", null) ?: return null
+        val baseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
+        val publishableKey = BuildConfig.SUPABASE_PUBLISHABLE_KEY
+        if (!baseUrl.startsWith("https://") || publishableKey.isBlank()) return null
+        val payload = JSONObject().put("refresh_token", refreshToken).toString()
+        val request = Request.Builder()
+            .url("$baseUrl/auth/v1/token?grant_type=refresh_token")
+            .header("apikey", publishableKey)
+            .header("Authorization", "Bearer $publishableKey")
+            .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        http.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                prefs.edit().clear().apply()
+                return null
+            }
+            val json = JSONObject(raw)
+            val access = json.optString("access_token")
+            val newRefresh = json.optString("refresh_token")
+            val userId = json.optJSONObject("user")?.optString("id")
+                ?.takeIf { it.isNotBlank() } ?: prefs.getString("user_id", "").orEmpty()
+            val email = json.optJSONObject("user")?.optString("email")
+                ?.takeIf { it.isNotBlank() } ?: prefs.getString("email", "").orEmpty()
+            if (access.isBlank() || userId.isBlank()) return null
+            prefs.edit().putString("access_token", access)
+                .putString("refresh_token", newRefresh.ifBlank { refreshToken })
+                .putString("user_id", userId).putString("email", email).apply()
+            return AuthResult(access, newRefresh, email, userId)
+        }
+    }
+
     private fun authenticate(path: String, email: String, password: String): AuthResult {
         val baseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
         val publishableKey = BuildConfig.SUPABASE_PUBLISHABLE_KEY
