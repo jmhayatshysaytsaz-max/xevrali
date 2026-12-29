@@ -57,3 +57,10 @@ npm run build
 
 The backend stores runtime data in the repository's `data/` directory.
 Keep runtime data and secrets out of Git; back up production data before deployment.
+
+
+## Native Android migration (in progress)
+
+The new `native-android/` directory is the Kotlin + Jetpack Compose migration target. It now contains a native sign-in/sign-up entry point and an initial Supabase-backed conversation/message screen. The previous Flutter, React/Vite, and Express code is retained as the feature reference during migration; it is not the final Android architecture.
+
+A GitHub Actions workflow is provided at `.github/workflows/ziruli-android.yml` to build a debug APK artifact. A successful build and artifact have **not** yet been verified. Google OAuth, session refresh/recovery, realtime subscriptions, media, push notifications, complete feature parity, and device testing remain outstanding.
