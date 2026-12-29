@@ -7,6 +7,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.net.URLEncoder
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 
 data class ZiruliConversation(val id: String, val title: String, val kind: String)
 data class ZiruliMessage(val id: String, val senderId: String, val body: String, val createdAt: String, val attachmentPath: String? = null)
@@ -104,6 +108,27 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
 
     fun joinConversationByInvite(code: String): String =
         rpc("join_conversation_by_invite", JSONObject().put("p_code", code.trim()))
+
+    fun markMessagesRead(messages: List<ZiruliMessage>, userId: String) {
+        val unread = messages.filter { it.senderId != userId }
+        if (unread.isEmpty()) return
+        val stamp = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
+            .apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
+        val payload = JSONArray()
+        unread.forEach { message ->
+            payload.put(JSONObject().put("message_id", message.id).put("user_id", userId)
+                .put("delivered_at", stamp).put("read_at", stamp))
+        }
+        val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/message_receipts?on_conflict=message_id,user_id"))
+            .header("Content-Type", "application/json")
+            .header("Prefer", "resolution=merge-duplicates,return=minimal")
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        http.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "ثبت رسید خواندن پیام‌ها ناموفق بود (${response.code}). $raw" }
+        }
+    }
 
     fun createSignedAttachmentUrl(objectPath: String): String {
         val payload = JSONObject().put("expiresIn", 3600).toString()
