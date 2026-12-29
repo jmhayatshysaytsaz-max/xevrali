@@ -1,5 +1,10 @@
 name: ZIRULI Android CI
 
+concurrency:
+  group: ziruli-android-${{ github.ref }}
+  cancel-in-progress: true
+
+
 on:
   workflow_dispatch:
   push:
