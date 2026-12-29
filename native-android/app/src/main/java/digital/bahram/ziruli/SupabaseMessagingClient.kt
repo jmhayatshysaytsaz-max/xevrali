@@ -100,6 +100,13 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
     ) {
         require(bytes.isNotEmpty()) { "فایل خالی است." }
         require(bytes.size <= 20 * 1024 * 1024) { "حداکثر حجم فایل ۲۰ مگابایت است." }
+        val allowedMimeTypes = setOf(
+            "image/jpeg", "image/png", "image/webp", "image/gif",
+            "video/mp4", "video/webm", "audio/mpeg", "audio/mp4",
+            "audio/ogg", "audio/webm", "application/pdf", "text/plain",
+            "application/zip", "application/octet-stream"
+        )
+        require(mimeType in allowedMimeTypes) { "این نوع فایل فعلاً پشتیبانی نمی‌شود: $mimeType" }
         val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(100).ifBlank { "attachment" }
         val objectPath = "$conversationId/$userId/${System.currentTimeMillis()}_$safeName"
         val uploadBody = bytes.toRequestBody(mimeType.toMediaType())
