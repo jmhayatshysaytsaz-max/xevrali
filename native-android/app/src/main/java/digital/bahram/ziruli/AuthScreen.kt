@@ -28,7 +28,9 @@ import kotlinx.coroutines.withContext
 fun AuthScreen(client: SupabaseAuthClient, onAuthenticated: (SupabaseAuthClient.AuthResult) -> Unit) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var otp by remember { mutableStateOf("") }
     var isSignUp by remember { mutableStateOf(false) }
+    var awaitingOtp by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
@@ -39,47 +41,107 @@ fun AuthScreen(client: SupabaseAuthClient, onAuthenticated: (SupabaseAuthClient.
         verticalArrangement = Arrangement.Center
     ) {
         Text("ZIRULI", color = Color(0xFF00A878), style = MaterialTheme.typography.headlineLarge)
-        Text(if (isSignUp) "ساخت حساب با ایمیل" else "ورود به زیورالی", color = Color.White)
+        Text(
+            when {
+                awaitingOtp -> "تأیید ایمیل"
+                isSignUp -> "ساخت حساب با ایمیل"
+                else -> "ورود به زیورالی"
+            },
+            color = Color.White
+        )
+
         OutlinedTextField(
             value = email, onValueChange = { email = it },
             modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
             label = { Text("ایمیل (می‌توانی Gmail وارد کنی)") },
             singleLine = true,
+            enabled = !awaitingOtp,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
         )
-        OutlinedTextField(
-            value = password, onValueChange = { password = it },
-            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-            label = { Text("رمز عبور") },
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation()
-        )
-        Button(
-            onClick = {
-                message = ""
-                busy = true
-                scope.launch {
-                    try {
-                        val result = withContext(Dispatchers.IO) {
-                            if (isSignUp) client.signUp(email, password) else client.signIn(email, password)
-                        }
-                        onAuthenticated(result)
-                        message = "ورود موفق بود."
-                    } catch (error: Exception) {
-                        message = error.message ?: "خطای نامشخص"
-                    } finally {
-                        busy = false
+
+        if (awaitingOtp) {
+            OutlinedTextField(
+                value = otp,
+                onValueChange = { otp = it.filter(Char::isDigit).take(6) },
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                label = { Text("کد ۶ رقمی ارسال‌شده به ایمیل") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+            )
+            Button(
+                onClick = {
+                    busy = true
+                    message = ""
+                    scope.launch {
+                        try {
+                            val result = withContext(Dispatchers.IO) { client.verifySignupOtp(email, otp) }
+                            onAuthenticated(result)
+                        } catch (error: Exception) {
+                            message = error.message ?: "کد تأیید نشد."
+                        } finally { busy = false }
+                    }
+                },
+                enabled = !busy && otp.length == 6,
+                modifier = Modifier.fillMaxWidth().padding(top = 18.dp)
+            ) { if (busy) CircularProgressIndicator() else Text("تأیید ایمیل و ورود") }
+
+            TextButton(
+                enabled = !busy,
+                onClick = {
+                    busy = true
+                    message = ""
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) { client.resendSignupOtp(email) }
+                            message = "کد تازه ارسال شد؛ صندوق ورودی و هرزنامه را بررسی کن."
+                        } catch (error: Exception) {
+                            message = error.message ?: "ارسال دوباره کد ناموفق بود."
+                        } finally { busy = false }
                     }
                 }
-            },
-            enabled = !busy && email.contains("@") && password.length >= 6,
-            modifier = Modifier.fillMaxWidth().padding(top = 20.dp)
-        ) {
-            if (busy) CircularProgressIndicator() else Text(if (isSignUp) "ثبت‌نام" else "ورود")
+            ) { Text("ارسال دوباره کد") }
+
+            TextButton(onClick = { awaitingOtp = false; otp = ""; message = "" }) {
+                Text("بازگشت")
+            }
+        } else {
+            OutlinedTextField(
+                value = password, onValueChange = { password = it },
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                label = { Text("رمز عبور") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation()
+            )
+            Button(
+                onClick = {
+                    message = ""
+                    busy = true
+                    scope.launch {
+                        try {
+                            if (isSignUp) {
+                                withContext(Dispatchers.IO) { client.signUp(email, password) }
+                                awaitingOtp = true
+                                message = "کد تأیید به ایمیلت ارسال شد. کد ۶ رقمی را وارد کن."
+                            } else {
+                                val result = withContext(Dispatchers.IO) { client.signIn(email, password) }
+                                onAuthenticated(result)
+                                message = "ورود موفق بود."
+                            }
+                        } catch (error: Exception) {
+                            message = error.message ?: "خطای نامشخص"
+                        } finally { busy = false }
+                    }
+                },
+                enabled = !busy && email.contains("@") && password.length >= 6,
+                modifier = Modifier.fillMaxWidth().padding(top = 20.dp)
+            ) {
+                if (busy) CircularProgressIndicator() else Text(if (isSignUp) "ثبت‌نام" else "ورود")
+            }
+            TextButton(onClick = { isSignUp = !isSignUp; message = "" }) {
+                Text(if (isSignUp) "قبلاً حساب داری؟ ورود" else "حساب نداری؟ ثبت‌نام")
+            }
         }
-        TextButton(onClick = { isSignUp = !isSignUp; message = "" }) {
-            Text(if (isSignUp) "قبلاً حساب داری؟ ورود" else "حساب نداری؟ ثبت‌نام")
-        }
+
         if (message.isNotBlank()) {
             Text(message, color = Color(0xFFB9E8D6), modifier = Modifier.padding(top = 12.dp))
         }
