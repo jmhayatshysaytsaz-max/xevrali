@@ -1,12 +1,6 @@
 alter table public.profiles
   add column if not exists handle_changed_at timestamptz;
 
-create policy "authenticated read profiles"
-on public.profiles
-for select
-to authenticated
-using (true);
-
 create or replace function public.change_my_handle(p_new_handle text)
 returns timestamptz
 language plpgsql
