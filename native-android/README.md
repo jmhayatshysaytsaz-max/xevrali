@@ -26,7 +26,7 @@ GitHub Actions workflow: `.github/workflows/ziruli-android.yml`. It installs And
 
 ## Supabase migrations
 
-The hosted project currently has 13 migration entries. This repository now includes the eight later migrations with their matching Supabase version timestamps. The first five baseline migrations (core schema, RPC permission lockdown, private RLS helpers, storage/realtime, and group/message triggers) were applied before migration files were added and still need to be exported into this repository for a fully reproducible fresh deployment.
+The hosted project currently has 13 migration entries. This repository now includes the nine later migrations with their matching Supabase version timestamps. The first five baseline migrations (core schema, RPC permission lockdown, private RLS helpers, storage/realtime, and group/message triggers) were applied before migration files were added and still need to be exported into this repository for a fully reproducible fresh deployment.
 
 ## Supabase configuration
 
