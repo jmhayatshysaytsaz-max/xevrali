@@ -81,8 +81,13 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     }
     fun refreshMessages(conversation: ZiruliConversation) {
         scope.launch {
-            try { messages = withContext(Dispatchers.IO) { client.loadMessages(conversation.id) }; status = "" }
-            catch (e: Exception) { status = e.message ?: "خطا در دریافت پیام‌ها" }
+            try {
+                val loaded = withContext(Dispatchers.IO) { client.loadMessages(conversation.id) }
+                messages = loaded
+                try { withContext(Dispatchers.IO) { client.markMessagesRead(loaded, userId) } }
+                catch (_: Exception) { }
+                status = ""
+            } catch (e: Exception) { status = e.message ?: "خطا در دریافت پیام‌ها" }
         }
     }
     LaunchedEffect(userId, accessToken) {
