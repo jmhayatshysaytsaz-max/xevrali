@@ -2,6 +2,8 @@ package digital.bahram.ziruli
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.provider.OpenableColumns
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -188,9 +190,22 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
             }
             LazyColumn(Modifier.weight(1f, fill = true)) {
                 items(messages) { message ->
-                    Text((if (message.senderId == userId) "من: " else "مخاطب: ") + message.body,
+                    Text(
+                        (if (message.senderId == userId) "من: " else "مخاطب: ") +
+                            (if (message.attachmentPath != null) "📎 " else "") + message.body +
+                            (if (message.attachmentPath != null) "  • دانلود" else ""),
                         color = if (message.senderId == userId) Color(0xFF9FE3C8) else Color.White,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp))
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp).then(
+                            if (message.attachmentPath != null) Modifier.clickable {
+                                scope.launch {
+                                    try {
+                                        val url = withContext(Dispatchers.IO) { client.createSignedAttachmentUrl(message.attachmentPath) }
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                    } catch (e: Exception) { status = e.message ?: "بازکردن فایل ناموفق بود" }
+                                }
+                            } else Modifier
+                        )
+                    )
                 }
             }
             Row(Modifier.fillMaxWidth()) {
