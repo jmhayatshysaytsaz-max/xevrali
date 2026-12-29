@@ -13,7 +13,7 @@ import java.util.Locale
 import java.util.TimeZone
 
 data class ZiruliConversation(val id: String, val title: String, val kind: String)
-data class ZiruliMessage(val id: String, val senderId: String, val body: String, val createdAt: String, val attachmentPath: String? = null)
+data class ZiruliMessage(val id: String, val senderId: String, val body: String, val createdAt: String, val attachmentPath: String? = null, val editedAt: String? = null, val deletedAt: String? = null)
 
 class SupabaseMessagingClient(private val baseUrl: String, private val publishableKey: String, private val accessToken: String) {
     private val http = OkHttpClient()
@@ -36,7 +36,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
     }
 
     fun loadMessages(conversationId: String): List<ZiruliMessage> {
-        val url = baseUrl.trimEnd('/') + "/rest/v1/messages?select=id,sender_id,body,created_at,metadata&conversation_id=eq.$conversationId&order=created_at.asc&limit=100"
+        val url = baseUrl.trimEnd('/') + "/rest/v1/messages?select=id,sender_id,body,created_at,metadata,edited_at,deleted_at&conversation_id=eq.$conversationId&order=created_at.asc&limit=100"
         val req = auth(Request.Builder().url(url)).get().build()
         http.newCall(req).execute().use { response ->
             val raw = response.body?.string().orEmpty()
@@ -44,7 +44,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             val rows = JSONArray(raw)
             return (0 until rows.length()).mapNotNull { i ->
                 val row = rows.optJSONObject(i) ?: return@mapNotNull null
-                ZiruliMessage(row.optString("id"), row.optString("sender_id"), row.optString("body"), row.optString("created_at"), row.optJSONObject("metadata")?.optString("path")?.takeIf { it.isNotBlank() })
+                ZiruliMessage(row.optString("id"), row.optString("sender_id"), row.optString("body"), row.optString("created_at"), row.optJSONObject("metadata")?.optString("path")?.takeIf { it.isNotBlank() }, row.optString("edited_at").takeIf { it.isNotBlank() && it != "null" }, row.optString("deleted_at").takeIf { it.isNotBlank() && it != "null" })
             }
         }
     }
@@ -210,6 +210,33 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         http.newCall(attachmentReq).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             check(response.isSuccessful) { "ثبت مشخصات فایل ناموفق بود (${response.code}). $raw" }
+        }
+    }
+
+    fun editMessage(messageId: String, newText: String) {
+        require(newText.isNotBlank()) { "متن پیام نمی‌تواند خالی باشد." }
+        val payload = JSONObject().put("body", newText.trim())
+            .put("edited_at", java.time.Instant.now().toString()).toString()
+        val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/messages?id=eq.$messageId"))
+            .header("Content-Type", "application/json")
+            .header("Prefer", "return=minimal")
+            .patch(payload.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+        http.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "ویرایش پیام ناموفق بود (${response.code}). $raw" }
+        }
+    }
+
+    fun deleteMessage(messageId: String) {
+        val payload = JSONObject().put("deleted_at", java.time.Instant.now().toString())
+            .put("body", "این پیام حذف شده است").toString()
+        val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/messages?id=eq.$messageId"))
+            .header("Content-Type", "application/json")
+            .header("Prefer", "return=minimal")
+            .patch(payload.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+        http.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "حذف پیام ناموفق بود (${response.code}). $raw" }
         }
     }
 
