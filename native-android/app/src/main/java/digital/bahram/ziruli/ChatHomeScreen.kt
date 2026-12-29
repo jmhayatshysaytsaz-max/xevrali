@@ -41,6 +41,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     var inviteCode by remember { mutableStateOf("") }
     var myHandle by remember { mutableStateOf<String?>(null) }
     var newHandle by remember { mutableStateOf("") }
+    var inviteResult by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("در حال دریافت گفتگوها…") }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -173,6 +174,18 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                 Button(onClick = { selected = null; messages = emptyList(); refreshConversations() }) { Text("بازگشت") }
             }
             Button(onClick = { refreshMessages(selected!!) }) { Text("تازه‌سازی پیام‌ها") }
+            if (selected!!.kind == "group" || selected!!.kind == "channel") {
+                Button(onClick = {
+                    val groupId = selected!!.id
+                    scope.launch {
+                        try {
+                            inviteResult = withContext(Dispatchers.IO) { client.createConversationInvite(groupId) }
+                            status = "کد دعوت ساخته شد."
+                        } catch (e: Exception) { status = e.message ?: "ساخت کد دعوت ناموفق بود" }
+                    }
+                }) { Text("ساخت کد دعوت") }
+                if (inviteResult.isNotBlank()) Text("کد دعوت: $inviteResult", color = Color(0xFF9FE3C8))
+            }
             LazyColumn(Modifier.weight(1f, fill = true)) {
                 items(messages) { message ->
                     Text((if (message.senderId == userId) "من: " else "مخاطب: ") + message.body,
