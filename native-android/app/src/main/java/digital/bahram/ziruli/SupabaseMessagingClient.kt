@@ -213,6 +213,30 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         }
     }
 
+    fun toggleReaction(messageId: String, userId: String, reaction: String = "❤️") {
+        val root = baseUrl.trimEnd('/') + "/rest/v1/message_reactions"
+        val query = "?select=message_id&message_id=eq.$messageId&user_id=eq.$userId&reaction=eq.${URLEncoder.encode(reaction, "UTF-8")}"
+        val get = auth(Request.Builder().url(root + query)).get().build()
+        val exists = http.newCall(get).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "بررسی واکنش ناموفق بود (${response.code}). $raw" }
+            JSONArray(raw).length() > 0
+        }
+        val request = if (exists) {
+            auth(Request.Builder().url(root + "?message_id=eq.$messageId&user_id=eq.$userId&reaction=eq.${URLEncoder.encode(reaction, "UTF-8")}"))
+                .delete().build()
+        } else {
+            val payload = JSONObject().put("message_id", messageId).put("user_id", userId)
+                .put("reaction", reaction).toString()
+            auth(Request.Builder().url(root)).header("Content-Type", "application/json")
+                .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+        }
+        http.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "ثبت واکنش ناموفق بود (${response.code}). $raw" }
+        }
+    }
+
     fun editMessage(messageId: String, newText: String) {
         require(newText.isNotBlank()) { "متن پیام نمی‌تواند خالی باشد." }
         val payload = JSONObject().put("body", newText.trim())
