@@ -88,6 +88,67 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
     fun joinConversationByInvite(code: String): String =
         rpc("join_conversation_by_invite", JSONObject().put("p_code", code.trim()))
 
+    fun sendAttachment(
+        conversationId: String,
+        userId: String,
+        fileName: String,
+        mimeType: String,
+        bytes: ByteArray
+    ) {
+        require(bytes.isNotEmpty()) { "فایل خالی است." }
+        require(bytes.size <= 20 * 1024 * 1024) { "حداکثر حجم فایل ۲۰ مگابایت است." }
+        val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(100).ifBlank { "attachment" }
+        val objectPath = "$userId/${System.currentTimeMillis()}_$safeName"
+        val uploadBody = bytes.toRequestBody(mimeType.toMediaType())
+        val upload = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/storage/v1/object/ziruli-media/$objectPath"))
+            .header("Content-Type", mimeType)
+            .header("x-upsert", "false")
+            .post(uploadBody).build()
+        http.newCall(upload).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "بارگذاری فایل ناموفق بود (${response.code}). $raw" }
+        }
+
+        val messagePayload = JSONObject()
+            .put("conversation_id", conversationId)
+            .put("sender_id", userId)
+            .put("body", safeName)
+            .put("message_type", "file")
+            .put("metadata", JSONObject().put("bucket", "ziruli-media").put("path", objectPath)
+                .put("mime_type", mimeType).put("size", bytes.size))
+            .toString()
+        val messageReq = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/messages"))
+            .header("Content-Type", "application/json")
+            .header("Prefer", "return=representation")
+            .post(messagePayload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        val messageId = http.newCall(messageReq).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "ثبت پیام فایل ناموفق بود (${response.code}). $raw" }
+            JSONArray(raw).optJSONObject(0)?.optString("id").orEmpty()
+        }
+        check(messageId.isNotBlank()) { "شناسه پیام فایل دریافت نشد." }
+
+        val attachmentPayload = JSONObject()
+            .put("message_id", messageId)
+            .put("uploaded_by", userId)
+            .put("bucket_id", "ziruli-media")
+            .put("object_path", objectPath)
+            .put("file_name", safeName)
+            .put("mime_type", mimeType)
+            .put("byte_size", bytes.size)
+            .toString()
+        val attachmentReq = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/message_attachments"))
+            .header("Content-Type", "application/json")
+            .header("Prefer", "return=minimal")
+            .post(attachmentPayload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        http.newCall(attachmentReq).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "ثبت مشخصات فایل ناموفق بود (${response.code}). $raw" }
+        }
+    }
+
     fun sendText(conversationId: String, userId: String, text: String) {
         val payload = JSONObject().put("conversation_id", conversationId).put("sender_id", userId)
             .put("body", text).put("message_type", "text").put("metadata", JSONObject()).toString()
