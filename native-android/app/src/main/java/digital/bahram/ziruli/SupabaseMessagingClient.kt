@@ -85,6 +85,9 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         rpc("create_group_conversation", JSONObject().put("p_title", title.trim())
             .put("p_kind", "group").put("p_description", ""))
 
+    fun createConversationInvite(conversationId: String): String =
+        rpc("create_conversation_invite", JSONObject().put("p_conversation_id", conversationId))
+
     fun joinConversationByInvite(code: String): String =
         rpc("join_conversation_by_invite", JSONObject().put("p_code", code.trim()))
 
