@@ -25,7 +25,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun AuthScreen(client: SupabaseAuthClient) {
+fun AuthScreen(client: SupabaseAuthClient, onAuthenticated: (SupabaseAuthClient.AuthResult) -> Unit) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var isSignUp by remember { mutableStateOf(false) }
@@ -60,10 +60,11 @@ fun AuthScreen(client: SupabaseAuthClient) {
                 busy = true
                 scope.launch {
                     try {
-                        withContext(Dispatchers.IO) {
+                        val result = withContext(Dispatchers.IO) {
                             if (isSignUp) client.signUp(email, password) else client.signIn(email, password)
                         }
-                        message = "ورود موفق بود؛ مرحلهٔ بعد اتصال صفحهٔ گفتگوهاست."
+                        onAuthenticated(result)
+                        message = "ورود موفق بود."
                     } catch (error: Exception) {
                         message = error.message ?: "خطای نامشخص"
                     } finally {
