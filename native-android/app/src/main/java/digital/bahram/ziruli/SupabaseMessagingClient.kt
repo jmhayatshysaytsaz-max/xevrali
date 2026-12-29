@@ -1,0 +1,57 @@
+package digital.bahram.ziruli
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class ZiruliConversation(val id: String, val title: String, val kind: String)
+data class ZiruliMessage(val id: String, val senderId: String, val body: String, val createdAt: String)
+
+class SupabaseMessagingClient(private val baseUrl: String, private val publishableKey: String, private val accessToken: String) {
+    private val http = OkHttpClient()
+    private fun auth(request: Request.Builder) = request.header("apikey", publishableKey).header("Authorization", "Bearer $accessToken")
+
+    fun loadConversations(userId: String): List<ZiruliConversation> {
+        val url = baseUrl.trimEnd('/') + "/rest/v1/conversation_members?select=conversation_id,conversations(id,kind,title,last_message_at)&user_id=eq.$userId"
+        val req = auth(Request.Builder().url(url)).get().build()
+        http.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "دریافت گفتگوها ناموفق بود (${response.code}). $raw" }
+            val rows = JSONArray(raw)
+            return (0 until rows.length()).mapNotNull { i ->
+                val conversation = rows.optJSONObject(i)?.optJSONObject("conversations") ?: return@mapNotNull null
+                val id = conversation.optString("id")
+                if (id.isBlank()) return@mapNotNull null
+                ZiruliConversation(id, conversation.optString("title").ifBlank { "گفتگوی خصوصی" }, conversation.optString("kind"))
+            }
+        }
+    }
+
+    fun loadMessages(conversationId: String): List<ZiruliMessage> {
+        val url = baseUrl.trimEnd('/') + "/rest/v1/messages?select=id,sender_id,body,created_at&conversation_id=eq.$conversationId&order=created_at.asc&limit=100"
+        val req = auth(Request.Builder().url(url)).get().build()
+        http.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "دریافت پیام‌ها ناموفق بود (${response.code}). $raw" }
+            val rows = JSONArray(raw)
+            return (0 until rows.length()).mapNotNull { i ->
+                val row = rows.optJSONObject(i) ?: return@mapNotNull null
+                ZiruliMessage(row.optString("id"), row.optString("sender_id"), row.optString("body"), row.optString("created_at"))
+            }
+        }
+    }
+
+    fun sendText(conversationId: String, userId: String, text: String) {
+        val payload = JSONObject().put("conversation_id", conversationId).put("sender_id", userId)
+            .put("body", text).put("message_type", "text").put("metadata", JSONObject()).toString()
+        val body = payload.toRequestBody("application/json; charset=utf-8".toMediaType())
+        val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/messages"))
+            .header("Content-Type", "application/json").header("Prefer", "return=minimal").post(body).build()
+        http.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "ارسال پیام ناموفق بود (${response.code}). $raw" }
+        }
+    }
+}
