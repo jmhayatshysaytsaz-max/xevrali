@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -34,6 +35,8 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     var targetUserId by remember { mutableStateOf("") }
     var groupTitle by remember { mutableStateOf("") }
     var inviteCode by remember { mutableStateOf("") }
+    var myHandle by remember { mutableStateOf<String?>(null) }
+    var newHandle by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("در حال دریافت گفتگوها…") }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -54,13 +57,37 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
             catch (e: Exception) { status = e.message ?: "خطا در دریافت پیام‌ها" }
         }
     }
-    LaunchedEffect(userId, accessToken) { refreshConversations() }
+    LaunchedEffect(userId, accessToken) {
+        refreshConversations()
+        try { myHandle = withContext(Dispatchers.IO) { client.loadMyHandle(userId) } }
+        catch (_: Exception) { }
+    }
+    LaunchedEffect(selected?.id) {
+        while (selected != null) {
+            delay(6000)
+            selected?.let { refreshMessages(it) }
+        }
+    }
 
     Column(Modifier.fillMaxSize().background(Color(0xFF080B0A)).padding(16.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("ZIRULI", color = Color(0xFF00A878), style = MaterialTheme.typography.titleLarge)
             Button(onClick = onSignOut) { Text("خروج") }
         }
+        Text("شناسه من: @${myHandle ?: "تنظیم‌نشده"}", color = Color(0xFFB9E8D6))
+        OutlinedTextField(value = newHandle, onValueChange = { newHandle = it },
+            modifier = Modifier.fillMaxWidth(), label = { Text("شناسه جدید (هر ۷ روز یک‌بار)") }, singleLine = true)
+        Button(onClick = {
+            val handle = newHandle.trim()
+            if (handle.isNotBlank()) scope.launch {
+                try {
+                    withContext(Dispatchers.IO) { client.changeMyHandle(handle) }
+                    myHandle = handle
+                    newHandle = ""
+                    status = "شناسه با موفقیت تغییر کرد."
+                } catch (e: Exception) { status = e.message ?: "تغییر شناسه ناموفق بود" }
+            }
+        }, enabled = newHandle.matches(Regex("[A-Za-z0-9_]{3,24}")) ) { Text("تغییر شناسه") }
         if (selected == null) {
             Text("گفتگوهای من", color = Color.White, modifier = Modifier.padding(vertical = 12.dp))
             Button(onClick = { refreshConversations() }, enabled = !busy) { Text("به‌روزرسانی") }
