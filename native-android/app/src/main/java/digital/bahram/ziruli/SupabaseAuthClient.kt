@@ -19,6 +19,23 @@ class SupabaseAuthClient(context: Context) {
     fun signUp(email: String, password: String): AuthResult =
         authenticate("signup", email, password)
 
+    fun signOut(accessToken: String) {
+        val baseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
+        val publishableKey = BuildConfig.SUPABASE_PUBLISHABLE_KEY
+        if (!accessToken.isBlank() && baseUrl.startsWith("https://") && publishableKey.isNotBlank()) {
+            val request = Request.Builder()
+                .url("$baseUrl/auth/v1/logout")
+                .header("apikey", publishableKey)
+                .header("Authorization", "Bearer $accessToken")
+                .post("{}".toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            http.newCall(request).execute().use { response ->
+                check(response.isSuccessful) { "خروج از حساب ناموفق بود (${response.code})." }
+            }
+        }
+        appContext.getSharedPreferences("ziruli_session", Context.MODE_PRIVATE).edit().clear().apply()
+    }
+
     fun refreshSession(): AuthResult? {
         val prefs = appContext.getSharedPreferences("ziruli_session", Context.MODE_PRIVATE)
         val refreshToken = prefs.getString("refresh_token", null) ?: return null
