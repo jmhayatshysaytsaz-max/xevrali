@@ -4,7 +4,7 @@ This is the Kotlin + Jetpack Compose Android client foundation. Existing Flutter
 
 ## Implemented in this branch
 
-- Supabase email/password sign-up and sign-in; Gmail addresses work as email addresses, but Google OAuth is not configured.
+- Supabase email/password sign-up and sign-in only; Gmail addresses work as ordinary email addresses. No Google OAuth or email OTP flow is present in the native UI.
 - Refresh-token session restoration and local sign-out.
 - Online conversation list and text message send/read.
 - Direct conversations started by a public user handle.
@@ -37,13 +37,13 @@ The app is configured with the ZIRULI Supabase project URL and its public publis
 
 ## Remaining work / not yet verified
 
-- Native Google account picker is wired with Android Credential Manager and exchanges the Google ID token with Supabase. It is not active until a Google Web OAuth Client ID is supplied as Gradle property `GOOGLE_WEB_CLIENT_ID` and the Google provider is configured in Supabase with the matching client ID/secret. No billing-enabled cloud services are used by this code path.
+- Supabase Auth must have Email → Confirm email disabled to allow immediate registration without an email code. This project setting has not yet been changed from ChatGPT.
 - Password recovery (requires provider configuration).
 - True Supabase Realtime subscriptions (current screen polls every six seconds).
 - Push notifications via Firebase Cloud Messaging (requires Firebase project configuration).
 - Full feature parity with the previous client: polls, message forwarding, typing/presence, admin controls, profile media, and privacy settings. Message reactions and own-message edit/soft-delete have initial native UI support.
 - Full media preview/player experience and camera/microphone capture.
-- Unit/integration tests, successful cloud build, and physical Galaxy A15 two-device acceptance test.
+- Unit/integration tests and physical Galaxy A15 two-device acceptance test.
 - Release signing and production AAB/APK.
 
 Do not treat this foundation as a release-ready messenger until the outstanding work and device tests are completed.
