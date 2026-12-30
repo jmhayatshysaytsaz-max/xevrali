@@ -1,11 +1,15 @@
 package digital.bahram.ziruli
 
 import android.content.Context
+import android.net.Uri
+import android.util.Base64
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.security.MessageDigest
+import java.security.SecureRandom
 
 class SupabaseAuthClient(context: Context) {
     private val appContext = context.applicationContext
@@ -22,6 +26,47 @@ class SupabaseAuthClient(context: Context) {
             throw IllegalStateException("حساب ساخته شد، اما سرور هنوز تأیید ایمیل را اجباری کرده است. در تنظیمات Supabase بخش Authentication → Providers → Email، گزینه Confirm email را خاموش کن؛ سپس با همین ایمیل و رمز وارد شو.")
         }
         return saveSession(json, email.trim())
+    }
+
+    fun createGoogleOAuthUrl(): String {
+        val baseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
+        require(baseUrl.startsWith("https://")) { "آدرس سرور زیورالی معتبر نیست." }
+
+        val verifierBytes = ByteArray(64).also { SecureRandom().nextBytes(it) }
+        val verifier = Base64.encodeToString(verifierBytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+        val challengeBytes = MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII))
+        val challenge = Base64.encodeToString(challengeBytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+
+        appContext.getSharedPreferences("ziruli_session", Context.MODE_PRIVATE)
+            .edit().putString("oauth_code_verifier", verifier).apply()
+
+        return Uri.parse("$baseUrl/auth/v1/authorize").buildUpon()
+            .appendQueryParameter("provider", "google")
+            .appendQueryParameter("redirect_to", OAUTH_REDIRECT_URI)
+            .appendQueryParameter("code_challenge", challenge)
+            .appendQueryParameter("code_challenge_method", "s256")
+            .build().toString()
+    }
+
+    fun completeGoogleOAuth(callbackUrl: String): AuthResult {
+        val uri = Uri.parse(callbackUrl)
+        val providerError = uri.getQueryParameter("error_description")
+            ?: uri.getQueryParameter("error")
+        if (!providerError.isNullOrBlank()) {
+            throw IllegalStateException("ورود گوگل کامل نشد: $providerError")
+        }
+        val code = uri.getQueryParameter("code")
+            ?: throw IllegalStateException("کد بازگشت از گوگل دریافت نشد.")
+        val prefs = appContext.getSharedPreferences("ziruli_session", Context.MODE_PRIVATE)
+        val verifier = prefs.getString("oauth_code_verifier", null)
+            ?: throw IllegalStateException("درخواست ورود منقضی شده است؛ دوباره ورود با گوگل را بزن.")
+        val json = requestAuth(
+            "token?grant_type=pkce",
+            JSONObject().put("auth_code", code).put("code_verifier", verifier)
+        )
+        prefs.edit().remove("oauth_code_verifier").apply()
+        val email = json.optJSONObject("user")?.optString("email").orEmpty()
+        return saveSession(json, email)
     }
 
     fun signOut(accessToken: String) {
@@ -67,7 +112,7 @@ class SupabaseAuthClient(context: Context) {
             val email = json.optJSONObject("user")?.optString("email")?.takeIf { it.isNotBlank() }
                 ?: prefs.getString("email", "").orEmpty()
             if (access.isBlank() || userId.isBlank()) return null
-            prefs.edit().putString("access_token", access).putString("refresh_token", newRefresh.ifBlank { refreshToken })
+            prefs.edit().putString("access_token", access).putString("refresh_token", newRefresh)
                 .putString("user_id", userId).putString("email", email).apply()
             return AuthResult(access, newRefresh, email, userId)
         }
@@ -112,5 +157,9 @@ class SupabaseAuthClient(context: Context) {
             }
             return if (raw.isBlank()) JSONObject() else JSONObject(raw)
         }
+    }
+
+    companion object {
+        const val OAUTH_REDIRECT_URI = "digital.bahram.ziruli://login-callback"
     }
 }
