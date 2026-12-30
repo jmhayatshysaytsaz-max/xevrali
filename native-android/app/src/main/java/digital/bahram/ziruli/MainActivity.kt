@@ -1,5 +1,7 @@
 package digital.bahram.ziruli
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -19,8 +21,11 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private var pendingOAuthUrl by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingOAuthUrl = intent?.dataString
         val prefs = getSharedPreferences("ziruli_session", MODE_PRIVATE)
         val authClient = SupabaseAuthClient(applicationContext)
         setContent {
@@ -28,6 +33,7 @@ class MainActivity : ComponentActivity() {
             var accessToken by remember { mutableStateOf("") }
             var userId by remember { mutableStateOf("") }
             var restoring by remember { mutableStateOf(true) }
+            var authError by remember { mutableStateOf("") }
 
             LaunchedEffect(Unit) {
                 try {
@@ -40,6 +46,19 @@ class MainActivity : ComponentActivity() {
                     // Keep the sign-in screen available if the network is temporarily unavailable.
                 } finally {
                     restoring = false
+                }
+            }
+
+            LaunchedEffect(pendingOAuthUrl) {
+                val callback = pendingOAuthUrl ?: return@LaunchedEffect
+                pendingOAuthUrl = null
+                try {
+                    val session = withContext(Dispatchers.IO) { authClient.completeGoogleOAuth(callback) }
+                    accessToken = session.accessToken
+                    userId = session.userId
+                    authError = ""
+                } catch (error: Exception) {
+                    authError = error.message ?: "ورود با گوگل ناموفق بود."
                 }
             }
 
@@ -68,13 +87,31 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         )
-                        else -> AuthScreen(client = authClient) { result ->
+                        else -> AuthScreen(
+                            client = authClient,
+                            externalMessage = authError,
+                            onGoogleSignIn = {
+                                try {
+                                    val url = authClient.createGoogleOAuthUrl()
+                                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                } catch (error: Exception) {
+                                    authError = error.message ?: "باز کردن ورود گوگل ناموفق بود."
+                                }
+                            }
+                        ) { result ->
                             accessToken = result.accessToken
                             userId = result.userId
+                            authError = ""
                         }
                     }
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pendingOAuthUrl = intent.dataString
     }
 }
