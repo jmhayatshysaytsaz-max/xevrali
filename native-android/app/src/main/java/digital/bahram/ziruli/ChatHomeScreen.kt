@@ -53,6 +53,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     var inviteResult by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("در حال دریافت گفتگوها…") }
     var busy by remember { mutableStateOf(false) }
+    var showMoreOptions by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var showMessagePreview by remember {
@@ -128,59 +129,69 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     Column(Modifier.fillMaxSize().background(Color(0xFF080B0A)).padding(16.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("ZIRULI", color = Color(0xFF00A878), style = MaterialTheme.typography.titleLarge)
-            Button(onClick = onSignOut) { Text("خروج") }
+            Row {
+                Button(onClick = { showMoreOptions = !showMoreOptions }) { Text(if (showMoreOptions) "بازگشت" else "بیشتر") }
+                Button(onClick = onSignOut) { Text("خروج") }
+            }
         }
         Text("شناسه من: @${myHandle ?: "تنظیم‌نشده"}", color = Color(0xFFB9E8D6))
-        Text("اعلان‌ها", color = Color.White, modifier = Modifier.padding(top = 12.dp))
-        Button(onClick = {
-            if (Build.VERSION.SDK_INT >= 33) {
-                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            } else {
-                status = "اعلان‌ها از تنظیمات گوشی قابل مدیریت هستند."
-            }
-        }) { Text("فعال‌سازی اعلان‌های زیرولی") }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("نمایش متن پیام روی صفحه قفل", color = Color(0xFFB9E8D6))
-            Switch(
-                checked = showMessagePreview,
-                onCheckedChange = { enabled ->
-                    showMessagePreview = enabled
-                    context.getSharedPreferences("ziruli_notification_settings", android.content.Context.MODE_PRIVATE)
-                        .edit().putBoolean("show_preview", enabled).apply()
+        if (showMoreOptions) {
+            Text("تنظیمات و بیشتر", color = Color.White, style = MaterialTheme.typography.titleMedium)
+            Text("اعلان‌ها", color = Color.White, modifier = Modifier.padding(top = 12.dp))
+            Button(onClick = {
+                if (Build.VERSION.SDK_INT >= 33) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    status = "اعلان‌ها از تنظیمات گوشی قابل مدیریت هستند."
                 }
+            }) { Text("فعال‌سازی اعلان‌های زیرولی") }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("نمایش متن پیام روی صفحه قفل", color = Color(0xFFB9E8D6))
+                Switch(
+                    checked = showMessagePreview,
+                    onCheckedChange = { enabled ->
+                        showMessagePreview = enabled
+                        context.getSharedPreferences("ziruli_notification_settings", android.content.Context.MODE_PRIVATE)
+                            .edit().putBoolean("show_preview", enabled).apply()
+                    }
+                )
+            }
+            Text("پروفایل من", color = Color.White, modifier = Modifier.padding(top = 12.dp))
+            OutlinedTextField(
+                value = profileName, onValueChange = { profileName = it },
+                modifier = Modifier.fillMaxWidth(), label = { Text("نام نمایشی") }, singleLine = true
             )
+            OutlinedTextField(
+                value = profileBio, onValueChange = { profileBio = it },
+                modifier = Modifier.fillMaxWidth(), label = { Text("درباره من") }, maxLines = 3
+            )
+            Button(onClick = {
+                scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) { client.updateMyProfile(userId, profileName, profileBio) }
+                        status = "پروفایل ذخیره شد."
+                    } catch (e: Exception) { status = e.message ?: "ذخیره پروفایل ناموفق بود" }
+                }
+            }, enabled = profileName.length <= 60 && profileBio.length <= 160) { Text("ذخیره پروفایل") }
+            OutlinedTextField(value = newHandle, onValueChange = { newHandle = it },
+                modifier = Modifier.fillMaxWidth(), label = { Text("شناسه جدید (هر ۷ روز یک‌بار)") }, singleLine = true)
+            Button(onClick = {
+                val handle = newHandle.trim()
+                if (handle.isNotBlank()) scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) { client.changeMyHandle(handle) }
+                        myHandle = handle
+                        newHandle = ""
+                        status = "شناسه با موفقیت تغییر کرد."
+                    } catch (e: Exception) { status = e.message ?: "تغییر شناسه ناموفق بود" }
+                }
+            }, enabled = newHandle.matches(Regex("[A-Za-z0-9_]{3,24}")) ) { Text("تغییر شناسه") }
+    
+            Divider(color = Color.DarkGray)
+            Text("درباره پیام‌رسان زیرولی", color = Color.White, modifier = Modifier.padding(top = 12.dp))
+            Text("ZIRULI Messenger\nمحصول بهرام دیجیتال (BAHRAM DIGITAL)\nپیام‌رسان برای گفتگوی خصوصی و گروهی.", color = Color(0xFFB9E8D6))
         }
-        Text("پروفایل من", color = Color.White, modifier = Modifier.padding(top = 12.dp))
-        OutlinedTextField(
-            value = profileName, onValueChange = { profileName = it },
-            modifier = Modifier.fillMaxWidth(), label = { Text("نام نمایشی") }, singleLine = true
-        )
-        OutlinedTextField(
-            value = profileBio, onValueChange = { profileBio = it },
-            modifier = Modifier.fillMaxWidth(), label = { Text("درباره من") }, maxLines = 3
-        )
-        Button(onClick = {
-            scope.launch {
-                try {
-                    withContext(Dispatchers.IO) { client.updateMyProfile(userId, profileName, profileBio) }
-                    status = "پروفایل ذخیره شد."
-                } catch (e: Exception) { status = e.message ?: "ذخیره پروفایل ناموفق بود" }
-            }
-        }, enabled = profileName.length <= 60 && profileBio.length <= 160) { Text("ذخیره پروفایل") }
-        OutlinedTextField(value = newHandle, onValueChange = { newHandle = it },
-            modifier = Modifier.fillMaxWidth(), label = { Text("شناسه جدید (هر ۷ روز یک‌بار)") }, singleLine = true)
-        Button(onClick = {
-            val handle = newHandle.trim()
-            if (handle.isNotBlank()) scope.launch {
-                try {
-                    withContext(Dispatchers.IO) { client.changeMyHandle(handle) }
-                    myHandle = handle
-                    newHandle = ""
-                    status = "شناسه با موفقیت تغییر کرد."
-                } catch (e: Exception) { status = e.message ?: "تغییر شناسه ناموفق بود" }
-            }
-        }, enabled = newHandle.matches(Regex("[A-Za-z0-9_]{3,24}")) ) { Text("تغییر شناسه") }
-        if (selected == null) {
+        if (showMoreOptions) { /* settings are shown above */ } else if (selected == null) {
             Text("گفتگوهای من", color = Color.White, modifier = Modifier.padding(vertical = 12.dp))
             Button(onClick = { refreshConversations() }, enabled = !busy) { Text("به‌روزرسانی") }
             OutlinedTextField(value = targetUserId, onValueChange = { targetUserId = it },
