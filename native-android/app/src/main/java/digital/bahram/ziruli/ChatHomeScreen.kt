@@ -45,6 +45,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     var messages by remember { mutableStateOf<List<ZiruliMessage>>(emptyList()) }
     var pendingMessages by remember { mutableStateOf<List<ZiruliMessage>>(emptyList()) }
     var isOnline by remember { mutableStateOf(false) }
+    var realtimeConnected by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<ZiruliConversation?>(null) }
     var draft by remember { mutableStateOf("") }
     var editingMessageId by remember { mutableStateOf<String?>(null) }
@@ -63,6 +64,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val localMessageCache = remember(context) { ZiruliLocalMessageCache(context) }
+    val realtimeRef = remember { mutableStateOf<ZiruliRealtimeTransport?>(null) }
     LaunchedEffect(Unit) {
         val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         while (true) {
@@ -122,9 +124,12 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
             try {
                 val loaded = withContext(Dispatchers.IO) { client.loadMessages(conversation.id) }
                 withContext(Dispatchers.IO) { localMessageCache.save(conversation.id, loaded) }
+                val cached = withContext(Dispatchers.IO) { localMessageCache.load(conversation.id) }
                 val pending = withContext(Dispatchers.IO) { localMessageCache.loadPending(conversation.id) }
+                val merged = (loaded + cached).associateBy { it.id }.values.toList().sortedBy { it.createdAt }
+                withContext(Dispatchers.IO) { localMessageCache.save(conversation.id, merged) }
                 pendingMessages = pending
-                messages = (loaded + pending).sortedBy { it.createdAt }
+                messages = (merged + pending).distinctBy { it.id }.sortedBy { it.createdAt }
                 try { withContext(Dispatchers.IO) { client.markMessagesRead(loaded, userId) } }
                 catch (_: Exception) { }
                 status = ""
@@ -150,6 +155,80 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
             profileBio = profile.bio
         } catch (_: Exception) { }
     }
+    val realtime = remember(selected?.id, accessToken) {
+        selected?.let { conversation ->
+            ZiruliRealtimeTransport(
+                baseUrl = BuildConfig.SUPABASE_URL,
+                publishableKey = BuildConfig.SUPABASE_PUBLISHABLE_KEY,
+                accessToken = accessToken,
+                conversationId = conversation.id,
+                onConnectionChanged = { connected -> scope.launch { realtimeConnected = connected } },
+                onEvent = { event, payload ->
+                    scope.launch {
+                        when (event) {
+                            "ziruli_message" -> {
+                                val incoming = ZiruliMessage(
+                                    id = payload.optString("id"),
+                                    senderId = payload.optString("sender_id"),
+                                    body = payload.optString("body"),
+                                    createdAt = payload.optString("created_at"),
+                                    ephemeral = true
+                                )
+                                if (incoming.id.isNotBlank() && incoming.senderId.isNotBlank()) {
+                                    withContext(Dispatchers.IO) {
+                                        val old = localMessageCache.load(conversation.id)
+                                        localMessageCache.save(conversation.id, old.filterNot { it.id == incoming.id } + incoming)
+                                    }
+                                    messages = (messages.filterNot { it.id == incoming.id } + incoming)
+                                        .distinctBy { it.id }.sortedBy { it.createdAt }
+                                    realtimeRef.value?.sendDeliveryAck(incoming.id, userId)
+                                }
+                            }
+                            "ziruli_delivery_ack" -> {
+                                val messageId = payload.optString("message_id")
+                                if (messageId.isNotBlank()) {
+                                    val own = withContext(Dispatchers.IO) {
+                                        localMessageCache.load(conversation.id).firstOrNull {
+                                            it.id == messageId && it.senderId == userId
+                                        }
+                                    }
+                                    if (own != null) {
+                                        withContext(Dispatchers.IO) {
+                                            localMessageCache.removePending(messageId)
+                                            localMessageCache.save(conversation.id, listOf(own.copy(localOnly = false)))
+                                        }
+                                        pendingMessages = pendingMessages.filterNot { it.id == messageId }
+                                        messages = messages.map { if (it.id == messageId) it.copy(localOnly = false) else it }
+                                        status = "پیام به مخاطب تحویل شد."
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            )
+        }
+    }
+    SideEffect { realtimeRef.value = realtime }
+    LaunchedEffect(realtime, isOnline) {
+        if (realtime != null && isOnline) {
+            realtime.connect()
+            while (isOnline) {
+                delay(5000)
+                if (!realtime.isConnected && !realtime.isConnecting) realtime.connect()
+            }
+        } else {
+            realtime?.disconnect()
+            realtimeConnected = false
+        }
+    }
+    DisposableEffect(realtime) {
+        onDispose {
+            realtime?.close()
+            realtimeRef.value = null
+            realtimeConnected = false
+        }
+    }
     LaunchedEffect(selected?.id) {
         val conversation = selected
         pendingMessages = if (conversation == null) emptyList() else
@@ -168,13 +247,9 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                 return@launch
             }
             try {
-                withContext(Dispatchers.IO) {
-                    client.sendText(target.id, userId, message.body, message.id)
-                    localMessageCache.removePending(message.id)
-                }
-                pendingMessages = pendingMessages.filterNot { it.id == message.id }
-                status = "پیام ارسال شد."
-                refreshMessages(target)
+                val sent = realtimeRef.value?.sendMessage(message) == true
+                check(sent) { "اتصال زنده برقرار نیست؛ پیام روی گوشی باقی ماند." }
+                status = "پیام دوباره فرستاده شد؛ منتظر تأیید مخاطب هستیم."
             } catch (e: Exception) {
                 status = e.message ?: "ارسال مجدد ناموفق بود؛ پیام روی گوشی باقی ماند."
             }
@@ -183,7 +258,10 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
 
     fun cancelPendingMessage(message: ZiruliMessage) {
         scope.launch {
-            withContext(Dispatchers.IO) { localMessageCache.removePending(message.id) }
+            withContext(Dispatchers.IO) {
+                localMessageCache.removePending(message.id)
+                selected?.let { localMessageCache.removeMessage(it.id, message.id) }
+            }
             pendingMessages = pendingMessages.filterNot { it.id == message.id }
             messages = messages.filterNot { it.id == message.id }
             status = "ارسال پیام لغو شد."
@@ -358,7 +436,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                                 }
                             }
                         }
-                        if (message.deletedAt == null && !message.localOnly) {
+                        if (message.deletedAt == null && !message.localOnly && !message.ephemeral) {
                             Button(onClick = {
                                 scope.launch {
                                     try {
@@ -368,7 +446,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                                 }
                             }) { Text("❤️") }
                         }
-                        if (message.senderId == userId && message.deletedAt == null && !message.localOnly) {
+                        if (message.senderId == userId && message.deletedAt == null && !message.localOnly && !message.ephemeral) {
                             if (editingMessageId == message.id) {
                                 OutlinedTextField(
                                     value = editDraft,
@@ -422,23 +500,29 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                             val pending = withContext(Dispatchers.IO) {
                                 localMessageCache.enqueuePending(target.id, userId, text, messageId)
                             }
+                            withContext(Dispatchers.IO) { localMessageCache.save(target.id, listOf(pending)) }
                             pendingMessages = pendingMessages + pending
-                            messages = (messages + pending).sortedBy { it.createdAt }
+                            messages = (messages + pending).distinctBy { it.id }.sortedBy { it.createdAt }
                             draft = ""
                             status = "اینترنت قطع است؛ پیام فقط روی گوشی ذخیره شد."
                         } else {
                             try {
-                                withContext(Dispatchers.IO) {
-                                    client.sendText(target.id, userId, text, messageId)
+                                val pending = withContext(Dispatchers.IO) {
+                                    localMessageCache.enqueuePending(target.id, userId, text, messageId)
                                 }
+                                withContext(Dispatchers.IO) { localMessageCache.save(target.id, listOf(pending)) }
+                                pendingMessages = pendingMessages + pending
+                                messages = (messages + pending).distinctBy { it.id }.sortedBy { it.createdAt }
+                                val sent = realtimeRef.value?.sendMessage(pending) == true
+                                status = if (sent) "پیام فرستاده شد؛ منتظر تأیید دریافت مخاطب هستیم." else "اتصال زنده برقرار نیست؛ پیام روی گوشی ذخیره شد."
                                 draft = ""
-                                refreshMessages(target)
                             } catch (e: Exception) {
                                 val pending = withContext(Dispatchers.IO) {
                                     localMessageCache.enqueuePending(target.id, userId, text, messageId)
                                 }
+                                withContext(Dispatchers.IO) { localMessageCache.save(target.id, listOf(pending)) }
                                 pendingMessages = pendingMessages + pending
-                                messages = (messages + pending).sortedBy { it.createdAt }
+                                messages = (messages + pending).distinctBy { it.id }.sortedBy { it.createdAt }
                                 draft = ""
                                 status = "ارسال ناموفق بود؛ پیام روی گوشی باقی ماند."
                             }

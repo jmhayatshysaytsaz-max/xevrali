@@ -14,7 +14,7 @@ import java.util.TimeZone
 
 data class ZiruliConversation(val id: String, val title: String, val kind: String)
 data class ZiruliProfile(val handle: String?, val fullName: String, val bio: String, val avatarPath: String?)
-data class ZiruliMessage(val id: String, val senderId: String, val body: String, val createdAt: String, val attachmentPath: String? = null, val editedAt: String? = null, val deletedAt: String? = null, val localOnly: Boolean = false)
+data class ZiruliMessage(val id: String, val senderId: String, val body: String, val createdAt: String, val attachmentPath: String? = null, val editedAt: String? = null, val deletedAt: String? = null, val localOnly: Boolean = false, val ephemeral: Boolean = false)
 
 class SupabaseMessagingClient(private val baseUrl: String, private val publishableKey: String, private val accessToken: String) {
     private val http = OkHttpClient()

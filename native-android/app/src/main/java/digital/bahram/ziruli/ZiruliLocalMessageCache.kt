@@ -40,6 +40,8 @@ class ZiruliLocalMessageCache(context: Context) {
                     .put("attachment_path", message.attachmentPath)
                     .put("edited_at", message.editedAt)
                     .put("deleted_at", message.deletedAt)
+                    .put("local_only", message.localOnly)
+                    .put("ephemeral", message.ephemeral)
                     .toString()
                 val values = ContentValues().apply {
                     put("conversation_id", conversationId)
@@ -54,13 +56,6 @@ class ZiruliLocalMessageCache(context: Context) {
                     SQLiteDatabase.CONFLICT_REPLACE
                 )
             }
-            writable.delete(
-                "cached_messages",
-                "conversation_id=? AND message_id NOT IN (" +
-                    "SELECT message_id FROM cached_messages WHERE conversation_id=? " +
-                    "ORDER BY created_at DESC LIMIT 100)",
-                arrayOf(conversationId, conversationId)
-            )
             writable.setTransactionSuccessful()
         } finally {
             writable.endTransaction()
@@ -73,10 +68,12 @@ class ZiruliLocalMessageCache(context: Context) {
             .apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
         val message = ZiruliMessage(
             id = messageId, senderId = senderId, body = body, createdAt = createdAt,
-            localOnly = true
+            localOnly = true,
+            ephemeral = true
         )
         val payload = JSONObject().put("id", messageId).put("sender_id", senderId)
-            .put("body", body).put("created_at", createdAt).toString()
+            .put("body", body).put("created_at", createdAt)
+            .put("local_only", true).put("ephemeral", true).toString()
         val values = ContentValues().apply {
             put("message_id", messageId)
             put("conversation_id", conversationId)
@@ -103,7 +100,8 @@ class ZiruliLocalMessageCache(context: Context) {
                         senderId = json.getString("sender_id"),
                         body = json.getString("body"),
                         createdAt = json.getString("created_at"),
-                        localOnly = true
+                        localOnly = true,
+                        ephemeral = true
                     )
                 } catch (_: Exception) { }
             }
@@ -113,6 +111,13 @@ class ZiruliLocalMessageCache(context: Context) {
 
     fun removePending(messageId: String) {
         db.writableDatabase.delete("pending_outbox", "message_id=?", arrayOf(messageId))
+    }
+
+    fun removeMessage(conversationId: String, messageId: String) {
+        db.writableDatabase.delete(
+            "cached_messages", "conversation_id=? AND message_id=?",
+            arrayOf(conversationId, messageId)
+        )
     }
 
     fun load(conversationId: String): List<ZiruliMessage> {
@@ -136,7 +141,9 @@ class ZiruliLocalMessageCache(context: Context) {
                         createdAt = json.optString("created_at"),
                         attachmentPath = json.optString("attachment_path").takeIf { it.isNotBlank() && it != "null" },
                         editedAt = json.optString("edited_at").takeIf { it.isNotBlank() && it != "null" },
-                        deletedAt = json.optString("deleted_at").takeIf { it.isNotBlank() && it != "null" }
+                        deletedAt = json.optString("deleted_at").takeIf { it.isNotBlank() && it != "null" },
+                        localOnly = json.optBoolean("local_only", false),
+                        ephemeral = json.optBoolean("ephemeral", false)
                     )
                 } catch (_: Exception) {
                     // Ignore a damaged or undecryptable cache row; never block opening a chat.
