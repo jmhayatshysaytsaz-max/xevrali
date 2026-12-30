@@ -77,6 +77,8 @@ android {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.2")
+    // Flutter split-install application references this Play Core compatibility class.
+    implementation("com.google.android.play:core:1.10.3")
 }
 
 flutter {

@@ -717,7 +717,7 @@ class _GroupInfoScreenState extends State<GroupInfoScreen> {
                   onTap: () async {
                     if (member.id1 == myId) return;
                     final dm = await widget.store.addOrOpenContact(member.id1, name: member.name);
-                    if (!mounted || dm == null) return;
+                    if (!context.mounted || dm == null) return;
                     Navigator.of(context).push(
                       MaterialPageRoute(
                         builder: (_) => ChatScreen(store: widget.store, contactId: dm.id),

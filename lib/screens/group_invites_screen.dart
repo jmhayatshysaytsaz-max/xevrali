@@ -164,7 +164,7 @@ class _GroupInvitesScreenState extends State<GroupInvitesScreen> {
                                   groupId: contact.id,
                                   expiresInHours: _inviteHours,
                                 );
-                                if (!mounted) return;
+                                if (!context.mounted) return;
                                 setState(() => _busy = false);
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(content: Text(err ?? 'لینک جدید جایگزین شد.')),
@@ -183,7 +183,7 @@ class _GroupInvitesScreenState extends State<GroupInvitesScreen> {
                             : () async {
                                 setState(() => _busy = true);
                                 final err = await widget.store.revokeInviteLink(contact.id);
-                                if (!mounted) return;
+                                if (!context.mounted) return;
                                 setState(() => _busy = false);
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(content: Text(err ?? 'لینک دعوت لغو شد.')),
@@ -221,7 +221,7 @@ class _GroupInvitesScreenState extends State<GroupInvitesScreen> {
                             groupId: contact.id,
                             expiresInHours: _inviteHours,
                           );
-                          if (!mounted) return;
+                          if (!context.mounted) return;
                           setState(() => _busy = false);
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(content: Text(err ?? 'لینک دعوت ساخته شد.')),

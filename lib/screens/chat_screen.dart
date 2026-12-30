@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -1450,12 +1449,12 @@ class _ChatScreenState extends State<ChatScreen> {
                                         child: Text(msg.text, style: const TextStyle(fontSize: 15)),
                                       ),
                                     if (msg.isFailed)
-                                      Row(
+                                      const Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
-                                          const Icon(Icons.error_outline, size: 14, color: Colors.red),
-                                          const SizedBox(width: 4),
-                                          const Text(
+                                          Icon(Icons.error_outline, size: 14, color: Colors.red),
+                                          SizedBox(width: 4),
+                                          Text(
                                             'ارسال ناموفق • لمس برای تلاش مجدد',
                                             style: TextStyle(fontSize: 10, color: Colors.red),
                                           ),

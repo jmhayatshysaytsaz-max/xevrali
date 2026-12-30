@@ -6,7 +6,7 @@ import { saveDataUrlAsMedia } from './media.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const DATA_DIR = path.resolve(__dirname, '..', 'data');
+const DATA_DIR = path.resolve(__dirname, 'data');
 const STORE_FILE = path.resolve(DATA_DIR, 'store.json');
 
 export interface StoredPrivacy {

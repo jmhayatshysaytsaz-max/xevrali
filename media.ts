@@ -5,7 +5,7 @@ import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-export const DATA_DIR = path.resolve(__dirname, '..', 'data');
+export const DATA_DIR = path.resolve(__dirname, 'data');
 export const UPLOADS_DIR = path.resolve(DATA_DIR, 'uploads');
 
 const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
