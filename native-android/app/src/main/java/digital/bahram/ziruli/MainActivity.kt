@@ -29,15 +29,25 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                "ziruli_messages",
-                "پیام‌های زیرولی",
+            val manager = getSystemService(NotificationManager::class.java)
+            val previewChannel = NotificationChannel(
+                "ziruli_messages_preview",
+                "پیام‌های زیرولی با نمایش متن",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "اعلان پیام‌های جدید زیرولی روی صفحه گوشی"
+                description = "اعلان پیام‌های جدید زیرولی با پیش‌نمایش متن روی صفحه قفل"
                 lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
             }
-            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+            val privateChannel = NotificationChannel(
+                "ziruli_messages_private",
+                "پیام‌های زیرولی خصوصی",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "اعلان پیام‌های جدید زیرولی بدون نمایش متن روی صفحه قفل"
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
+            }
+            manager.createNotificationChannel(previewChannel)
+            manager.createNotificationChannel(privateChannel)
         }
         pendingOAuthUrl = intent?.dataString
         val prefs = getSharedPreferences("ziruli_session", MODE_PRIVATE)
