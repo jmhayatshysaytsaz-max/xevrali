@@ -282,7 +282,9 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                 return@launch
             }
             try {
-                val sent = realtimeRef.value?.sendMessage(message) == true
+                val sent = withContext(Dispatchers.IO) {
+                    realtimeRef.value?.sendMessage(message) == true
+                }
                 check(sent) { "اتصال زنده برقرار نیست؛ پیام روی گوشی باقی ماند." }
                 status = "پیام دوباره فرستاده شد؛ منتظر تأیید مخاطب هستیم."
             } catch (e: Exception) {
