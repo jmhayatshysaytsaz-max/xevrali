@@ -105,7 +105,10 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                         } ?: throw IllegalStateException("خواندن فایل ممکن نشد.")
                         output
                     }
-                    require(localFile.length() in 1..(20L * 1024L * 1024L)) { "حجم فایل باید حداکثر ۲۰ مگابایت باشد." }
+                    if (localFile.length() !in 1..(20L * 1024L * 1024L)) {
+                        localFile.delete()
+                        throw IllegalArgumentException("حجم فایل باید حداکثر ۲۰ مگابایت باشد.")
+                    }
                     val messageId = UUID.randomUUID().toString()
                     val pending = withContext(Dispatchers.IO) {
                         localMessageCache.enqueuePending(

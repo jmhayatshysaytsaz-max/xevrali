@@ -156,7 +156,7 @@ class ZiruliRealtimeTransport(
     private fun sendAttachment(message: ZiruliMessage): Boolean {
         val file = File(message.attachmentPath ?: return false)
         if (!file.isFile || file.length() <= 0L || file.length() > 20L * 1024L * 1024L) return false
-        val chunkSize = 64 * 1024
+        val chunkSize = 96 * 1024
         val chunkCount = ((file.length() + chunkSize - 1) / chunkSize).toInt()
         val mimeType = message.attachmentMimeType ?: "application/octet-stream"
         if (!sendBroadcast("ziruli_attachment_start", JSONObject()
@@ -180,7 +180,7 @@ class ZiruliRealtimeTransport(
                         .put("message_id", message.id).put("index", index).put("data", encoded))
                     if (!sent) return false
                     index++
-                    Thread.sleep(12)
+                    Thread.sleep(25)
                 }
             }
             sendBroadcast("ziruli_attachment_end", JSONObject().put("message_id", message.id))
@@ -194,7 +194,8 @@ class ZiruliRealtimeTransport(
         val expectedBytes = payload.optLong("byte_size", -1L)
         val chunks = payload.optInt("chunk_count", -1)
         if (id.isBlank() || expectedBytes <= 0L || expectedBytes > 20L * 1024L * 1024L ||
-            chunks <= 0 || chunks > 512) return
+            chunks <= 0 || chunks > 256 || !id.matches(Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")) ||
+            payload.optString("sender_id").isBlank() || incomingAttachments.size >= 5) return
         mediaDirectory.mkdirs()
         val part = File(mediaDirectory, "$id.part")
         part.delete()
