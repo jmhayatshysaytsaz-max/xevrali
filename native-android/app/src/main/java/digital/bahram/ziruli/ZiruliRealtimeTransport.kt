@@ -117,7 +117,13 @@ class ZiruliRealtimeTransport(
                             val payload = root.optJSONObject("payload") ?: return
                             val eventName = payload.optString("event")
                             val eventPayload = payload.optJSONObject("payload") ?: JSONObject()
-                            if (eventName.isNotBlank()) handleBroadcast(eventName, eventPayload)
+                            val channelConversationId = root.optString("topic")
+                                .removePrefix("realtime:conversation:")
+                            if (eventName.isNotBlank() &&
+                                channelConversationId.isNotBlank() &&
+                                eventPayload.optString("conversation_id") == channelConversationId) {
+                                handleBroadcast(eventName, eventPayload)
+                            }
                         }
                     }
                 } catch (_: Exception) { }
