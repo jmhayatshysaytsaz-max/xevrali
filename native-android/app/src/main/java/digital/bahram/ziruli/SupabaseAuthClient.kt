@@ -34,6 +34,17 @@ class SupabaseAuthClient(context: Context) {
         requestAuth("resend", JSONObject().put("type", "signup").put("email", email.trim()))
     }
 
+    fun signInWithGoogleIdToken(idToken: String, rawNonce: String, email: String): AuthResult {
+        require(idToken.isNotBlank()) { "توکن ورود گوگل دریافت نشد." }
+        require(rawNonce.isNotBlank()) { "درخواست امن ورود گوگل معتبر نیست." }
+        val payload = JSONObject()
+            .put("provider", "google")
+            .put("id_token", idToken)
+            .put("nonce", rawNonce)
+        val json = requestAuth("token?grant_type=id_token", payload)
+        return saveSession(json, email.trim())
+    }
+
     fun signOut(accessToken: String) {
         val baseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
         val publishableKey = BuildConfig.SUPABASE_PUBLISHABLE_KEY
