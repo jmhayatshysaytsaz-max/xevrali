@@ -368,7 +368,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                                 }
                             }) { Text("❤️") }
                         }
-                        if (message.senderId == userId && message.deletedAt == null) {
+                        if (message.senderId == userId && message.deletedAt == null && !message.localOnly) {
                             if (editingMessageId == message.id) {
                                 OutlinedTextField(
                                     value = editDraft,
