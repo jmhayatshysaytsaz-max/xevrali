@@ -25,7 +25,7 @@ Requires JDK 17, Android SDK 36, and Gradle 8.13.
 gradle :app:assembleDebug
 ```
 
-GitHub Actions workflow: `.github/workflows/ziruli-android.yml`. It installs Android SDK 36, builds a debug APK, and uploads the APK as an artifact. The workflow has not yet been observed completing successfully; no APK artifact is confirmed.
+GitHub Actions workflow: `.github/workflows/ziruli-android.yml`. It installs Android SDK 36, builds a debug APK, and uploads the APK as an artifact. The latest confirmed successful build before the Google sign-in changes is run 51; the current Google sign-in changes are awaiting a fresh build.
 
 ## Supabase migrations
 
@@ -33,11 +33,12 @@ The hosted project currently has 14 migration entries. This repository now inclu
 
 ## Supabase configuration
 
-The app is configured with the ZIRULI Supabase project URL and its public publishable key. The key is client-safe and must remain protected by Row Level Security. Never place a service-role or secret key in the Android app.
+The app is configured with the ZIRULI Supabase project URL and its public publishable key. For Google account selection, pass `-PGOOGLE_WEB_CLIENT_ID=<web-client-id>` to Gradle after creating OAuth credentials. The key is client-safe and must remain protected by Row Level Security. Never place a service-role or secret key in the Android app.
 
 ## Remaining work / not yet verified
 
-- Google OAuth and password recovery (requires provider configuration).
+- Native Google account picker is wired with Android Credential Manager and exchanges the Google ID token with Supabase. It is not active until a Google Web OAuth Client ID is supplied as Gradle property `GOOGLE_WEB_CLIENT_ID` and the Google provider is configured in Supabase with the matching client ID/secret. No billing-enabled cloud services are used by this code path.
+- Password recovery (requires provider configuration).
 - True Supabase Realtime subscriptions (current screen polls every six seconds).
 - Push notifications via Firebase Cloud Messaging (requires Firebase project configuration).
 - Full feature parity with the previous client: polls, message forwarding, typing/presence, admin controls, profile media, and privacy settings. Message reactions and own-message edit/soft-delete have initial native UI support.
