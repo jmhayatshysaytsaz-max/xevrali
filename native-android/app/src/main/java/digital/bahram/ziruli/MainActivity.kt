@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.filterNotNull
 
 class MainActivity : ComponentActivity() {
     private var pendingOAuthUrl by mutableStateOf<String?>(null)
@@ -59,6 +60,9 @@ class MainActivity : ComponentActivity() {
             var restoring by remember { mutableStateOf(true) }
             var authError by remember { mutableStateOf("") }
 
+            // Restore an existing session first, then consume OAuth callbacks as events.
+            // Keeping the callback until processing finishes prevents the key change from
+            // cancelling this very LaunchedEffect while the token exchange is in flight.
             LaunchedEffect(Unit) {
                 try {
                     val session = withContext(Dispatchers.IO) { authClient.refreshSession() }
@@ -71,18 +75,20 @@ class MainActivity : ComponentActivity() {
                 } finally {
                     restoring = false
                 }
-            }
 
-            LaunchedEffect(pendingOAuthUrl) {
-                val callback = pendingOAuthUrl ?: return@LaunchedEffect
-                pendingOAuthUrl = null
-                try {
-                    val session = withContext(Dispatchers.IO) { authClient.completeGoogleOAuth(callback) }
-                    accessToken = session.accessToken
-                    userId = session.userId
-                    authError = ""
-                } catch (error: Exception) {
-                    authError = error.message ?: "ورود با گوگل ناموفق بود."
+                snapshotFlow { pendingOAuthUrl }.filterNotNull().collect { callback ->
+                    try {
+                        val session = withContext(Dispatchers.IO) {
+                            authClient.completeGoogleOAuth(callback)
+                        }
+                        accessToken = session.accessToken
+                        userId = session.userId
+                        authError = ""
+                    } catch (error: Exception) {
+                        authError = error.message ?: "ورود با گوگل ناموفق بود."
+                    } finally {
+                        if (pendingOAuthUrl == callback) pendingOAuthUrl = null
+                    }
                 }
             }
 
@@ -104,8 +110,11 @@ class MainActivity : ComponentActivity() {
                             onSignOut = {
                                 val tokenToRevoke = accessToken
                                 scope.launch {
-                                    try { withContext(Dispatchers.IO) { authClient.signOut(tokenToRevoke) } }
-                                    catch (_: Exception) { prefs.edit().clear().apply() }
+                                    try {
+                                        withContext(Dispatchers.IO) { authClient.signOut(tokenToRevoke) }
+                                    } catch (_: Exception) {
+                                        prefs.edit().clear().apply()
+                                    }
                                     accessToken = ""
                                     userId = ""
                                 }
