@@ -56,6 +56,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     var showMoreOptions by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val localMessageCache = remember(context) { ZiruliLocalMessageCache(context) }
     var showMessagePreview by remember {
         mutableStateOf(context.getSharedPreferences("ziruli_notification_settings", android.content.Context.MODE_PRIVATE)
             .getBoolean("show_preview", true))
@@ -103,11 +104,20 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
         scope.launch {
             try {
                 val loaded = withContext(Dispatchers.IO) { client.loadMessages(conversation.id) }
+                withContext(Dispatchers.IO) { localMessageCache.save(conversation.id, loaded) }
                 messages = loaded
                 try { withContext(Dispatchers.IO) { client.markMessagesRead(loaded, userId) } }
                 catch (_: Exception) { }
                 status = ""
-            } catch (e: Exception) { status = e.message ?: "خطا در دریافت پیام‌ها" }
+            } catch (e: Exception) {
+                val cached = withContext(Dispatchers.IO) { localMessageCache.load(conversation.id) }
+                if (cached.isNotEmpty()) {
+                    messages = cached
+                    status = "اتصال برقرار نیست؛ پیام‌های ذخیره‌شده روی گوشی نمایش داده می‌شوند."
+                } else {
+                    status = e.message ?: "خطا در دریافت پیام‌ها"
+                }
+            }
         }
     }
     LaunchedEffect(userId, accessToken) {
