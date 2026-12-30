@@ -91,7 +91,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             "", "UTF-8"
         )}"))
         // Use the stable authenticated user UUID in the filter; RLS independently enforces ownership.
-        val updateReq = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/profiles"))
+        val updateReq = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/profiles?id=eq.$userId"))
             .header("Content-Type", "application/json")
             .header("Prefer", "return=minimal")
             .patch(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
