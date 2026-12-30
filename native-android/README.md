@@ -1,49 +1,58 @@
 # ZIRULI native Android client
 
-This is the Kotlin + Jetpack Compose Android client foundation. Existing Flutter, web, and Express files remain in the repository as migration references; the Android target is native Kotlin and does not use a WebView.
+Native Android application built with Kotlin and Jetpack Compose. The Android target is `native-android`; it does not use Flutter or a WebView.
 
-## Implemented in this branch
+## Current implementation
 
-- Supabase email/password sign-up and sign-in only; Gmail addresses work as ordinary email addresses. No Google OAuth or email OTP flow is present in the native UI.
-- Refresh-token session restoration and local sign-out.
-- Online conversation list and text message send/read.
-- Direct conversations started by a public user handle.
-- Group creation, invite-code creation, and joining by invite.
-- User handle display and server-enforced seven-day change cooldown.
-- Private file upload/download links for supported MIME types; 20 MB maximum, matching the private `ziruli-media` bucket.
-- Message read receipts.
-- Edit and soft-delete own messages (server RLS limits updates to the message author).
-- Toggle a heart reaction on messages.
-- Server-side Supabase logout with local session cleanup.
-- Automatic message refresh polling while a conversation is open (6-second interval). This is a temporary fallback, not a Supabase Realtime websocket subscription.
+- Supabase email/password authentication and session restoration.
+- Direct conversations, groups, invite codes, and public user handles.
+- Editable profile and notification-preview settings.
+- One authenticated Supabase Realtime WebSocket subscribed to all known private conversation channels.
+- New text messages are sent as non-persistent Realtime Broadcast events. They are not inserted into `public.messages`.
+- Incoming text messages are stored locally in encrypted SQLite (AES-GCM, Android Keystore).
+- Failed outgoing text/media stays in an encrypted device-local outbox. The user must tap **ارسال مجدد** after internet returns; **لغو ارسال** removes the local pending item.
+- Media is copied to app-private internal storage and relayed as Realtime chunks (maximum 20 MB per file). New media is not uploaded to Supabase Storage.
+- Delivery acknowledgements remove an item from the local outbox only after a receiving device confirms delivery.
+- Local message history is not pruned to the latest 100 messages. Android removes app-private data when the app is uninstalled; Android backup is disabled.
+- Existing historical messages and files remain readable, but new persistent message writes, message updates, attachment metadata inserts, and media uploads are blocked by Supabase policies.
+
+## Important behavior and limitations
+
+- The server is a live relay, not an offline mailbox. If the recipient is offline, the sender keeps the message/file locally and must retry when the recipient is online. No message content is queued on the server.
+- Realtime payloads are protected in transit by TLS but are **not end-to-end encrypted yet**. A reviewed device-to-device key exchange and E2EE protocol remain required.
+- The current Realtime connection is app-process based. Reliable lock-screen/background delivery and quick replies still require Firebase Cloud Messaging and a secured server-side sender.
+- Reactions, editing/deleting new Realtime messages, read receipts, and full media preview/camera/microphone flows still need local-first implementations.
+- Existing legacy rows in Supabase were not deleted. They remain read-only history; no destructive cleanup was performed.
+- Supabase Dashboard setting **Realtime → Settings → Allow public access to channels** must be disabled to enforce private-channel-only access.
+- The app has not yet passed a two-physical-device acceptance test. A successful CI build is not proof of live delivery.
 
 ## Build
 
 Requires JDK 17, Android SDK 36, and Gradle 8.13.
 
+From the `native-android` directory:
+
 ```bash
-gradle :app:assembleDebug
+gradle :app:assembleDebug --no-daemon
 ```
 
-GitHub Actions workflow: `.github/workflows/ziruli-android.yml`. It installs Android SDK 36, builds a debug APK, and uploads the APK as an artifact. The latest confirmed successful build before the Google sign-in changes is run 51; the current Google sign-in changes are awaiting a fresh build.
+GitHub Actions workflow: `.github/workflows/ziruli-android.yml`. It uploads `ziruli-debug-apk` as a workflow artifact.
+
+Latest confirmed successful build for the current transport code:
+- Workflow run: [52815212427](https://github.com/jmhayatshysaytsaz-max/xevrali/actions/runs/52815212427)
+- Commit: `79cce1c4a5ae357fb502f256d0ca8e0c6ac2f9ce`
 
 ## Supabase migrations
 
-The hosted project currently has 14 migration entries. This repository now includes the nine later migrations with their matching Supabase version timestamps. The first five baseline migrations (core schema, RPC permission lockdown, private RLS helpers, storage/realtime, and group/message triggers) were applied before migration files were added and still need to be exported into this repository for a fully reproducible fresh deployment.
+The hosted ZIRULI project has the original schema/security migrations plus:
+- Private member-scoped Realtime conversation-channel policies.
+- Policies disabling new persistent message/media writes.
 
-## Supabase configuration
+The first five baseline migrations were applied before their SQL files were added to this repository; they still need to be exported for a fully reproducible fresh deployment.
 
-The app is configured with the ZIRULI Supabase project URL and its public publishable key. For Google account selection, pass `-PGOOGLE_WEB_CLIENT_ID=<web-client-id>` to Gradle after creating OAuth credentials. The key is client-safe and must remain protected by Row Level Security. Never place a service-role or secret key in the Android app.
+## Security
 
-## Remaining work / not yet verified
-
-- Supabase Auth must have Email → Confirm email disabled to allow immediate registration without an email code. This project setting has not yet been changed from ChatGPT.
-- Password recovery (requires provider configuration).
-- True Supabase Realtime subscriptions (current screen polls every six seconds).
-- Push notifications via Firebase Cloud Messaging (requires Firebase project configuration).
-- Full feature parity with the previous client: polls, message forwarding, typing/presence, admin controls, profile media, and privacy settings. Message reactions and own-message edit/soft-delete have initial native UI support.
-- Full media preview/player experience and camera/microphone capture.
-- Unit/integration tests and physical Galaxy A15 two-device acceptance test.
-- Release signing and production AAB/APK.
-
-Do not treat this foundation as a release-ready messenger until the outstanding work and device tests are completed.
+- Only the publishable key is included in the Android app.
+- Never put a Supabase secret/service-role key or Firebase service credential in the APK or public repository.
+- Private Realtime channels are authorized against conversation membership.
+- Local text cache/outbox uses AES-GCM with an Android Keystore key. Media files are held in app-private storage.

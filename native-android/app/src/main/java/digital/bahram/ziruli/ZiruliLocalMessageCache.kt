@@ -20,7 +20,7 @@ import java.util.Locale
 import java.util.TimeZone
 
 /**
- * Device-local encrypted cache for recently received message text.
+ * Device-local encrypted store for conversation messages and metadata. Media bytes are kept in the app-private files directory.
  * The AES key is generated and retained by Android Keystore and is never uploaded.
  */
 class ZiruliLocalMessageCache(context: Context) {
@@ -63,7 +63,7 @@ class ZiruliLocalMessageCache(context: Context) {
         }
     }
 
-    /** Enqueue a failed text message locally; no network call is made here. */
+    /** Enqueue a failed text or media message locally; no network call is made here. */
     fun enqueuePending(
         conversationId: String,
         senderId: String,
