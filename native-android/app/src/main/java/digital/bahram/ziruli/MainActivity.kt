@@ -23,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.collect
 
 class MainActivity : ComponentActivity() {
     private var pendingOAuthUrl by mutableStateOf<String?>(null)
