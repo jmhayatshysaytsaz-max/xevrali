@@ -44,6 +44,8 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     var groupTitle by remember { mutableStateOf("") }
     var inviteCode by remember { mutableStateOf("") }
     var myHandle by remember { mutableStateOf<String?>(null) }
+    var profileName by remember { mutableStateOf("") }
+    var profileBio by remember { mutableStateOf("") }
     var newHandle by remember { mutableStateOf("") }
     var inviteResult by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("در حال دریافت گفتگوها…") }
@@ -97,8 +99,12 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     }
     LaunchedEffect(userId, accessToken) {
         refreshConversations()
-        try { myHandle = withContext(Dispatchers.IO) { client.loadMyHandle(userId) } }
-        catch (_: Exception) { }
+        try {
+            val profile = withContext(Dispatchers.IO) { client.loadMyProfile(userId) }
+            myHandle = profile.handle
+            profileName = profile.fullName
+            profileBio = profile.bio
+        } catch (_: Exception) { }
     }
     LaunchedEffect(selected?.id) {
         while (selected != null) {
@@ -113,6 +119,23 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
             Button(onClick = onSignOut) { Text("خروج") }
         }
         Text("شناسه من: @${myHandle ?: "تنظیم‌نشده"}", color = Color(0xFFB9E8D6))
+        Text("پروفایل من", color = Color.White, modifier = Modifier.padding(top = 12.dp))
+        OutlinedTextField(
+            value = profileName, onValueChange = { profileName = it },
+            modifier = Modifier.fillMaxWidth(), label = { Text("نام نمایشی") }, singleLine = true
+        )
+        OutlinedTextField(
+            value = profileBio, onValueChange = { profileBio = it },
+            modifier = Modifier.fillMaxWidth(), label = { Text("درباره من") }, maxLines = 3
+        )
+        Button(onClick = {
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) { client.updateMyProfile(userId, profileName, profileBio) }
+                    status = "پروفایل ذخیره شد."
+                } catch (e: Exception) { status = e.message ?: "ذخیره پروفایل ناموفق بود" }
+            }
+        }, enabled = profileName.length <= 60 && profileBio.length <= 160) { Text("ذخیره پروفایل") }
         OutlinedTextField(value = newHandle, onValueChange = { newHandle = it },
             modifier = Modifier.fillMaxWidth(), label = { Text("شناسه جدید (هر ۷ روز یک‌بار)") }, singleLine = true)
         Button(onClick = {
