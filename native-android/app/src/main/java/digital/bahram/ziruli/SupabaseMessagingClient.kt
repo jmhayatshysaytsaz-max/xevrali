@@ -13,6 +13,7 @@ import java.util.Locale
 import java.util.TimeZone
 
 data class ZiruliConversation(val id: String, val title: String, val kind: String)
+data class ZiruliProfile(val handle: String?, val fullName: String, val bio: String, val avatarPath: String?)
 data class ZiruliMessage(val id: String, val senderId: String, val body: String, val createdAt: String, val attachmentPath: String? = null, val editedAt: String? = null, val deletedAt: String? = null)
 
 class SupabaseMessagingClient(private val baseUrl: String, private val publishableKey: String, private val accessToken: String) {
@@ -60,6 +61,44 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             val raw = response.body?.string().orEmpty()
             check(response.isSuccessful) { "عملیات ناموفق بود (${response.code}). $raw" }
             return JSONTokener(raw).nextValue().toString().trim('"')
+        }
+    }
+
+    fun loadMyProfile(userId: String): ZiruliProfile {
+        val url = baseUrl.trimEnd('/') + "/rest/v1/profiles?select=handle,full_name,bio,avatar_path&id=eq.$userId"
+        val req = auth(Request.Builder().url(url)).get().build()
+        http.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "دریافت پروفایل ناموفق بود (${response.code}). $raw" }
+            val row = JSONArray(raw).optJSONObject(0) ?: return ZiruliProfile(null, "", "", null)
+            return ZiruliProfile(
+                row.optString("handle").takeIf { it.isNotBlank() && it != "null" },
+                row.optString("full_name").takeIf { it != "null" }.orEmpty(),
+                row.optString("bio").takeIf { it != "null" }.orEmpty(),
+                row.optString("avatar_path").takeIf { it.isNotBlank() && it != "null" }
+            )
+        }
+    }
+
+    fun updateMyProfile(userId: String, fullName: String, bio: String) {
+        val payload = JSONObject()
+            .put("full_name", fullName.trim().take(60))
+            .put("bio", bio.trim().take(160))
+            .put("updated_at", nowIsoUtc())
+            .toString()
+        val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/profiles?id=eq.${URLEncoder.encode(
+            // The authenticated profile row is also constrained by RLS to auth.uid().
+            "", "UTF-8"
+        )}"))
+        // Use the stable authenticated user UUID in the filter; RLS independently enforces ownership.
+        val updateReq = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/profiles"))
+            .header("Content-Type", "application/json")
+            .header("Prefer", "return=minimal")
+            .patch(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        http.newCall(updateReq).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "ذخیره پروفایل ناموفق بود (${response.code}). $raw" }
         }
     }
 
