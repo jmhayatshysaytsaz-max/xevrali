@@ -73,12 +73,18 @@ class ZiruliRealtimeTransport(
                                 isConnected = ok
                                 isConnecting = false
                                 onConnectionChanged(ok)
+                                if (!ok) {
+                                    if (socket === webSocket) socket = null
+                                    webSocket.close(4003, "private channel authorization failed")
+                                }
                             }
                         }
                         "phx_error", "phx_close" -> {
                             isConnected = false
                             isConnecting = false
                             onConnectionChanged(false)
+                            if (socket === webSocket) socket = null
+                            webSocket.close(4003, "realtime channel closed")
                         }
                         "broadcast" -> {
                             val payload = root.optJSONObject("payload") ?: return

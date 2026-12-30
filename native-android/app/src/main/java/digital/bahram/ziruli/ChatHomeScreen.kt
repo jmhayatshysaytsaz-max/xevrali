@@ -186,7 +186,8 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                             }
                             "ziruli_delivery_ack" -> {
                                 val messageId = payload.optString("message_id")
-                                if (messageId.isNotBlank()) {
+                                val receiverId = payload.optString("receiver_id")
+                                if (messageId.isNotBlank() && receiverId.isNotBlank() && receiverId != userId) {
                                     val own = withContext(Dispatchers.IO) {
                                         localMessageCache.load(conversation.id).firstOrNull {
                                             it.id == messageId && it.senderId == userId

@@ -301,17 +301,4 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         }
     }
 
-    fun sendText(conversationId: String, userId: String, text: String, messageId: String) {
-        val payload = JSONObject().put("id", messageId)
-            .put("conversation_id", conversationId).put("sender_id", userId)
-            .put("body", text).put("message_type", "text").put("metadata", JSONObject()).toString()
-        val body = payload.toRequestBody("application/json; charset=utf-8".toMediaType())
-        val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/messages?on_conflict=id"))
-            .header("Content-Type", "application/json")
-            .header("Prefer", "resolution=ignore-duplicates,return=minimal").post(body).build()
-        http.newCall(req).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "ارسال پیام ناموفق بود (${response.code}). $raw" }
-        }
-    }
 }
