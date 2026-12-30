@@ -6,10 +6,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -25,7 +27,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun AuthScreen(client: SupabaseAuthClient, onAuthenticated: (SupabaseAuthClient.AuthResult) -> Unit) {
+fun AuthScreen(
+    client: SupabaseAuthClient,
+    externalMessage: String = "",
+    onGoogleSignIn: () -> Unit,
+    onAuthenticated: (SupabaseAuthClient.AuthResult) -> Unit
+) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var isSignUp by remember { mutableStateOf(false) }
@@ -41,9 +48,19 @@ fun AuthScreen(client: SupabaseAuthClient, onAuthenticated: (SupabaseAuthClient.
         Text("ZIRULI", color = Color(0xFF00A878), style = MaterialTheme.typography.headlineLarge)
         Text(if (isSignUp) "ساخت حساب زیورالی" else "ورود به زیورالی", color = Color.White)
 
+        OutlinedButton(
+            onClick = onGoogleSignIn,
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Text("ادامه با Google")
+        }
+        Text("یا ورود با ایمیل", color = Color(0xFFB9C9C2), modifier = Modifier.padding(top = 14.dp))
+
         OutlinedTextField(
             value = email, onValueChange = { email = it.trim() },
-            modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
             label = { Text("ایمیل یا Gmail") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
@@ -71,15 +88,16 @@ fun AuthScreen(client: SupabaseAuthClient, onAuthenticated: (SupabaseAuthClient.
                 }
             },
             enabled = !busy && email.contains("@") && password.length >= 6,
-            modifier = Modifier.fillMaxWidth().padding(top = 20.dp)
+            modifier = Modifier.fillMaxWidth().padding(top = 16.dp)
         ) {
-            if (busy) CircularProgressIndicator() else Text(if (isSignUp) "ثبت‌نام و ورود" else "ورود")
+            if (busy) CircularProgressIndicator() else Text(if (isSignUp) "ثبت‌نام و ورود" else "ورود با ایمیل")
         }
         TextButton(onClick = { isSignUp = !isSignUp; message = "" }, enabled = !busy) {
             Text(if (isSignUp) "قبلاً حساب داری؟ ورود" else "حساب نداری؟ ثبت‌نام")
         }
-        if (message.isNotBlank()) {
-            Text(message, color = Color(0xFFB9E8D6), modifier = Modifier.padding(top = 12.dp))
+        val visibleMessage = message.ifBlank { externalMessage }
+        if (visibleMessage.isNotBlank()) {
+            Text(visibleMessage, color = Color(0xFFB9E8D6), modifier = Modifier.padding(top = 12.dp))
         }
     }
 }
