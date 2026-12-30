@@ -2,6 +2,8 @@ package digital.bahram.ziruli
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.provider.OpenableColumns
+import android.Manifest
+import android.os.Build
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.platform.LocalContext
@@ -52,6 +54,11 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        status = if (granted) "اجازه اعلان‌های زیرولی فعال شد." else "اجازه اعلان داده نشد؛ می‌توانی بعداً از تنظیمات گوشی فعالش کنی."
+    }
     val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val target = selected
         if (uri != null && target != null) {
@@ -119,6 +126,14 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
             Button(onClick = onSignOut) { Text("خروج") }
         }
         Text("شناسه من: @${myHandle ?: "تنظیم‌نشده"}", color = Color(0xFFB9E8D6))
+        Text("اعلان‌ها", color = Color.White, modifier = Modifier.padding(top = 12.dp))
+        Button(onClick = {
+            if (Build.VERSION.SDK_INT >= 33) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                status = "اعلان‌ها از تنظیمات گوشی قابل مدیریت هستند."
+            }
+        }) { Text("فعال‌سازی اعلان‌های زیرولی") }
         Text("پروفایل من", color = Color.White, modifier = Modifier.padding(top = 12.dp))
         OutlinedTextField(
             value = profileName, onValueChange = { profileName = it },
