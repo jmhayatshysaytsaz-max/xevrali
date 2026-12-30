@@ -3,6 +3,9 @@ package digital.bahram.ziruli
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.material3.CircularProgressIndicator
@@ -25,6 +28,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                "ziruli_messages",
+                "پیام‌های زیرولی",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "اعلان پیام‌های جدید زیرولی روی صفحه گوشی"
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+            }
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
         pendingOAuthUrl = intent?.dataString
         val prefs = getSharedPreferences("ziruli_session", MODE_PRIVATE)
         val authClient = SupabaseAuthClient(applicationContext)
