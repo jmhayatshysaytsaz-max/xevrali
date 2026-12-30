@@ -172,7 +172,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                     client.sendText(target.id, userId, message.body, message.id)
                     localMessageCache.removePending(message.id)
                 }
-                pendingMessages = pendingMessages.filterNot { it.id != message.id }
+                pendingMessages = pendingMessages.filterNot { it.id == message.id }
                 status = "پیام ارسال شد."
                 refreshMessages(target)
             } catch (e: Exception) {
