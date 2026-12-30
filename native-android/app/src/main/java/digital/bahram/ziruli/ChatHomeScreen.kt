@@ -23,6 +23,7 @@ import androidx.compose.material3.Divider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.Switch
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -54,6 +55,10 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    var showMessagePreview by remember {
+        mutableStateOf(context.getSharedPreferences("ziruli_notification_settings", android.content.Context.MODE_PRIVATE)
+            .getBoolean("show_preview", true))
+    }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -134,6 +139,17 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                 status = "اعلان‌ها از تنظیمات گوشی قابل مدیریت هستند."
             }
         }) { Text("فعال‌سازی اعلان‌های زیرولی") }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("نمایش متن پیام روی صفحه قفل", color = Color(0xFFB9E8D6))
+            Switch(
+                checked = showMessagePreview,
+                onCheckedChange = { enabled ->
+                    showMessagePreview = enabled
+                    context.getSharedPreferences("ziruli_notification_settings", android.content.Context.MODE_PRIVATE)
+                        .edit().putBoolean("show_preview", enabled).apply()
+                }
+            )
+        }
         Text("پروفایل من", color = Color.White, modifier = Modifier.padding(top = 12.dp))
         OutlinedTextField(
             value = profileName, onValueChange = { profileName = it },
