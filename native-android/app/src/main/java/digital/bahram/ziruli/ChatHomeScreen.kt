@@ -10,6 +10,8 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import java.util.UUID
+import java.io.File
+import androidx.core.content.FileProvider
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -94,16 +96,27 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                         ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else "attachment" }
                         ?: "attachment"
                     val mimeType = context.contentResolver.getType(uri) ?: "application/octet-stream"
-                    val bytes = withContext(Dispatchers.IO) {
-                        context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                            ?: throw IllegalStateException("خواندن فایل ممکن نشد.")
+                    val localFile = withContext(Dispatchers.IO) {
+                        val directory = File(context.filesDir, "ziruli-media").apply { mkdirs() }
+                        val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(80).ifBlank { "attachment" }
+                        val output = File(directory, "${UUID.randomUUID()}_$safeName")
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            output.outputStream().use { out -> input.copyTo(out) }
+                        } ?: throw IllegalStateException("خواندن فایل ممکن نشد.")
+                        output
                     }
-                    withContext(Dispatchers.IO) { client.sendAttachment(target.id, userId, fileName, mimeType, bytes) }
-                    val refreshed = withContext(Dispatchers.IO) { client.loadMessages(target.id) }
-                    messages = refreshed
-                    try { withContext(Dispatchers.IO) { client.markMessagesRead(refreshed, userId) } }
-                    catch (_: Exception) { }
-                    status = "فایل ارسال شد."
+                    require(localFile.length() in 1..(20L * 1024L * 1024L)) { "حجم فایل باید حداکثر ۲۰ مگابایت باشد." }
+                    val messageId = UUID.randomUUID().toString()
+                    val pending = withContext(Dispatchers.IO) {
+                        localMessageCache.enqueuePending(
+                            target.id, userId, fileName, messageId, localFile.absolutePath, mimeType
+                        ).also { localMessageCache.save(target.id, listOf(it)) }
+                    }
+                    pendingMessages = pendingMessages + pending
+                    messages = (messages + pending).distinctBy { it.id }.sortedBy { it.createdAt }
+                    val sent = withContext(Dispatchers.IO) { realtimeRef.value?.sendMessage(pending) == true }
+                    status = if (sent) "فایل فرستاده شد؛ منتظر تأیید دریافت مخاطب هستیم."
+                        else "فایل روی گوشی ذخیره شد؛ برای ارسال دوباره اینترنت را وصل کن."
                 } catch (e: Exception) { status = e.message ?: "ارسال فایل ناموفق بود" }
             }
         }
@@ -162,6 +175,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                 publishableKey = BuildConfig.SUPABASE_PUBLISHABLE_KEY,
                 accessToken = accessToken,
                 conversationId = conversation.id,
+                mediaDirectory = File(context.filesDir, "ziruli-media"),
                 onConnectionChanged = { connected -> scope.launch { realtimeConnected = connected } },
                 onEvent = { event, payload ->
                     scope.launch {
@@ -175,6 +189,26 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                                     ephemeral = true
                                 )
                                 if (incoming.id.isNotBlank() && incoming.senderId.isNotBlank()) {
+                                    withContext(Dispatchers.IO) {
+                                        val old = localMessageCache.load(conversation.id)
+                                        localMessageCache.save(conversation.id, old.filterNot { it.id == incoming.id } + incoming)
+                                    }
+                                    messages = (messages.filterNot { it.id == incoming.id } + incoming)
+                                        .distinctBy { it.id }.sortedBy { it.createdAt }
+                                    realtimeRef.value?.sendDeliveryAck(incoming.id, userId)
+                                }
+                            }
+                            "ziruli_attachment_received" -> {
+                                val incoming = ZiruliMessage(
+                                    id = payload.optString("id"),
+                                    senderId = payload.optString("sender_id"),
+                                    body = payload.optString("body"),
+                                    createdAt = payload.optString("created_at"),
+                                    attachmentPath = payload.optString("attachment_path"),
+                                    ephemeral = true,
+                                    attachmentMimeType = payload.optString("attachment_mime_type")
+                                )
+                                if (incoming.id.isNotBlank() && incoming.attachmentPath != null) {
                                     withContext(Dispatchers.IO) {
                                         val old = localMessageCache.load(conversation.id)
                                         localMessageCache.save(conversation.id, old.filterNot { it.id == incoming.id } + incoming)
@@ -262,6 +296,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
             withContext(Dispatchers.IO) {
                 localMessageCache.removePending(message.id)
                 selected?.let { localMessageCache.removeMessage(it.id, message.id) }
+                message.attachmentPath?.let { File(it).delete() }
             }
             pendingMessages = pendingMessages.filterNot { it.id == message.id }
             messages = messages.filterNot { it.id == message.id }
@@ -421,8 +456,16 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                                 if (message.attachmentPath != null && message.deletedAt == null) Modifier.clickable {
                                     scope.launch {
                                         try {
-                                            val url = withContext(Dispatchers.IO) { client.createSignedAttachmentUrl(message.attachmentPath) }
-                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                            val intent = if (message.ephemeral) {
+                                                val file = File(message.attachmentPath)
+                                                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                                                Intent(Intent.ACTION_VIEW).setDataAndType(uri, message.attachmentMimeType ?: "*/*")
+                                                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            } else {
+                                                val url = withContext(Dispatchers.IO) { client.createSignedAttachmentUrl(message.attachmentPath) }
+                                                Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                                            }
+                                            context.startActivity(intent)
                                         } catch (e: Exception) { status = e.message ?: "بازکردن فایل ناموفق بود" }
                                     }
                                 } else Modifier

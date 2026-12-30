@@ -7,7 +7,12 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONArray
 import org.json.JSONObject
+import android.util.Base64
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
@@ -19,6 +24,7 @@ class ZiruliRealtimeTransport(
     private val publishableKey: String,
     private val accessToken: String,
     private val conversationId: String,
+    private val mediaDirectory: File,
     private val onConnectionChanged: (Boolean) -> Unit,
     private val onEvent: (String, JSONObject) -> Unit
 ) {
@@ -33,6 +39,18 @@ class ZiruliRealtimeTransport(
     @Volatile var isConnecting: Boolean = false
         private set
     @Volatile private var heartbeatStarted = false
+    private data class IncomingAttachment(
+        val senderId: String,
+        val fileName: String,
+        val mimeType: String,
+        val createdAt: String,
+        val expectedBytes: Long,
+        val expectedChunks: Int,
+        val partFile: File,
+        var nextChunk: Int = 0,
+        var receivedBytes: Long = 0
+    )
+    private val incomingAttachments = ConcurrentHashMap<String, IncomingAttachment>()
 
     fun connect() {
         if (socket != null || isConnected || isConnecting) return
@@ -90,7 +108,12 @@ class ZiruliRealtimeTransport(
                             val payload = root.optJSONObject("payload") ?: return
                             val eventName = payload.optString("event")
                             val eventPayload = payload.optJSONObject("payload") ?: JSONObject()
-                            if (eventName.isNotBlank()) onEvent(eventName, eventPayload)
+                            when (eventName) {
+                                "ziruli_attachment_start" -> beginIncomingAttachment(eventPayload)
+                                "ziruli_attachment_chunk" -> appendIncomingAttachmentChunk(eventPayload)
+                                "ziruli_attachment_end" -> finishIncomingAttachment(eventPayload)
+                                else -> if (eventName.isNotBlank()) onEvent(eventName, eventPayload)
+                            }
                         }
                     }
                 } catch (_: Exception) { }
@@ -120,9 +143,110 @@ class ZiruliRealtimeTransport(
 
     fun sendMessage(message: ZiruliMessage): Boolean {
         if (!isConnected) return false
-        return sendBroadcast("ziruli_message", JSONObject()
-            .put("id", message.id).put("sender_id", message.senderId)
-            .put("body", message.body).put("created_at", message.createdAt))
+        val path = message.attachmentPath
+        return if (path.isNullOrBlank()) {
+            sendBroadcast("ziruli_message", JSONObject()
+                .put("id", message.id).put("sender_id", message.senderId)
+                .put("body", message.body).put("created_at", message.createdAt))
+        } else {
+            sendAttachment(message)
+        }
+    }
+
+    private fun sendAttachment(message: ZiruliMessage): Boolean {
+        val file = File(message.attachmentPath ?: return false)
+        if (!file.isFile || file.length() <= 0L || file.length() > 20L * 1024L * 1024L) return false
+        val chunkSize = 64 * 1024
+        val chunkCount = ((file.length() + chunkSize - 1) / chunkSize).toInt()
+        val mimeType = message.attachmentMimeType ?: "application/octet-stream"
+        if (!sendBroadcast("ziruli_attachment_start", JSONObject()
+                .put("message_id", message.id)
+                .put("sender_id", message.senderId)
+                .put("file_name", message.body)
+                .put("mime_type", mimeType)
+                .put("created_at", message.createdAt)
+                .put("byte_size", file.length())
+                .put("chunk_count", chunkCount))) return false
+
+        return try {
+            FileInputStream(file).use { input ->
+                val buffer = ByteArray(chunkSize)
+                var index = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    val encoded = Base64.encodeToString(buffer.copyOf(count), Base64.NO_WRAP)
+                    val sent = sendBroadcast("ziruli_attachment_chunk", JSONObject()
+                        .put("message_id", message.id).put("index", index).put("data", encoded))
+                    if (!sent) return false
+                    index++
+                    Thread.sleep(12)
+                }
+            }
+            sendBroadcast("ziruli_attachment_end", JSONObject().put("message_id", message.id))
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun beginIncomingAttachment(payload: JSONObject) {
+        val id = payload.optString("message_id")
+        val expectedBytes = payload.optLong("byte_size", -1L)
+        val chunks = payload.optInt("chunk_count", -1)
+        if (id.isBlank() || expectedBytes <= 0L || expectedBytes > 20L * 1024L * 1024L ||
+            chunks <= 0 || chunks > 512) return
+        mediaDirectory.mkdirs()
+        val part = File(mediaDirectory, "$id.part")
+        part.delete()
+        incomingAttachments[id] = IncomingAttachment(
+            senderId = payload.optString("sender_id"),
+            fileName = payload.optString("file_name").take(120),
+            mimeType = payload.optString("mime_type").ifBlank { "application/octet-stream" },
+            createdAt = payload.optString("created_at"),
+            expectedBytes = expectedBytes,
+            expectedChunks = chunks,
+            partFile = part
+        )
+    }
+
+    private fun appendIncomingAttachmentChunk(payload: JSONObject) {
+        val id = payload.optString("message_id")
+        val incoming = incomingAttachments[id] ?: return
+        if (payload.optInt("index", -1) != incoming.nextChunk) {
+            incoming.partFile.delete()
+            incomingAttachments.remove(id)
+            return
+        }
+        try {
+            val bytes = Base64.decode(payload.getString("data"), Base64.NO_WRAP)
+            if (incoming.receivedBytes + bytes.size > incoming.expectedBytes) throw IllegalStateException("oversize")
+            FileOutputStream(incoming.partFile, true).use { it.write(bytes) }
+            incoming.receivedBytes += bytes.size
+            incoming.nextChunk++
+        } catch (_: Exception) {
+            incoming.partFile.delete()
+            incomingAttachments.remove(id)
+        }
+    }
+
+    private fun finishIncomingAttachment(payload: JSONObject) {
+        val id = payload.optString("message_id")
+        val incoming = incomingAttachments.remove(id) ?: return
+        if (incoming.receivedBytes != incoming.expectedBytes || incoming.nextChunk != incoming.expectedChunks) {
+            incoming.partFile.delete()
+            return
+        }
+        val completed = File(mediaDirectory, "$id.media")
+        completed.delete()
+        if (!incoming.partFile.renameTo(completed)) {
+            incoming.partFile.delete()
+            return
+        }
+        onEvent("ziruli_attachment_received", JSONObject()
+            .put("id", id).put("sender_id", incoming.senderId)
+            .put("body", incoming.fileName).put("created_at", incoming.createdAt)
+            .put("attachment_path", completed.absolutePath)
+            .put("attachment_mime_type", incoming.mimeType))
     }
 
     fun sendDeliveryAck(messageId: String, receiverId: String): Boolean {

@@ -42,6 +42,7 @@ class ZiruliLocalMessageCache(context: Context) {
                     .put("deleted_at", message.deletedAt)
                     .put("local_only", message.localOnly)
                     .put("ephemeral", message.ephemeral)
+                    .put("attachment_mime_type", message.attachmentMimeType)
                     .toString()
                 val values = ContentValues().apply {
                     put("conversation_id", conversationId)
@@ -63,16 +64,27 @@ class ZiruliLocalMessageCache(context: Context) {
     }
 
     /** Enqueue a failed text message locally; no network call is made here. */
-    fun enqueuePending(conversationId: String, senderId: String, body: String, messageId: String): ZiruliMessage {
+    fun enqueuePending(
+        conversationId: String,
+        senderId: String,
+        body: String,
+        messageId: String,
+        attachmentPath: String? = null,
+        attachmentMimeType: String? = null
+    ): ZiruliMessage {
         val createdAt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
             .apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
         val message = ZiruliMessage(
             id = messageId, senderId = senderId, body = body, createdAt = createdAt,
+            attachmentPath = attachmentPath,
             localOnly = true,
-            ephemeral = true
+            ephemeral = true,
+            attachmentMimeType = attachmentMimeType
         )
         val payload = JSONObject().put("id", messageId).put("sender_id", senderId)
             .put("body", body).put("created_at", createdAt)
+            .put("attachment_path", attachmentPath)
+            .put("attachment_mime_type", attachmentMimeType)
             .put("local_only", true).put("ephemeral", true).toString()
         val values = ContentValues().apply {
             put("message_id", messageId)
@@ -100,8 +112,10 @@ class ZiruliLocalMessageCache(context: Context) {
                         senderId = json.getString("sender_id"),
                         body = json.getString("body"),
                         createdAt = json.getString("created_at"),
+                        attachmentPath = json.optString("attachment_path").takeIf { it.isNotBlank() && it != "null" },
                         localOnly = true,
-                        ephemeral = true
+                        ephemeral = true,
+                        attachmentMimeType = json.optString("attachment_mime_type").takeIf { it.isNotBlank() && it != "null" }
                     )
                 } catch (_: Exception) { }
             }
@@ -143,7 +157,8 @@ class ZiruliLocalMessageCache(context: Context) {
                         editedAt = json.optString("edited_at").takeIf { it.isNotBlank() && it != "null" },
                         deletedAt = json.optString("deleted_at").takeIf { it.isNotBlank() && it != "null" },
                         localOnly = json.optBoolean("local_only", false),
-                        ephemeral = json.optBoolean("ephemeral", false)
+                        ephemeral = json.optBoolean("ephemeral", false),
+                        attachmentMimeType = json.optString("attachment_mime_type").takeIf { it.isNotBlank() && it != "null" }
                     )
                 } catch (_: Exception) {
                     // Ignore a damaged or undecryptable cache row; never block opening a chat.
