@@ -8,8 +8,8 @@ import android.content.Intent
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import java.util.UUID
 import android.net.Uri
+import java.util.UUID
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -63,10 +63,6 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val localMessageCache = remember(context) { ZiruliLocalMessageCache(context) }
-    var showMessagePreview by remember {
-        mutableStateOf(context.getSharedPreferences("ziruli_notification_settings", android.content.Context.MODE_PRIVATE)
-            .getBoolean("show_preview", true))
-    }
     LaunchedEffect(Unit) {
         val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         while (true) {
@@ -75,10 +71,13 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
             isOnline = capabilities != null &&
                 capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
                 capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-            delay(1200)
+            delay(1000)
         }
     }
-
+    var showMessagePreview by remember {
+        mutableStateOf(context.getSharedPreferences("ziruli_notification_settings", android.content.Context.MODE_PRIVATE)
+            .getBoolean("show_preview", true))
+    }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -153,11 +152,8 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     }
     LaunchedEffect(selected?.id) {
         val conversation = selected
-        if (conversation != null) {
-            pendingMessages = withContext(Dispatchers.IO) { localMessageCache.loadPending(conversation.id) }
-        } else {
-            pendingMessages = emptyList()
-        }
+        pendingMessages = if (conversation == null) emptyList() else
+            withContext(Dispatchers.IO) { localMessageCache.loadPending(conversation.id) }
         while (selected != null) {
             delay(6000)
             selected?.let { refreshMessages(it) }
@@ -167,12 +163,16 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     fun retryPendingMessage(message: ZiruliMessage) {
         val target = selected ?: return
         scope.launch {
+            if (!isOnline) {
+                status = "ابتدا اینترنت را روشن کن."
+                return@launch
+            }
             try {
                 withContext(Dispatchers.IO) {
                     client.sendText(target.id, userId, message.body, message.id)
                     localMessageCache.removePending(message.id)
                 }
-                pendingMessages = pendingMessages.filterNot { it.id == message.id }
+                pendingMessages = pendingMessages.filterNot { it.id != message.id }
                 status = "پیام ارسال شد."
                 refreshMessages(target)
             } catch (e: Exception) {
@@ -440,7 +440,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                                 pendingMessages = pendingMessages + pending
                                 messages = (messages + pending).sortedBy { it.createdAt }
                                 draft = ""
-                                status = "ارسال ناموفق بود؛ پیام روی گوشی نگه داشته شد."
+                                status = "ارسال ناموفق بود؛ پیام روی گوشی باقی ماند."
                             }
                         }
                     }
