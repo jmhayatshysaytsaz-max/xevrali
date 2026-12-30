@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -81,10 +82,15 @@ fun AuthScreen(
                         val result = withContext(Dispatchers.IO) {
                             if (isSignUp) client.signUp(email, password) else client.signIn(email, password)
                         }
+                        // This callback replaces AuthScreen with the authenticated home screen.
+                        // Do not write to AuthScreen state after it; the composable may leave.
                         onAuthenticated(result)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
                     } catch (error: Exception) {
                         message = error.message ?: "درخواست ناموفق بود."
-                    } finally { busy = false }
+                        busy = false
+                    }
                 }
             },
             enabled = !busy && email.contains("@") && password.length >= 6,
