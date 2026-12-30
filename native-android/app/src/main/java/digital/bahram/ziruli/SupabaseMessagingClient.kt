@@ -86,10 +86,6 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             .put("bio", bio.trim().take(160))
             .put("updated_at", nowIsoUtc())
             .toString()
-        val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/profiles?id=eq.${URLEncoder.encode(
-            // The authenticated profile row is also constrained by RLS to auth.uid().
-            "", "UTF-8"
-        )}"))
         // Use the stable authenticated user UUID in the filter; RLS independently enforces ownership.
         val updateReq = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/profiles?id=eq.$userId"))
             .header("Content-Type", "application/json")
