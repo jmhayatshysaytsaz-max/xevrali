@@ -17,9 +17,17 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import java.security.MessageDigest
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -34,6 +42,7 @@ fun AuthScreen(client: SupabaseAuthClient, onAuthenticated: (SupabaseAuthClient.
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     Column(
         modifier = Modifier.fillMaxSize().background(Color(0xFF080B0A)).padding(24.dp),
@@ -93,7 +102,7 @@ fun AuthScreen(client: SupabaseAuthClient, onAuthenticated: (SupabaseAuthClient.
                     scope.launch {
                         try {
                             withContext(Dispatchers.IO) { client.resendSignupOtp(email) }
-                            message = "کد تازه ارسال شد؛ صندوق ورودی و هرزنامه را بررسی کن."
+                            message = "درخواست ارسال دوباره کد ثبت شد."
                         } catch (error: Exception) {
                             message = error.message ?: "ارسال دوباره کد ناموفق بود."
                         } finally { busy = false }
@@ -121,7 +130,7 @@ fun AuthScreen(client: SupabaseAuthClient, onAuthenticated: (SupabaseAuthClient.
                             if (isSignUp) {
                                 withContext(Dispatchers.IO) { client.signUp(email, password) }
                                 awaitingOtp = true
-                                message = "کد تأیید به ایمیلت ارسال شد. کد ۶ رقمی را وارد کن."
+                                message = "در صورت فعال بودن تأیید ایمیل، کد برایت ارسال می‌شود."
                             } else {
                                 val result = withContext(Dispatchers.IO) { client.signIn(email, password) }
                                 onAuthenticated(result)
@@ -140,11 +149,61 @@ fun AuthScreen(client: SupabaseAuthClient, onAuthenticated: (SupabaseAuthClient.
             TextButton(onClick = { isSignUp = !isSignUp; message = "" }) {
                 Text(if (isSignUp) "قبلاً حساب داری؟ ورود" else "حساب نداری؟ ثبت‌نام")
             }
+
+            Button(
+                onClick = {
+                    val webClientId = BuildConfig.GOOGLE_WEB_CLIENT_ID.trim()
+                    if (webClientId.isBlank()) {
+                        message = "دکمهٔ Google آماده شده؛ برای فعال‌شدن انتخاب حساب، شناسهٔ OAuth گوگل لازم است."
+                        return@Button
+                    }
+                    busy = true
+                    message = ""
+                    scope.launch {
+                        try {
+                            val rawNonce = UUID.randomUUID().toString()
+                            val hashedNonce = MessageDigest.getInstance("SHA-256")
+                                .digest(rawNonce.toByteArray())
+                                .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
+                            val googleOption = GetGoogleIdOption.Builder()
+                                .setFilterByAuthorizedAccounts(false)
+                                .setServerClientId(webClientId)
+                                .setNonce(hashedNonce)
+                                .build()
+                            val request = GetCredentialRequest.Builder()
+                                .addCredentialOption(googleOption)
+                                .build()
+                            val credentialResult = CredentialManager.create(context)
+                                .getCredential(context = context, request = request)
+                            val credential = credentialResult.credential
+                            if (credential !is CustomCredential ||
+                                credential.type != GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+                            ) {
+                                throw IllegalStateException("حساب Google معتبر دریافت نشد.")
+                            }
+                            val googleCredential = GoogleIdTokenCredential.createFrom(credential.data)
+                            val result = withContext(Dispatchers.IO) {
+                                client.signInWithGoogleIdToken(
+                                    idToken = googleCredential.idToken,
+                                    rawNonce = rawNonce,
+                                    email = googleCredential.id
+                                )
+                            }
+                            onAuthenticated(result)
+                        } catch (error: Exception) {
+                            message = error.message ?: "ورود با Google انجام نشد."
+                        } finally { busy = false }
+                    }
+                },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth().padding(top = 14.dp)
+            ) {
+                if (busy) CircularProgressIndicator() else Text("ادامه با Google")
+            }
         }
 
         if (message.isNotBlank()) {
             Text(message, color = Color(0xFFB9E8D6), modifier = Modifier.padding(top = 12.dp))
         }
-        Text("ورود Google OAuth هنوز فعال نشده است.", color = Color.LightGray, modifier = Modifier.padding(top = 18.dp))
     }
 }
