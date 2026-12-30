@@ -1,5 +1,6 @@
 package digital.bahram.ziruli
 
+import android.util.Base64
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -7,7 +8,6 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONArray
 import org.json.JSONObject
-import android.util.Base64
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -18,28 +18,33 @@ import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
-/** Private Supabase Broadcast transport. Messages are sent without persistence/replay. */
+/** One authenticated WebSocket subscribes to all of this user's private conversation channels. */
 class ZiruliRealtimeTransport(
     private val baseUrl: String,
     private val publishableKey: String,
     private val accessToken: String,
-    private val conversationId: String,
+    private val userId: String,
     private val mediaDirectory: File,
     private val onConnectionChanged: (Boolean) -> Unit,
     private val onEvent: (String, JSONObject) -> Unit
 ) {
-    private val topic = "realtime:conversation:$conversationId"
-    private val joinRef = "1"
     private val refs = AtomicLong(1)
     private val http = OkHttpClient.Builder().pingInterval(25, TimeUnit.SECONDS).build()
-    private val heartbeat: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
+    private val scheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
+    private val pendingConversationIds = ConcurrentHashMap.newKeySet<String>()
+    private val joinedTopics = ConcurrentHashMap.newKeySet<String>()
+    private val topicJoinRefs = ConcurrentHashMap<String, String>()
+    private val refTopics = ConcurrentHashMap<String, String>()
     @Volatile private var socket: WebSocket? = null
     @Volatile var isConnected: Boolean = false
         private set
     @Volatile var isConnecting: Boolean = false
         private set
-    @Volatile private var heartbeatStarted = false
+    @Volatile private var schedulerStarted = false
+    private var heartbeatTicks = 0
+
     private data class IncomingAttachment(
+        val conversationId: String,
         val senderId: String,
         val fileName: String,
         val mimeType: String,
@@ -52,6 +57,13 @@ class ZiruliRealtimeTransport(
     )
     private val incomingAttachments = ConcurrentHashMap<String, IncomingAttachment>()
 
+    private fun topic(conversationId: String) = "realtime:conversation:$conversationId"
+
+    fun subscribeToConversations(conversationIds: List<String>) {
+        conversationIds.filter { it.isNotBlank() }.forEach { pendingConversationIds.add(it) }
+        if (isConnected) joinPendingChannels()
+    }
+
     fun connect() {
         if (socket != null || isConnected || isConnecting) return
         isConnecting = true
@@ -60,24 +72,22 @@ class ZiruliRealtimeTransport(
         socket = http.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 socket = webSocket
-                val config = JSONObject()
-                    .put("broadcast", JSONObject().put("ack", false).put("self", false))
-                    .put("presence", JSONObject().put("enabled", false).put("key", ""))
-                    .put("postgres_changes", JSONArray())
-                    .put("private", true)
-                val join = JSONObject()
-                    .put("topic", topic).put("event", "phx_join")
-                    .put("payload", JSONObject().put("config", config).put("access_token", accessToken))
-                    .put("ref", joinRef).put("join_ref", joinRef)
-                webSocket.send(join.toString())
-                if (!heartbeatStarted) {
-                    heartbeatStarted = true
-                    heartbeat.scheduleAtFixedRate({
+                isConnecting = false
+                isConnected = true
+                onConnectionChanged(true)
+                joinPendingChannels()
+                if (!schedulerStarted) {
+                    schedulerStarted = true
+                    scheduler.scheduleAtFixedRate({
                         if (isConnected) {
-                            socket?.send(JSONObject().put("topic", "phoenix").put("event", "heartbeat")
-                                .put("payload", JSONObject()).put("ref", refs.incrementAndGet().toString()).toString())
+                            joinPendingChannels()
+                            heartbeatTicks++
+                            if (heartbeatTicks % 5 == 0) {
+                                socket?.send(JSONObject().put("topic", "phoenix").put("event", "heartbeat")
+                                    .put("payload", JSONObject()).put("ref", refs.incrementAndGet().toString()).toString())
+                            }
                         }
-                    }, 25, 25, TimeUnit.SECONDS)
+                    }, 5, 5, TimeUnit.SECONDS)
                 }
             }
 
@@ -86,34 +96,28 @@ class ZiruliRealtimeTransport(
                     val root = JSONObject(text)
                     when (root.optString("event")) {
                         "phx_reply" -> {
-                            if (root.optString("ref") == joinRef) {
+                            val ref = root.optString("ref")
+                            val joinedTopic = refTopics.remove(ref)
+                            if (joinedTopic != null) {
                                 val ok = root.optJSONObject("payload")?.optString("status") == "ok"
-                                isConnected = ok
-                                isConnecting = false
-                                onConnectionChanged(ok)
-                                if (!ok) {
-                                    if (socket === webSocket) socket = null
-                                    webSocket.close(4003, "private channel authorization failed")
+                                if (ok) joinedTopics.add(joinedTopic)
+                                else {
+                                    joinedTopics.remove(joinedTopic)
+                                    topicJoinRefs.remove(joinedTopic)
                                 }
                             }
                         }
                         "phx_error", "phx_close" -> {
-                            isConnected = false
-                            isConnecting = false
-                            onConnectionChanged(false)
-                            if (socket === webSocket) socket = null
-                            webSocket.close(4003, "realtime channel closed")
+                            val failedTopic = root.optString("topic")
+                            joinedTopics.remove(failedTopic)
+                            topicJoinRefs.remove(failedTopic)
+                            refTopics.entries.removeIf { it.value == failedTopic }
                         }
                         "broadcast" -> {
                             val payload = root.optJSONObject("payload") ?: return
                             val eventName = payload.optString("event")
                             val eventPayload = payload.optJSONObject("payload") ?: JSONObject()
-                            when (eventName) {
-                                "ziruli_attachment_start" -> beginIncomingAttachment(eventPayload)
-                                "ziruli_attachment_chunk" -> appendIncomingAttachmentChunk(eventPayload)
-                                "ziruli_attachment_end" -> finishIncomingAttachment(eventPayload)
-                                else -> if (eventName.isNotBlank()) onEvent(eventName, eventPayload)
-                            }
+                            if (eventName.isNotBlank()) handleBroadcast(eventName, eventPayload)
                         }
                     }
                 } catch (_: Exception) { }
@@ -121,14 +125,15 @@ class ZiruliRealtimeTransport(
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                 isConnected = false
-                isConnecting = false
                 onConnectionChanged(false)
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 if (socket === webSocket) socket = null
                 isConnected = false
-                isConnecting = false
+                joinedTopics.clear()
+                topicJoinRefs.clear()
+                refTopics.clear()
                 onConnectionChanged(false)
             }
 
@@ -136,36 +141,79 @@ class ZiruliRealtimeTransport(
                 if (socket === webSocket) socket = null
                 isConnected = false
                 isConnecting = false
+                joinedTopics.clear()
+                topicJoinRefs.clear()
+                refTopics.clear()
                 onConnectionChanged(false)
             }
         })
     }
 
-    fun sendMessage(message: ZiruliMessage): Boolean {
-        if (!isConnected) return false
-        val path = message.attachmentPath
-        return if (path.isNullOrBlank()) {
-            sendBroadcast("ziruli_message", JSONObject()
-                .put("id", message.id).put("sender_id", message.senderId)
-                .put("body", message.body).put("created_at", message.createdAt))
-        } else {
-            sendAttachment(message)
+    private fun joinPendingChannels() {
+        if (!isConnected) return
+        pendingConversationIds.forEach { conversationId ->
+            val channelTopic = topic(conversationId)
+            if (joinedTopics.contains(channelTopic) || topicJoinRefs.containsKey(channelTopic)) return@forEach
+            val ref = refs.incrementAndGet().toString()
+            topicJoinRefs[channelTopic] = ref
+            refTopics[ref] = channelTopic
+            val config = JSONObject()
+                .put("broadcast", JSONObject().put("ack", false).put("self", false))
+                .put("presence", JSONObject().put("enabled", false).put("key", userId))
+                .put("postgres_changes", JSONArray())
+                .put("private", true)
+            val join = JSONObject().put("topic", channelTopic).put("event", "phx_join")
+                .put("payload", JSONObject().put("config", config).put("access_token", accessToken))
+                .put("ref", ref).put("join_ref", ref)
+            if (socket?.send(join.toString()) != true) {
+                topicJoinRefs.remove(channelTopic)
+                refTopics.remove(ref)
+            }
         }
     }
 
-    private fun sendAttachment(message: ZiruliMessage): Boolean {
+    private fun handleBroadcast(eventName: String, payload: JSONObject) {
+        when (eventName) {
+            "ziruli_attachment_start" -> beginIncomingAttachment(payload)
+            "ziruli_attachment_chunk" -> appendIncomingAttachmentChunk(payload)
+            "ziruli_attachment_end" -> finishIncomingAttachment(payload)
+            else -> onEvent(eventName, payload)
+        }
+    }
+
+    fun sendMessage(message: ZiruliMessage, conversationId: String): Boolean {
+        val channelTopic = topic(conversationId)
+        if (!isConnected || !joinedTopics.contains(channelTopic)) return false
+        val path = message.attachmentPath
+        return if (path.isNullOrBlank()) {
+            sendBroadcast(channelTopic, "ziruli_message", JSONObject()
+                .put("conversation_id", conversationId)
+                .put("id", message.id).put("sender_id", message.senderId)
+                .put("body", message.body).put("created_at", message.createdAt))
+        } else {
+            sendAttachment(message, conversationId, channelTopic)
+        }
+    }
+
+    fun sendDeliveryAck(messageId: String, conversationId: String, receiverId: String): Boolean {
+        val channelTopic = topic(conversationId)
+        if (!isConnected || !joinedTopics.contains(channelTopic)) return false
+        return sendBroadcast(channelTopic, "ziruli_delivery_ack", JSONObject()
+            .put("conversation_id", conversationId)
+            .put("message_id", messageId).put("receiver_id", receiverId))
+    }
+
+    private fun sendAttachment(message: ZiruliMessage, conversationId: String, channelTopic: String): Boolean {
         val file = File(message.attachmentPath ?: return false)
         if (!file.isFile || file.length() <= 0L || file.length() > 20L * 1024L * 1024L) return false
         val chunkSize = 96 * 1024
         val chunkCount = ((file.length() + chunkSize - 1) / chunkSize).toInt()
         val mimeType = message.attachmentMimeType ?: "application/octet-stream"
-        if (!sendBroadcast("ziruli_attachment_start", JSONObject()
-                .put("message_id", message.id)
-                .put("sender_id", message.senderId)
-                .put("file_name", message.body)
-                .put("mime_type", mimeType)
-                .put("created_at", message.createdAt)
-                .put("byte_size", file.length())
+        if (!sendBroadcast(channelTopic, "ziruli_attachment_start", JSONObject()
+                .put("conversation_id", conversationId)
+                .put("message_id", message.id).put("sender_id", message.senderId)
+                .put("file_name", message.body).put("mime_type", mimeType)
+                .put("created_at", message.createdAt).put("byte_size", file.length())
                 .put("chunk_count", chunkCount))) return false
 
         return try {
@@ -176,14 +224,18 @@ class ZiruliRealtimeTransport(
                     val count = input.read(buffer)
                     if (count < 0) break
                     val encoded = Base64.encodeToString(buffer.copyOf(count), Base64.NO_WRAP)
-                    val sent = sendBroadcast("ziruli_attachment_chunk", JSONObject()
-                        .put("message_id", message.id).put("index", index).put("data", encoded))
+                    val sent = sendBroadcast(channelTopic, "ziruli_attachment_chunk", JSONObject()
+                        .put("conversation_id", conversationId)
+                        .put("message_id", message.id).put("sender_id", message.senderId)
+                        .put("index", index).put("data", encoded))
                     if (!sent) return false
                     index++
                     Thread.sleep(25)
                 }
             }
-            sendBroadcast("ziruli_attachment_end", JSONObject().put("message_id", message.id))
+            sendBroadcast(channelTopic, "ziruli_attachment_end", JSONObject()
+                .put("conversation_id", conversationId)
+                .put("message_id", message.id).put("sender_id", message.senderId))
         } catch (_: Exception) {
             false
         }
@@ -191,15 +243,18 @@ class ZiruliRealtimeTransport(
 
     private fun beginIncomingAttachment(payload: JSONObject) {
         val id = payload.optString("message_id")
+        val conversationId = payload.optString("conversation_id")
         val expectedBytes = payload.optLong("byte_size", -1L)
         val chunks = payload.optInt("chunk_count", -1)
-        if (id.isBlank() || expectedBytes <= 0L || expectedBytes > 20L * 1024L * 1024L ||
-            chunks <= 0 || chunks > 256 || !id.matches(Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")) ||
+        if (id.isBlank() || conversationId.isBlank() || expectedBytes <= 0L ||
+            expectedBytes > 20L * 1024L * 1024L || chunks <= 0 || chunks > 256 ||
+            !id.matches(Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")) ||
             payload.optString("sender_id").isBlank() || incomingAttachments.size >= 5) return
         mediaDirectory.mkdirs()
         val part = File(mediaDirectory, "$id.part")
         part.delete()
         incomingAttachments[id] = IncomingAttachment(
+            conversationId = conversationId,
             senderId = payload.optString("sender_id"),
             fileName = payload.optString("file_name").take(120),
             mimeType = payload.optString("mime_type").ifBlank { "application/octet-stream" },
@@ -213,7 +268,8 @@ class ZiruliRealtimeTransport(
     private fun appendIncomingAttachmentChunk(payload: JSONObject) {
         val id = payload.optString("message_id")
         val incoming = incomingAttachments[id] ?: return
-        if (payload.optInt("index", -1) != incoming.nextChunk) {
+        if (payload.optString("conversation_id") != incoming.conversationId ||
+            payload.optInt("index", -1) != incoming.nextChunk) {
             incoming.partFile.delete()
             incomingAttachments.remove(id)
             return
@@ -233,7 +289,8 @@ class ZiruliRealtimeTransport(
     private fun finishIncomingAttachment(payload: JSONObject) {
         val id = payload.optString("message_id")
         val incoming = incomingAttachments.remove(id) ?: return
-        if (incoming.receivedBytes != incoming.expectedBytes || incoming.nextChunk != incoming.expectedChunks) {
+        if (payload.optString("conversation_id") != incoming.conversationId ||
+            incoming.receivedBytes != incoming.expectedBytes || incoming.nextChunk != incoming.expectedChunks) {
             incoming.partFile.delete()
             return
         }
@@ -244,21 +301,16 @@ class ZiruliRealtimeTransport(
             return
         }
         onEvent("ziruli_attachment_received", JSONObject()
+            .put("conversation_id", incoming.conversationId)
             .put("id", id).put("sender_id", incoming.senderId)
             .put("body", incoming.fileName).put("created_at", incoming.createdAt)
             .put("attachment_path", completed.absolutePath)
             .put("attachment_mime_type", incoming.mimeType))
     }
 
-    fun sendDeliveryAck(messageId: String, receiverId: String): Boolean {
-        if (!isConnected) return false
-        return sendBroadcast("ziruli_delivery_ack", JSONObject()
-            .put("message_id", messageId).put("receiver_id", receiverId))
-    }
-
-    private fun sendBroadcast(eventName: String, payload: JSONObject): Boolean {
-        val frame = JSONObject()
-            .put("topic", topic).put("event", "broadcast")
+    private fun sendBroadcast(channelTopic: String, eventName: String, payload: JSONObject): Boolean {
+        val joinRef = topicJoinRefs[channelTopic] ?: return false
+        val frame = JSONObject().put("topic", channelTopic).put("event", "broadcast")
             .put("payload", JSONObject().put("type", "broadcast").put("event", eventName).put("payload", payload))
             .put("ref", refs.incrementAndGet().toString()).put("join_ref", joinRef)
         return socket?.send(frame.toString()) == true
@@ -268,16 +320,23 @@ class ZiruliRealtimeTransport(
         isConnected = false
         isConnecting = false
         onConnectionChanged(false)
-        val leave = JSONObject().put("topic", topic).put("event", "phx_leave")
-            .put("payload", JSONObject()).put("ref", refs.incrementAndGet().toString()).put("join_ref", joinRef)
-        socket?.send(leave.toString())
-        socket?.close(1000, "conversation closed")
+        val active = socket
+        joinedTopics.forEach { channelTopic ->
+            val leave = JSONObject().put("topic", channelTopic).put("event", "phx_leave")
+                .put("payload", JSONObject()).put("ref", refs.incrementAndGet().toString())
+                .put("join_ref", topicJoinRefs[channelTopic] ?: "")
+            active?.send(leave.toString())
+        }
+        active?.close(1000, "offline")
         socket = null
+        joinedTopics.clear()
+        topicJoinRefs.clear()
+        refTopics.clear()
     }
 
     fun close() {
         disconnect()
-        heartbeat.shutdownNow()
+        scheduler.shutdownNow()
         http.dispatcher.executorService.shutdown()
     }
 }

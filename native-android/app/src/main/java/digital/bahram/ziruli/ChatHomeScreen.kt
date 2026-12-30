@@ -117,7 +117,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                     }
                     pendingMessages = pendingMessages + pending
                     messages = (messages + pending).distinctBy { it.id }.sortedBy { it.createdAt }
-                    val sent = withContext(Dispatchers.IO) { realtimeRef.value?.sendMessage(pending) == true }
+                    val sent = withContext(Dispatchers.IO) { realtimeRef.value?.sendMessage(pending, target.id) == true }
                     status = if (sent) "فایل فرستاده شد؛ منتظر تأیید دریافت مخاطب هستیم."
                         else "فایل روی گوشی ذخیره شد؛ برای ارسال دوباره اینترنت را وصل کن."
                 } catch (e: Exception) { status = e.message ?: "ارسال فایل ناموفق بود" }
@@ -171,98 +171,107 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
             profileBio = profile.bio
         } catch (_: Exception) { }
     }
-    val realtime = remember(selected?.id, accessToken) {
-        selected?.let { conversation ->
-            ZiruliRealtimeTransport(
-                baseUrl = BuildConfig.SUPABASE_URL,
-                publishableKey = BuildConfig.SUPABASE_PUBLISHABLE_KEY,
-                accessToken = accessToken,
-                conversationId = conversation.id,
-                mediaDirectory = File(context.filesDir, "ziruli-media"),
-                onConnectionChanged = { connected -> scope.launch { realtimeConnected = connected } },
-                onEvent = { event, payload ->
-                    scope.launch {
-                        when (event) {
-                            "ziruli_message" -> {
-                                val incoming = ZiruliMessage(
-                                    id = payload.optString("id"),
-                                    senderId = payload.optString("sender_id"),
-                                    body = payload.optString("body"),
-                                    createdAt = payload.optString("created_at"),
-                                    ephemeral = true
-                                )
-                                if (incoming.id.isNotBlank() && incoming.senderId.isNotBlank()) {
-                                    withContext(Dispatchers.IO) {
-                                        val old = localMessageCache.load(conversation.id)
-                                        localMessageCache.save(conversation.id, old.filterNot { it.id == incoming.id } + incoming)
-                                    }
+    val realtime = remember(userId, accessToken) {
+        ZiruliRealtimeTransport(
+            baseUrl = BuildConfig.SUPABASE_URL,
+            publishableKey = BuildConfig.SUPABASE_PUBLISHABLE_KEY,
+            accessToken = accessToken,
+            userId = userId,
+            mediaDirectory = File(context.filesDir, "ziruli-media"),
+            onConnectionChanged = { connected -> scope.launch { realtimeConnected = connected } },
+            onEvent = { event, payload ->
+                scope.launch {
+                    val conversationId = payload.optString("conversation_id")
+                    if (conversationId.isBlank()) return@launch
+                    when (event) {
+                        "ziruli_message" -> {
+                            val incoming = ZiruliMessage(
+                                id = payload.optString("id"),
+                                senderId = payload.optString("sender_id"),
+                                body = payload.optString("body"),
+                                createdAt = payload.optString("created_at"),
+                                ephemeral = true
+                            )
+                            if (incoming.id.isNotBlank() && incoming.senderId.isNotBlank()) {
+                                withContext(Dispatchers.IO) {
+                                    val old = localMessageCache.load(conversationId)
+                                    localMessageCache.save(conversationId, old.filterNot { it.id == incoming.id } + incoming)
+                                }
+                                if (selected?.id == conversationId) {
                                     messages = (messages.filterNot { it.id == incoming.id } + incoming)
                                         .distinctBy { it.id }.sortedBy { it.createdAt }
-                                    realtimeRef.value?.sendDeliveryAck(incoming.id, userId)
                                 }
+                                realtimeRef.value?.sendDeliveryAck(incoming.id, conversationId, userId)
                             }
-                            "ziruli_attachment_received" -> {
-                                val incoming = ZiruliMessage(
-                                    id = payload.optString("id"),
-                                    senderId = payload.optString("sender_id"),
-                                    body = payload.optString("body"),
-                                    createdAt = payload.optString("created_at"),
-                                    attachmentPath = payload.optString("attachment_path"),
-                                    ephemeral = true,
-                                    attachmentMimeType = payload.optString("attachment_mime_type")
-                                )
-                                if (incoming.id.isNotBlank() && incoming.attachmentPath != null) {
-                                    withContext(Dispatchers.IO) {
-                                        val old = localMessageCache.load(conversation.id)
-                                        localMessageCache.save(conversation.id, old.filterNot { it.id == incoming.id } + incoming)
-                                    }
+                        }
+                        "ziruli_attachment_received" -> {
+                            val incoming = ZiruliMessage(
+                                id = payload.optString("id"),
+                                senderId = payload.optString("sender_id"),
+                                body = payload.optString("body"),
+                                createdAt = payload.optString("created_at"),
+                                attachmentPath = payload.optString("attachment_path"),
+                                ephemeral = true,
+                                attachmentMimeType = payload.optString("attachment_mime_type")
+                            )
+                            if (incoming.id.isNotBlank() && incoming.attachmentPath != null) {
+                                withContext(Dispatchers.IO) {
+                                    val old = localMessageCache.load(conversationId)
+                                    localMessageCache.save(conversationId, old.filterNot { it.id == incoming.id } + incoming)
+                                }
+                                if (selected?.id == conversationId) {
                                     messages = (messages.filterNot { it.id == incoming.id } + incoming)
                                         .distinctBy { it.id }.sortedBy { it.createdAt }
-                                    realtimeRef.value?.sendDeliveryAck(incoming.id, userId)
                                 }
+                                realtimeRef.value?.sendDeliveryAck(incoming.id, conversationId, userId)
                             }
-                            "ziruli_delivery_ack" -> {
-                                val messageId = payload.optString("message_id")
-                                val receiverId = payload.optString("receiver_id")
-                                if (messageId.isNotBlank() && receiverId.isNotBlank() && receiverId != userId) {
-                                    val own = withContext(Dispatchers.IO) {
-                                        localMessageCache.load(conversation.id).firstOrNull {
-                                            it.id == messageId && it.senderId == userId
-                                        }
+                        }
+                        "ziruli_delivery_ack" -> {
+                            val messageId = payload.optString("message_id")
+                            val receiverId = payload.optString("receiver_id")
+                            if (messageId.isNotBlank() && receiverId.isNotBlank() && receiverId != userId) {
+                                val own = withContext(Dispatchers.IO) {
+                                    localMessageCache.load(conversationId).firstOrNull {
+                                        it.id == messageId && it.senderId == userId
                                     }
-                                    if (own != null) {
-                                        withContext(Dispatchers.IO) {
-                                            localMessageCache.removePending(messageId)
-                                            localMessageCache.save(conversation.id, listOf(own.copy(localOnly = false)))
-                                        }
+                                }
+                                if (own != null) {
+                                    withContext(Dispatchers.IO) {
+                                        localMessageCache.removePending(messageId)
+                                        localMessageCache.save(conversationId, listOf(own.copy(localOnly = false)))
+                                    }
+                                    if (selected?.id == conversationId) {
                                         pendingMessages = pendingMessages.filterNot { it.id == messageId }
                                         messages = messages.map { if (it.id == messageId) it.copy(localOnly = false) else it }
-                                        status = "پیام به مخاطب تحویل شد."
                                     }
+                                    status = "پیام به مخاطب تحویل شد."
                                 }
                             }
                         }
                     }
                 }
-            )
-        }
+            }
+        )
     }
     SideEffect { realtimeRef.value = realtime }
     LaunchedEffect(realtime, isOnline) {
-        if (realtime != null && isOnline) {
+        if (isOnline) {
             realtime.connect()
             while (isOnline) {
                 delay(5000)
                 if (!realtime.isConnected && !realtime.isConnecting) realtime.connect()
             }
         } else {
-            realtime?.disconnect()
+            realtime.disconnect()
             realtimeConnected = false
         }
     }
+    LaunchedEffect(realtime, conversations) {
+        realtime.subscribeToConversations(conversations.map { it.id })
+    }
     DisposableEffect(realtime) {
         onDispose {
-            realtime?.close()
+            realtime.close()
             realtimeRef.value = null
             realtimeConnected = false
         }
@@ -286,7 +295,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
             }
             try {
                 val sent = withContext(Dispatchers.IO) {
-                    realtimeRef.value?.sendMessage(message) == true
+                    realtimeRef.value?.sendMessage(message, target.id) == true
                 }
                 check(sent) { "اتصال زنده برقرار نیست؛ پیام روی گوشی باقی ماند." }
                 status = "پیام دوباره فرستاده شد؛ منتظر تأیید مخاطب هستیم."
@@ -562,7 +571,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                                 withContext(Dispatchers.IO) { localMessageCache.save(target.id, listOf(pending)) }
                                 pendingMessages = pendingMessages + pending
                                 messages = (messages + pending).distinctBy { it.id }.sortedBy { it.createdAt }
-                                val sent = realtimeRef.value?.sendMessage(pending) == true
+                                val sent = realtimeRef.value?.sendMessage(pending, target.id) == true
                                 status = if (sent) "پیام فرستاده شد؛ منتظر تأیید دریافت مخاطب هستیم." else "اتصال زنده برقرار نیست؛ پیام روی گوشی ذخیره شد."
                                 draft = ""
                             } catch (e: Exception) {
