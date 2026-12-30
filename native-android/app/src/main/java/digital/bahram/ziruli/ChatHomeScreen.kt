@@ -189,7 +189,9 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     
             Divider(color = Color.DarkGray)
             Text("درباره پیام‌رسان زیرولی", color = Color.White, modifier = Modifier.padding(top = 12.dp))
-            Text("ZIRULI Messenger\nمحصول بهرام دیجیتال (BAHRAM DIGITAL)\nپیام‌رسان برای گفتگوی خصوصی و گروهی.", color = Color(0xFFB9E8D6))
+            Text("""ZIRULI Messenger
+محصول بهرام دیجیتال (BAHRAM DIGITAL)
+پیام‌رسان برای گفتگوی خصوصی و گروهی.""", color = Color(0xFFB9E8D6))
         }
         if (showMoreOptions) { /* settings are shown above */ } else if (selected == null) {
             Text("گفتگوهای من", color = Color.White, modifier = Modifier.padding(vertical = 12.dp))
