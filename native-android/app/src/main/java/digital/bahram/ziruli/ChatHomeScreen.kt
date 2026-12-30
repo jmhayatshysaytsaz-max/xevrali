@@ -5,6 +5,10 @@ import android.provider.OpenableColumns
 import android.Manifest
 import android.os.Build
 import android.content.Intent
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import java.util.UUID
 import android.net.Uri
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
@@ -39,6 +43,8 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     val client = remember(accessToken) { SupabaseMessagingClient(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, accessToken) }
     var conversations by remember { mutableStateOf<List<ZiruliConversation>>(emptyList()) }
     var messages by remember { mutableStateOf<List<ZiruliMessage>>(emptyList()) }
+    var pendingMessages by remember { mutableStateOf<List<ZiruliMessage>>(emptyList()) }
+    var isOnline by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<ZiruliConversation?>(null) }
     var draft by remember { mutableStateOf("") }
     var editingMessageId by remember { mutableStateOf<String?>(null) }
@@ -61,6 +67,18 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
         mutableStateOf(context.getSharedPreferences("ziruli_notification_settings", android.content.Context.MODE_PRIVATE)
             .getBoolean("show_preview", true))
     }
+    LaunchedEffect(Unit) {
+        val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        while (true) {
+            val network = connectivity.activeNetwork
+            val capabilities = network?.let { connectivity.getNetworkCapabilities(it) }
+            isOnline = capabilities != null &&
+                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            delay(1200)
+        }
+    }
+
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -105,14 +123,18 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
             try {
                 val loaded = withContext(Dispatchers.IO) { client.loadMessages(conversation.id) }
                 withContext(Dispatchers.IO) { localMessageCache.save(conversation.id, loaded) }
-                messages = loaded
+                val pending = withContext(Dispatchers.IO) { localMessageCache.loadPending(conversation.id) }
+                pendingMessages = pending
+                messages = (loaded + pending).sortedBy { it.createdAt }
                 try { withContext(Dispatchers.IO) { client.markMessagesRead(loaded, userId) } }
                 catch (_: Exception) { }
                 status = ""
             } catch (e: Exception) {
                 val cached = withContext(Dispatchers.IO) { localMessageCache.load(conversation.id) }
-                if (cached.isNotEmpty()) {
-                    messages = cached
+                val pending = withContext(Dispatchers.IO) { localMessageCache.loadPending(conversation.id) }
+                pendingMessages = pending
+                messages = (cached + pending).sortedBy { it.createdAt }
+                if (cached.isNotEmpty() || pending.isNotEmpty()) {
                     status = "اتصال برقرار نیست؛ پیام‌های ذخیره‌شده روی گوشی نمایش داده می‌شوند."
                 } else {
                     status = e.message ?: "خطا در دریافت پیام‌ها"
@@ -130,9 +152,41 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
         } catch (_: Exception) { }
     }
     LaunchedEffect(selected?.id) {
+        val conversation = selected
+        if (conversation != null) {
+            pendingMessages = withContext(Dispatchers.IO) { localMessageCache.loadPending(conversation.id) }
+        } else {
+            pendingMessages = emptyList()
+        }
         while (selected != null) {
             delay(6000)
             selected?.let { refreshMessages(it) }
+        }
+    }
+
+    fun retryPendingMessage(message: ZiruliMessage) {
+        val target = selected ?: return
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    client.sendText(target.id, userId, message.body, message.id)
+                    localMessageCache.removePending(message.id)
+                }
+                pendingMessages = pendingMessages.filterNot { it.id == message.id }
+                status = "پیام ارسال شد."
+                refreshMessages(target)
+            } catch (e: Exception) {
+                status = e.message ?: "ارسال مجدد ناموفق بود؛ پیام روی گوشی باقی ماند."
+            }
+        }
+    }
+
+    fun cancelPendingMessage(message: ZiruliMessage) {
+        scope.launch {
+            withContext(Dispatchers.IO) { localMessageCache.removePending(message.id) }
+            pendingMessages = pendingMessages.filterNot { it.id == message.id }
+            messages = messages.filterNot { it.id == message.id }
+            status = "ارسال پیام لغو شد."
         }
     }
 
@@ -295,7 +349,16 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                                 } else Modifier
                             )
                         )
-                        if (message.deletedAt == null) {
+                        if (message.localOnly) {
+                            Text("● ارسال نشد", color = Color(0xFFFF5252))
+                            if (isOnline) {
+                                Row {
+                                    Button(onClick = { retryPendingMessage(message) }) { Text("ارسال مجدد") }
+                                    Button(onClick = { cancelPendingMessage(message) }) { Text("لغو ارسال") }
+                                }
+                            }
+                        }
+                        if (message.deletedAt == null && !message.localOnly) {
                             Button(onClick = {
                                 scope.launch {
                                     try {
@@ -354,11 +417,32 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                     val target = selected ?: return@Button
                     val text = draft.trim()
                     if (text.isNotEmpty()) scope.launch {
-                        try {
-                            withContext(Dispatchers.IO) { client.sendText(target.id, userId, text) }
+                        val messageId = UUID.randomUUID().toString()
+                        if (!isOnline) {
+                            val pending = withContext(Dispatchers.IO) {
+                                localMessageCache.enqueuePending(target.id, userId, text, messageId)
+                            }
+                            pendingMessages = pendingMessages + pending
+                            messages = (messages + pending).sortedBy { it.createdAt }
                             draft = ""
-                            refreshMessages(target)
-                        } catch (e: Exception) { status = e.message ?: "ارسال ناموفق بود" }
+                            status = "اینترنت قطع است؛ پیام فقط روی گوشی ذخیره شد."
+                        } else {
+                            try {
+                                withContext(Dispatchers.IO) {
+                                    client.sendText(target.id, userId, text, messageId)
+                                }
+                                draft = ""
+                                refreshMessages(target)
+                            } catch (e: Exception) {
+                                val pending = withContext(Dispatchers.IO) {
+                                    localMessageCache.enqueuePending(target.id, userId, text, messageId)
+                                }
+                                pendingMessages = pendingMessages + pending
+                                messages = (messages + pending).sortedBy { it.createdAt }
+                                draft = ""
+                                status = "ارسال ناموفق بود؛ پیام روی گوشی نگه داشته شد."
+                            }
+                        }
                     }
                 }, enabled = draft.isNotBlank()) { Text("ارسال") }
             }

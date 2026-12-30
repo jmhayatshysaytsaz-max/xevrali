@@ -14,6 +14,10 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 
 /**
  * Device-local encrypted cache for recently received message text.
@@ -61,6 +65,76 @@ class ZiruliLocalMessageCache(context: Context) {
         } finally {
             writable.endTransaction()
         }
+    }
+
+    /**
+     * Stores a failed text message only on this device. It is never uploaded until Retry is tapped.
+     * A caller-supplied UUID is reused for every retry so an ambiguous network timeout cannot
+     * create duplicate rows on the server.
+     */
+    fun enqueuePending(conversationId: String, senderId: String, body: String, messageId: String): ZiruliMessage {
+        val createdAt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
+            .apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
+        val message = ZiruliMessage(
+            id = messageId,
+            senderId = senderId,
+            body = body,
+            createdAt = createdAt,
+            deliveryState = "failed",
+            localOnly = true
+        )
+        val payload = JSONObject()
+            .put("id", message.id)
+            .put("sender_id", message.senderId)
+            .put("body", message.body)
+            .put("created_at", message.createdAt)
+            .put("delivery_state", message.deliveryState)
+            .put("local_only", true)
+            .toString()
+        val values = ContentValues().apply {
+            put("message_id", messageId)
+            put("conversation_id", conversationId)
+            put("created_at", createdAt)
+            put("encrypted_payload", encrypt(payload))
+        }
+        db.writableDatabase.insertWithOnConflict(
+            "pending_outbox", null, values, SQLiteDatabase.CONFLICT_REPLACE
+        )
+        return message
+    }
+
+    fun loadPending(conversationId: String): List<ZiruliMessage> {
+        val result = mutableListOf<ZiruliMessage>()
+        db.readableDatabase.query(
+            "pending_outbox",
+            arrayOf("encrypted_payload"),
+            "conversation_id=?",
+            arrayOf(conversationId),
+            null,
+            null,
+            "created_at ASC"
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                try {
+                    val json = JSONObject(decrypt(cursor.getString(0)))
+                    result += ZiruliMessage(
+                        id = json.optString("id"),
+                        senderId = json.optString("sender_id"),
+                        body = json.optString("body"),
+                        createdAt = json.optString("created_at"),
+                        deliveryState = "failed",
+                        localOnly = true
+                    )
+                } catch (_: Exception) {
+                    // Ignore a damaged row; it remains local and does not block the conversation.
+                }
+            }
+        }
+        return result
+    }
+
+    fun removePending(messageId: String) {
+        db.writableDatabase.delete("pending_outbox", "message_id=?", arrayOf(messageId))
     }
 
     fun load(conversationId: String): List<ZiruliMessage> {
@@ -131,7 +205,7 @@ class ZiruliLocalMessageCache(context: Context) {
     }
 
     private class CacheDatabase(context: Context) :
-        SQLiteOpenHelper(context, "ziruli_local_cache.db", null, 1) {
+        SQLiteOpenHelper(context, "ziruli_local_cache.db", null, 2) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL(
                 "CREATE TABLE cached_messages (" +
@@ -145,8 +219,25 @@ class ZiruliLocalMessageCache(context: Context) {
                 "CREATE INDEX cached_messages_conversation_time " +
                     "ON cached_messages(conversation_id, created_at)"
             )
+            createPendingOutbox(db)
         }
 
-        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+        private fun createPendingOutbox(db: SQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS pending_outbox (" +
+                    "message_id TEXT PRIMARY KEY NOT NULL, " +
+                    "conversation_id TEXT NOT NULL, " +
+                    "created_at TEXT NOT NULL, " +
+                    "encrypted_payload TEXT NOT NULL)"
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS pending_outbox_conversation_time " +
+                    "ON pending_outbox(conversation_id, created_at)"
+            )
+        }
+
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            if (oldVersion < 2) createPendingOutbox(db)
+        }
     }
 }

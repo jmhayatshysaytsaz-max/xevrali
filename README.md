@@ -1,72 +1,49 @@
-# ZIRULI (زِورالی)
+# ZIRULI native Android client
 
-Messaging application by **BAHRAM DIGITAL**.
+This is the Kotlin + Jetpack Compose Android client foundation. Existing Flutter, web, and Express files remain in the repository as migration references; the Android target is native Kotlin and does not use a WebView.
 
-This repository contains the in-progress ZIRULI messaging application by BAHRAM DIGITAL. The target Android client is native Kotlin + Jetpack Compose in `native-android/`. Earlier Flutter, React/Vite, and Express code is retained as migration/reference material; it is not the selected native Android architecture.
+## Implemented in this branch
 
-## Legacy Flutter reference client
+- Supabase email/password sign-up and sign-in only; Gmail addresses work as ordinary email addresses. No Google OAuth or email OTP flow is present in the native UI.
+- Refresh-token session restoration and local sign-out.
+- Online conversation list and text message send/read.
+- Direct conversations started by a public user handle.
+- Group creation, invite-code creation, and joining by invite.
+- User handle display and server-enforced seven-day change cooldown.
+- Private file upload/download links for supported MIME types; 20 MB maximum, matching the private `ziruli-media` bucket.
+- Message read receipts.
+- Edit and soft-delete own messages (server RLS limits updates to the message author).
+- Toggle a heart reaction on messages.
+- Server-side Supabase logout with local session cleanup.
+- Automatic message refresh polling while a conversation is open (6-second interval). This is a temporary fallback, not a Supabase Realtime websocket subscription.
 
-Run these commands from the repository root:
+## Build
 
-```bash
-flutter pub get
-flutter analyze
-flutter test
-flutter run --target lib/main.dart
-```
-
-The legacy Flutter release build is not the selected delivery path. Use the native Android build instructions in `native-android/README.md`.
-
-```bash
-flutter build apk --release
-flutter build appbundle --release
-```
-
-## Backend
-
-Install dependencies and start the API:
+Requires JDK 17, Android SDK 36, and Gradle 8.13.
 
 ```bash
-npm install
-npm run start
+gradle :app:assembleDebug
 ```
 
-The server listens on port 3000 by default. Set `PORT` to override it.
-The optional Gemini endpoint requires `GEMINI_API_KEY`; never commit API keys.
+GitHub Actions workflow: `.github/workflows/ziruli-android.yml`. It installs Android SDK 36, builds a debug APK, and uploads the APK as an artifact. The latest confirmed successful build before the Google sign-in changes is run 51; the current Google sign-in changes are awaiting a fresh build.
 
-Health check: `GET /api/health`.
+## Supabase migrations
 
-## Web client
+The hosted project currently has 14 migration entries. This repository now includes the nine later migrations with their matching Supabase version timestamps. The first five baseline migrations (core schema, RPC permission lockdown, private RLS helpers, storage/realtime, and group/message triggers) were applied before migration files were added and still need to be exported into this repository for a fully reproducible fresh deployment.
 
-Start the Vite development server in a separate terminal:
+## Supabase configuration
 
-```bash
-npm run dev:web
-```
+The app is configured with the ZIRULI Supabase project URL and its public publishable key. For Google account selection, pass `-PGOOGLE_WEB_CLIENT_ID=<web-client-id>` to Gradle after creating OAuth credentials. The key is client-safe and must remain protected by Row Level Security. Never place a service-role or secret key in the Android app.
 
-Build the web client:
+## Remaining work / not yet verified
 
-```bash
-npm run build
-```
+- Supabase Auth must have Email → Confirm email disabled to allow immediate registration without an email code. This project setting has not yet been changed from ChatGPT.
+- Password recovery (requires provider configuration).
+- True Supabase Realtime subscriptions (current screen polls every six seconds).
+- Push notifications via Firebase Cloud Messaging (requires Firebase project configuration).
+- Full feature parity with the previous client: polls, message forwarding, typing/presence, admin controls, profile media, and privacy settings. Message reactions and own-message edit/soft-delete have initial native UI support.
+- Full media preview/player experience and camera/microphone capture.
+- Unit/integration tests and physical Galaxy A15 two-device acceptance test.
+- Release signing and production AAB/APK.
 
-## Data and uploads
-
-The backend stores runtime data in the repository's `data/` directory.
-Keep runtime data and secrets out of Git; back up production data before deployment.
-
-
-## Native Android migration (in progress)
-
-The `native-android/` directory is the Kotlin + Jetpack Compose Android client. The previous Flutter, React/Vite, and Express code is retained as reference material and is not the selected native Android architecture.
-
-A GitHub Actions workflow is provided at `.github/workflows/ziruli-android.yml` to build a debug APK artifact. **A successful debug APK build was verified on 2026-12-30** (workflow run `52685334173`, commit `5d9f2800d6781c4b3d31b233ff6d763697928bfe`; artifact `ziruli-debug-apk`, about 12.6 MB). The APK is a debug build and has not yet been installed or tested on a physical device. Google OAuth, password recovery, true realtime subscriptions, push notifications, full media preview/capture, remaining feature parity, and device testing remain outstanding.
-
-
-### Native Android migration update
-
-The native Kotlin + Jetpack Compose client now has an initial Supabase Auth flow, persisted session restoration, online text conversations, direct chats by public handle, group creation/invite joining, seven-day handle-change enforcement, read receipts, private attachment upload/download, own-message editing and soft deletion, heart reactions, and server-side sign-out. While a conversation is open, messages currently refresh by polling every six seconds; true Supabase Realtime and FCM push notifications are still pending.
-
-The backend also includes hardening for profile handle cooldowns, group invite creation, banned-member rejoin prevention, profile column permissions, and safer RPC search paths. Three authenticated SECURITY DEFINER RPC warnings remain in the Supabase security advisor for the direct-chat, group-creation, and invite-join operations; these are intentional server-side atomic operations with authenticated-user checks, not a clean zero-warning security report.
-
-The GitHub Actions workflow has now completed successfully and produced the `ziruli-debug-apk` artifact (run `52685334173`, 2026-12-30). The artifact is available from the workflow run page for a limited retention period. It remains a debug build and physical-device testing is still required. The first five baseline Supabase migrations still need to be exported into this repository; nine later migration files now use the exact versions recorded in the hosted database.
+Do not treat this foundation as a release-ready messenger until the outstanding work and device tests are completed.
