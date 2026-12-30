@@ -44,3 +44,5 @@ jobs:
           name: ziruli-debug-apk
           path: native-android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+# OAuth callback lifecycle fix verification build.
