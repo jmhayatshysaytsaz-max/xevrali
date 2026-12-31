@@ -78,27 +78,40 @@ Deno.serve(async (req: Request) => {
     });
     if (!userResponse.ok) return Response.json({ error: "Invalid session" }, { status: 401, headers: cors });
     const caller = await userResponse.json();
-    const { message_id } = await req.json();
-    if (typeof message_id !== "string") return Response.json({ error: "message_id is required" }, { status: 400, headers: cors });
+    const input = await req.json();
+    const isCall = typeof input.call_id === "string";
+    const isMessage = typeof input.message_id === "string";
+    if (!isCall && !isMessage) return Response.json({ error: "message_id or call_id is required" }, { status: 400, headers: cors });
 
-    const messageResponse = await api("messages?select=id,conversation_id,sender_id,body,message_type,deleted_at&id=eq." + encodeURIComponent(message_id));
-    if (!messageResponse.ok) throw new Error("Could not load message");
-    const messages = await messageResponse.json();
-    const message = messages[0];
-    if (!message || message.sender_id !== caller.id || message.deleted_at) {
-      return Response.json({ error: "Message not found or sender mismatch" }, { status: 404, headers: cors });
+    let conversationId = "";
+    let recipientIds: string[] = [];
+    let message: any = null;
+    let callType = "";
+    if (isCall) {
+      const callResponse = await api("ziruli_calls?select=id,conversation_id,caller_id,callee_id,call_type,status&id=eq." + encodeURIComponent(input.call_id));
+      if (!callResponse.ok) throw new Error("Could not load call");
+      const call = (await callResponse.json())[0];
+      if (!call || call.caller_id !== caller.id || call.status !== "ringing") return Response.json({ error: "Call not found or caller mismatch" }, { status: 404, headers: cors });
+      conversationId = call.conversation_id;
+      recipientIds = [call.callee_id];
+      callType = call.call_type;
+    } else {
+      const messageResponse = await api("messages?select=id,conversation_id,sender_id,body,message_type,deleted_at&id=eq." + encodeURIComponent(input.message_id));
+      if (!messageResponse.ok) throw new Error("Could not load message");
+      message = (await messageResponse.json())[0];
+      if (!message || message.sender_id !== caller.id || message.deleted_at) return Response.json({ error: "Message not found or sender mismatch" }, { status: 404, headers: cors });
+      conversationId = conversationId;
+      const memberResponse = await api("conversation_members?select=user_id,muted_until&conversation_id=eq." + conversationId + "&user_id=neq." + caller.id);
+      if (!memberResponse.ok) throw new Error("Could not load conversation recipients");
+      recipientIds = (await memberResponse.json()).map((m: { user_id: string }) => m.user_id);
     }
-
-    const memberResponse = await api("conversation_members?select=user_id,muted_until&conversation_id=eq." + message.conversation_id + "&user_id=neq." + caller.id);
-    if (!memberResponse.ok) throw new Error("Could not load conversation recipients");
-    const members = await memberResponse.json();
-    const ids = members.map((m: { user_id: string }) => m.user_id);
+    const ids = recipientIds;
     if (!ids.length) return Response.json({ sent: 0 }, { headers: cors });
 
     const inFilter = "(" + ids.join(",") + ")";
     const [profileResponse, preferenceResponse, tokenResponse, blockResponse] = await Promise.all([
       api("profiles?select=id,full_name,privacy&id=in." + encodeURIComponent(inFilter)),
-      api("conversation_preferences?select=user_id,is_muted&conversation_id=eq." + message.conversation_id + "&user_id=in." + encodeURIComponent(inFilter)),
+      api("conversation_preferences?select=user_id,is_muted&conversation_id=eq." + conversationId + "&user_id=in." + encodeURIComponent(inFilter)),
       api("ziruli_push_tokens?select=user_id,token&enabled=eq.true&user_id=in." + encodeURIComponent(inFilter)),
       api("user_blocks?select=blocker_id,blocked_id&or=" + encodeURIComponent("(and(blocker_id.eq." + caller.id + ",blocked_id.in." + inFilter + "),and(blocker_id.in." + inFilter + ",blocked_id.eq." + caller.id + "))")),
     ]);
@@ -132,18 +145,28 @@ Deno.serve(async (req: Request) => {
     const senderNameResponse = await api("profiles?select=full_name&id=eq." + caller.id);
     const senderRows = senderNameResponse.ok ? await senderNameResponse.json() : [];
     const senderName = senderRows[0]?.full_name || "کاربر زیورالی";
-    const previewText = message.message_type === "text" ? String(message.body ?? "").slice(0, 180) : "یک فایل برای شما فرستاده شد";
+    const previewText = message ? (message.message_type === "text" ? String(message.body ?? "").slice(0, 180) : "یک فایل برای شما فرستاده شد") : "";
     const results = await Promise.all(eligible.map(async (target: { user_id: string; token: string }) => {
       const profile = profileById.get(target.user_id) as { privacy?: Record<string, unknown> } | undefined;
       const showPreview = profile?.privacy?.show_message_preview === true;
       const payload = {
         message: {
           token: target.token,
-          data: {
+          data: isCall ? {
+            kind: "call",
+            title: senderName,
+            body: callType === "video" ? "تماس تصویری ورودی" : "تماس صوتی ورودی",
+            conversation_id: conversationId,
+            call_id: input.call_id,
+            call_type: callType,
+            lock_screen_notifications: String(profile?.privacy?.lock_screen_notifications !== false),
+          } : {
+            kind: "message",
             title: senderName,
             body: showPreview ? previewText : "پیام جدید دریافت کردید",
-            conversation_id: message.conversation_id,
+            conversation_id: conversationId,
             message_id: message.id,
+            lock_screen_notifications: String(profile?.privacy?.lock_screen_notifications !== false),
           },
           android: { priority: "HIGH" },
         },
