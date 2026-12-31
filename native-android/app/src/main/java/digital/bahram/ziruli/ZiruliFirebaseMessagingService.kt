@@ -48,14 +48,14 @@ class ZiruliFirebaseMessagingService : FirebaseMessagingService() {
             @Suppress("DEPRECATION")
             android.app.Notification.Builder(this)
         }
-        val notification = builder.setSmallIcon(android.R.drawable.sym_action_chat)
+        builder.setSmallIcon(android.R.drawable.sym_action_chat)
             .setContentTitle(title).setContentText(body).setStyle(android.app.Notification.BigTextStyle().bigText(body))
             .setContentIntent(pending).setAutoCancel(!isCall)
             .setCategory(if (isCall) android.app.Notification.CATEGORY_CALL else android.app.Notification.CATEGORY_MESSAGE)
-            .setTimeoutAfter(if (isCall) 55_000L else 0L)
             .setVisibility(if (showOnLockScreen) android.app.Notification.VISIBILITY_PRIVATE else android.app.Notification.VISIBILITY_SECRET)
             .setDefaults(android.app.Notification.DEFAULT_SOUND or android.app.Notification.DEFAULT_VIBRATE)
-            .build()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && isCall) builder.setTimeoutAfter(55_000L)
+        val notification = builder.build()
         manager.notify((conversationId + messageId).hashCode(), notification)
     }
 }
