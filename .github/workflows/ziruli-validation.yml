@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/ziruli-complete-v1
+      - feature/ziruli-e2ee-matrix
   pull_request:
     branches:
       - main
