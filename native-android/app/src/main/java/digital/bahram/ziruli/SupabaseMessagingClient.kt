@@ -13,7 +13,7 @@ import java.util.Locale
 import java.util.TimeZone
 
 data class ZiruliConversation(val id: String, val title: String, val kind: String)
-data class ZiruliMessage(val id: String, val senderId: String, val body: String, val createdAt: String, val attachmentPath: String? = null, val editedAt: String? = null, val deletedAt: String? = null, val attachmentMimeType: String? = null, val messageType: String = "text", val replyToId: String? = null, val forwardedFromId: String? = null)
+data class ZiruliMessage(val id: String, val senderId: String, val body: String, val createdAt: String, val attachmentPath: String? = null, val editedAt: String? = null, val deletedAt: String? = null, val attachmentMimeType: String? = null, val messageType: String = "text", val replyToId: String? = null, val forwardedFromId: String? = null, val deliveredByOthers: Boolean = false, val readByOthers: Boolean = false)
 data class ZiruliProfile(val id: String, val handle: String, val fullName: String, val avatarPath: String?, val bio: String, val role: String = "member")
 
 class SupabaseMessagingClient(private val baseUrl: String, private val publishableKey: String, private val accessToken: String) {
@@ -62,10 +62,33 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             val raw = response.body?.string().orEmpty()
             check(response.isSuccessful) { "دریافت پیام‌ها ناموفق بود (${response.code}). $raw" }
             val rows = JSONArray(raw)
-            return (0 until rows.length()).mapNotNull { i ->
+            val parsed = (0 until rows.length()).mapNotNull { i ->
                 val row = rows.optJSONObject(i) ?: return@mapNotNull null
                 ZiruliMessage(row.optString("id"), row.optString("sender_id"), row.optString("body"), row.optString("created_at"), row.optJSONObject("metadata")?.optString("path")?.takeIf { it.isNotBlank() }, row.optString("edited_at").takeIf { it.isNotBlank() && it != "null" }, row.optString("deleted_at").takeIf { it.isNotBlank() && it != "null" }, row.optJSONObject("metadata")?.optString("mime_type")?.takeIf { it.isNotBlank() }, row.optString("message_type", "text"), row.optString("reply_to_id").takeIf { it.isNotBlank() && it != "null" }, row.optString("forwarded_from_id").takeIf { it.isNotBlank() && it != "null" })
             }.reversed()
+            if (parsed.isEmpty()) return parsed
+            val ids = parsed.joinToString(",") { it.id }
+            val receiptsUrl = baseUrl.trimEnd('/') + "/rest/v1/message_receipts?select=message_id,delivered_at,read_at&message_id=in.($ids)"
+            val receiptsRequest = auth(Request.Builder().url(receiptsUrl)).get().build()
+            val states = http.newCall(receiptsRequest).execute().use { receiptResponse ->
+                val receiptRaw = receiptResponse.body?.string().orEmpty()
+                check(receiptResponse.isSuccessful) { "دریافت وضعیت تحویل پیام‌ها ناموفق بود (${receiptResponse.code}). $receiptRaw" }
+                val receiptRows = JSONArray(receiptRaw)
+                val result = mutableMapOf<String, Pair<Boolean, Boolean>>()
+                for (index in 0 until receiptRows.length()) {
+                    val receipt = receiptRows.optJSONObject(index) ?: continue
+                    val id = receipt.optString("message_id")
+                    val delivered = receipt.optString("delivered_at").let { it.isNotBlank() && it != "null" }
+                    val read = receipt.optString("read_at").let { it.isNotBlank() && it != "null" }
+                    val previous = result[id] ?: (false to false)
+                    result[id] = (previous.first || delivered) to (previous.second || read)
+                }
+                result
+            }
+            return parsed.map { message ->
+                val state = states[message.id] ?: (false to false)
+                message.copy(deliveredByOthers = state.first, readByOthers = state.second)
+            }
         }
     }
 
