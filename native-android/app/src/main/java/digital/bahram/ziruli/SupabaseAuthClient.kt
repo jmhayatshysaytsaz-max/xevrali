@@ -13,6 +13,7 @@ import java.security.SecureRandom
 
 class SupabaseAuthClient(context: Context) {
     private val appContext = context.applicationContext
+    private val sessionStore = ZiruliEncryptedSessionStore(appContext)
     private val http = OkHttpClient()
 
     data class AuthResult(val accessToken: String, val refreshToken: String, val email: String, val userId: String)
@@ -37,8 +38,7 @@ class SupabaseAuthClient(context: Context) {
         val challengeBytes = MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII))
         val challenge = Base64.encodeToString(challengeBytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
 
-        appContext.getSharedPreferences("ziruli_session", Context.MODE_PRIVATE)
-            .edit().putString("oauth_code_verifier", verifier).apply()
+        sessionStore.putString("oauth_code_verifier", verifier)
 
         return Uri.parse("$baseUrl/auth/v1/authorize").buildUpon()
             .appendQueryParameter("provider", "google")
@@ -57,14 +57,13 @@ class SupabaseAuthClient(context: Context) {
         }
         val code = uri.getQueryParameter("code")
             ?: throw IllegalStateException("کد بازگشت از گوگل دریافت نشد.")
-        val prefs = appContext.getSharedPreferences("ziruli_session", Context.MODE_PRIVATE)
-        val verifier = prefs.getString("oauth_code_verifier", null)
+        val verifier = sessionStore.getString("oauth_code_verifier")
             ?: throw IllegalStateException("درخواست ورود منقضی شده است؛ دوباره ورود با گوگل را بزن.")
         val json = requestAuth(
             "token?grant_type=pkce",
             JSONObject().put("auth_code", code).put("code_verifier", verifier)
         )
-        prefs.edit().remove("oauth_code_verifier").apply()
+        sessionStore.remove("oauth_code_verifier")
         val email = json.optJSONObject("user")?.optString("email").orEmpty()
         return saveSession(json, email)
     }
@@ -83,12 +82,11 @@ class SupabaseAuthClient(context: Context) {
                 check(response.isSuccessful) { "خروج از حساب ناموفق بود (${response.code})." }
             }
         }
-        appContext.getSharedPreferences("ziruli_session", Context.MODE_PRIVATE).edit().clear().apply()
+        sessionStore.clear()
     }
 
     fun refreshSession(): AuthResult? {
-        val prefs = appContext.getSharedPreferences("ziruli_session", Context.MODE_PRIVATE)
-        val refreshToken = prefs.getString("refresh_token", null) ?: return null
+        val refreshToken = sessionStore.getString("refresh_token") ?: return null
         val baseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
         val publishableKey = BuildConfig.SUPABASE_PUBLISHABLE_KEY
         if (!baseUrl.startsWith("https://") || publishableKey.isBlank()) return null
@@ -101,19 +99,21 @@ class SupabaseAuthClient(context: Context) {
         http.newCall(request).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
-                prefs.edit().clear().apply()
+                sessionStore.clear()
                 return null
             }
             val json = JSONObject(raw)
             val access = json.optString("access_token")
             val newRefresh = json.optString("refresh_token")
             val userId = json.optJSONObject("user")?.optString("id")?.takeIf { it.isNotBlank() }
-                ?: prefs.getString("user_id", "").orEmpty()
+                ?: sessionStore.getString("user_id", "").orEmpty()
             val email = json.optJSONObject("user")?.optString("email")?.takeIf { it.isNotBlank() }
-                ?: prefs.getString("email", "").orEmpty()
+                ?: sessionStore.getString("email", "").orEmpty()
             if (access.isBlank() || userId.isBlank()) return null
-            prefs.edit().putString("access_token", access).putString("refresh_token", newRefresh)
-                .putString("user_id", userId).putString("email", email).apply()
+            sessionStore.putString("access_token", access)
+            sessionStore.putString("refresh_token", newRefresh)
+            sessionStore.putString("user_id", userId)
+            sessionStore.putString("email", email)
             return AuthResult(access, newRefresh, email, userId)
         }
     }
@@ -131,9 +131,10 @@ class SupabaseAuthClient(context: Context) {
         val refresh = json.optString("refresh_token")
         val userId = json.optJSONObject("user")?.optString("id").orEmpty()
         if (access.isBlank() || userId.isBlank()) throw IllegalStateException("سرور نشست ورود معتبری برنگرداند.")
-        appContext.getSharedPreferences("ziruli_session", Context.MODE_PRIVATE).edit()
-            .putString("access_token", access).putString("refresh_token", refresh)
-            .putString("email", email).putString("user_id", userId).apply()
+        sessionStore.putString("access_token", access)
+        sessionStore.putString("refresh_token", refresh)
+        sessionStore.putString("email", email)
+        sessionStore.putString("user_id", userId)
         return AuthResult(access, refresh, email, userId)
     }
 
