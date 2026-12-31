@@ -11,6 +11,7 @@ on:
     branches:
       - feature/ziruli-supabase-online
       - feature/ziruli-chat-actions
+      - feature/ziruli-complete-v1
       - main
     paths:
       - "native-android/**"
