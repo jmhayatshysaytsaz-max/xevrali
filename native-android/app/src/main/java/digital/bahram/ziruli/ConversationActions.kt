@@ -72,7 +72,8 @@ fun ConversationDetailsPage(
     client: SupabaseMessagingClient,
     userId: String,
     onBack: () -> Unit,
-    onStatus: (String) -> Unit
+    onStatus: (String) -> Unit,
+    onThemeChanged: (String) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -176,6 +177,7 @@ fun ConversationDetailsPage(
                                         client.setConversationPreference(conversation.id, userId, theme = key)
                                     }
                                     onStatus("زمینه گفت‌وگو تغییر کرد.")
+                                    onThemeChanged(key)
                                     onBack()
                                 } catch (error: Exception) {
                                     onStatus(error.message ?: "تغییر زمینه ناموفق بود.")
