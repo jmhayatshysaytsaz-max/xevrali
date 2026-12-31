@@ -1,6 +1,6 @@
 package digital.bahram.ziruli
 
-import android.content.Context
+import android.content.Context\nimport android.media.AudioManager
 import org.webrtc.Camera2Enumerator
 import org.webrtc.DefaultVideoDecoderFactory
 import org.webrtc.DefaultVideoEncoderFactory
@@ -30,8 +30,8 @@ class WebRtcCallEngine(
     private val onRemoteVideoTrack: (VideoTrack) -> Unit
 ) {
     val eglBase: EglBase = EglBase.create()
-    private val appContext = context.applicationContext
-    private val factory: PeerConnectionFactory
+    private val appContext = context.applicationContext\n    private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager\n    private val previousAudioMode = audioManager.mode
+    private val factory: PeerConnectionFactory\n    private val audioModule: JavaAudioDeviceModule
     private val peer: PeerConnection
     private var localVideoTrack: VideoTrack? = null\n    private var localAudioTrack: org.webrtc.AudioTrack? = null
     private var cameraCapturer: org.webrtc.CameraVideoCapturer? = null
@@ -45,7 +45,7 @@ class WebRtcCallEngine(
             PeerConnectionFactory.InitializationOptions.builder(appContext)
                 .setEnableInternalTracer(false).createInitializationOptions()
         )
-        val audioModule = JavaAudioDeviceModule.builder(appContext)
+        audioModule = JavaAudioDeviceModule.builder(appContext)
             .setUseHardwareAcousticEchoCanceler(true)
             .setUseHardwareNoiseSuppressor(true)
             .createAudioDeviceModule()
@@ -56,7 +56,7 @@ class WebRtcCallEngine(
             .setVideoEncoderFactory(encoder)
             .setVideoDecoderFactory(decoder)
             .createPeerConnectionFactory()
-        val config = PeerConnection.RTCConfiguration(
+        audioManager.mode = AudioManager.MODE_IN_COMMUNICATION\n        audioManager.isSpeakerphoneOn = videoEnabled\n        val config = PeerConnection.RTCConfiguration(
             listOf(PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer())
         ).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
@@ -156,7 +156,7 @@ class WebRtcCallEngine(
         runCatching { audioSource?.dispose() }
         runCatching { surfaceTextureHelper?.dispose() }
         runCatching { peer.close(); peer.dispose() }
-        runCatching { factory.dispose() }
+        runCatching { factory.dispose() }\n        runCatching { audioModule.release() }\n        runCatching { audioManager.isSpeakerphoneOn = false; audioManager.mode = previousAudioMode }
         runCatching { eglBase.release() }
     }
 }
