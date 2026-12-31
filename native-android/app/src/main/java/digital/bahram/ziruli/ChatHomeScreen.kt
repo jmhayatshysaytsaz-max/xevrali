@@ -53,8 +53,6 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     var editDraft by remember { mutableStateOf("") }
     var groupTitle by remember { mutableStateOf("") }
     var inviteCode by remember { mutableStateOf("") }
-    var myHandle by remember { mutableStateOf<String?>(null) }
-    var newHandle by remember { mutableStateOf("") }
     var inviteResult by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("در حال دریافت گفتگوها…") }
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -68,7 +66,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     var avatarBitmap by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     var libraryFiles by remember { mutableStateOf<List<Pair<ZiruliConversation, ZiruliMessage>>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
-    val profileComplete = !myHandle.isNullOrBlank() && publicCodeConfirmed
+    val profileComplete = publicCodeConfirmed
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -132,8 +130,6 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
         refreshConversations()
         try {
             val profile = withContext(Dispatchers.IO) { client.loadMyProfile(userId) }
-            myHandle = profile.optString("handle").takeIf { it.isNotBlank() && it != "null" }
-            newHandle = myHandle.orEmpty()
             profileName = profile.optString("full_name").takeIf { it.isNotBlank() && it != "null" }.orEmpty()
             publicCode = profile.optString("public_code").takeIf { it.isNotBlank() && it != "null" }.orEmpty()
             publicCodeConfirmed = profile.optBoolean("public_code_confirmed", false)
@@ -166,19 +162,10 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize().background(Color(0xFF080B0A)).padding(16.dp)) {
-        Row(Modifier.fillMaxWidth().background(Color(0xFF101A16)).padding(horizontal = 16.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Text("ZIRULI", color = Color(0xFF00B887), style = MaterialTheme.typography.titleLarge)
-            Text(profileName.ifBlank { "پیام‌رسان زیورالی" }, color = Color(0xFFB9C9C2),
-                modifier = Modifier.clickable { selectedTab = 2 })
-        }
         if (selected == null) {
             when (selectedTab) {
                 0 -> {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Text("گفتگوهای من", color = Color.White, style = MaterialTheme.typography.titleLarge)
-                        Button(onClick = { if (profileComplete) showAddContact = true else { selectedTab = 2; status = "برای افزودن مخاطب، ابتدا نام کاربری و کد ۸ رقمی را در تنظیمات تکمیل کن." } }) { Text("+ افزودن مخاطب") }
-                    }
+                    Text("گفتگوهای من", color = Color.White, style = MaterialTheme.typography.titleLarge)
                     if (conversations.isEmpty()) {
                         Text("هنوز گفتگویی نداری. از دکمه افزودن مخاطب شروع کن.", color = Color.LightGray, modifier = Modifier.padding(vertical = 24.dp))
                     }
@@ -223,7 +210,8 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                 }
                 else -> {
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                    Text("حساب و تنظیمات", color = Color.White, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(vertical = 12.dp))
+                    Text("بیشتر", color = Color.White, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(vertical = 12.dp))
+                    Button(onClick = { showAddContact = true }, enabled = profileComplete) { Text("افزودن مخاطب با آیدی") }
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (avatarBitmap != null) Image(bitmap = avatarBitmap!!, contentDescription = "عکس پروفایل", modifier = Modifier.size(64.dp).clip(CircleShape))
                         else Box(Modifier.size(64.dp).clip(CircleShape).background(Color(0xFF18382D)), contentAlignment = androidx.compose.ui.Alignment.Center) {
@@ -252,19 +240,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                             } catch (e: Exception) { status = e.message ?: "ذخیره کد ناموفق بود." }
                         }
                     }, enabled = newPublicCode.length == 8) { Text("ذخیره کد هشت‌رقمی") }
-                    OutlinedTextField(value = newHandle, onValueChange = { newHandle = it }, modifier = Modifier.fillMaxWidth(), label = { Text("نام کاربری (هر ۷ روز یک‌بار قابل تغییر)") }, singleLine = true)
-                    Button(onClick = {
-                        val handle = newHandle.trim()
-                        if (handle.isNotBlank()) scope.launch {
-                            try {
-                                withContext(Dispatchers.IO) { client.changeMyHandle(handle) }
-                                myHandle = handle
-                                newHandle = handle
-                                status = "نام کاربری با موفقیت ذخیره شد."
-                            } catch (e: Exception) { status = e.message ?: "تغییر نام کاربری ناموفق بود." }
-                        }
-                    }, enabled = newHandle.matches(Regex("[A-Za-z0-9_]{3,24}"))) { Text("ذخیره نام کاربری") }
-                    if (!profileComplete) Text("برای شروع گفتگو باید نام کاربری و کد هشت‌رقمی را تکمیل کنی.", color = Color(0xFFFFC46B))
+                    if (!profileComplete) Text("برای شروع گفتگو و افزودن مخاطب، کد هشت‌رقمی خودت را تأیید کن.", color = Color(0xFFFFC46B))
                     OutlinedTextField(value = groupTitle, onValueChange = { groupTitle = it }, modifier = Modifier.fillMaxWidth(), label = { Text("نام گروه جدید") }, singleLine = true)
                     Button(onClick = {
                         val title = groupTitle.trim()
