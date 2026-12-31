@@ -6,7 +6,9 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.concurrent.TimeUnit\nimport java.time.Instant\nimport java.time.temporal.ChronoUnit
+import java.util.concurrent.TimeUnit
+import java.time.Instant
+import java.time.temporal.ChronoUnit
 
 /**
  * Authenticated Supabase signaling transport for 1:1 WebRTC calls.
@@ -75,7 +77,8 @@ class CallSignalingClient(
     }
 
     fun incomingCalls(userId: String): List<Call> {
-        val cutoff = Instant.now().minus(60, ChronoUnit.SECONDS).toString()\n        val url = "$root/rest/v1/ziruli_calls?select=id,conversation_id,caller_id,callee_id,call_type,status,offer,answer&callee_id=eq.$userId&status=eq.ringing&created_at=gte.$cutoff&order=created_at.desc&limit=10"
+        val cutoff = Instant.now().minus(60, ChronoUnit.SECONDS).toString()
+        val url = "$root/rest/v1/ziruli_calls?select=id,conversation_id,caller_id,callee_id,call_type,status,offer,answer&callee_id=eq.$userId&status=eq.ringing&created_at=gte.$cutoff&order=created_at.desc&limit=10"
         val rows = JSONArray(execute(request(url).get().build()))
         return (0 until rows.length()).map { parse(rows.getJSONObject(it)) }
     }
