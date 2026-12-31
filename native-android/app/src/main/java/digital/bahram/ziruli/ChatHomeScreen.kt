@@ -47,6 +47,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     var messageSearch by remember { mutableStateOf("") }
     var editingMessageId by remember { mutableStateOf<String?>(null) }
     var editDraft by remember { mutableStateOf("") }
+    var replyingTo by remember { mutableStateOf<ZiruliMessage?>(null) }
     var targetUserId by remember { mutableStateOf("") }
     var groupTitle by remember { mutableStateOf("") }
     var inviteCode by remember { mutableStateOf("") }
@@ -340,6 +341,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                                     } catch (e: Exception) { status = e.message ?: "ثبت واکنش ناموفق بود" }
                                 }
                             }) { Text("❤️") }
+                            Button(onClick = { replyingTo = message }) { Text("پاسخ") }
                         }
                         if (message.senderId == userId && message.deletedAt == null) {
                             if (editingMessageId == message.id) {
@@ -428,7 +430,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                             status = "پیام فقط روی گوشی ذخیره شد؛ ارسال نشد."
                         } else scope.launch {
                             try {
-                                withContext(Dispatchers.IO) { client.sendText(target.id, userId, text) }
+                                withContext(Dispatchers.IO) { client.sendText(target.id, userId, text, replyingTo?.id) }
                                 draft = ""
                                 refreshMessages(target)
                             } catch (e: Exception) { status = e.message ?: "ارسال ناموفق بود" }
