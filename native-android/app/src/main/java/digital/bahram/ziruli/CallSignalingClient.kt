@@ -55,6 +55,16 @@ class CallSignalingClient(
         raw
     }
 
+    private fun notifyIncomingCall(callId: String) {
+        runCatching {
+            val payload = JSONObject().put("call_id", callId).toString()
+            val req = request("$root/functions/v1/ziruli-send-push")
+                .header("Content-Type", "application/json")
+                .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+            http.newCall(req).execute().use { }
+        }
+    }
+
     fun otherParticipant(conversationId: String, myUserId: String): String {
         val url = "$root/rest/v1/conversation_members?select=user_id&conversation_id=eq.$conversationId&user_id=neq.$myUserId&limit=2"
         val rows = JSONArray(execute(request(url).get().build()))
@@ -92,7 +102,9 @@ class CallSignalingClient(
             .header("Prefer", "return=representation")
             .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
-        return JSONArray(execute(req)).getJSONObject(0).getString("id")
+        val callId = JSONArray(execute(req)).getJSONObject(0).getString("id")
+        notifyIncomingCall(callId)
+        return callId
     }
 
     fun incomingCalls(userId: String): List<Call> {
