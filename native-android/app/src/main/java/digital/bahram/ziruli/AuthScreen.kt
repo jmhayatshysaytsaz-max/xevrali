@@ -105,7 +105,7 @@ fun AuthScreen(
                     } finally { busy = false }
                 }
             },
-            enabled = !busy && email.trim().contains("@") && password.length >= if (isSignUp) 8 else 6 && (!isSignUp || confirmPassword.isNotBlank()),
+            enabled = !busy && email.trim().contains("@") && password.length >= (if (isSignUp) 8 else 6) && (!isSignUp || confirmPassword.isNotBlank()),
             modifier = Modifier.fillMaxWidth().padding(top = 16.dp)
         ) {
             if (busy) CircularProgressIndicator() else Text(if (isSignUp) "ثبت‌نام و ورود" else "ورود با ایمیل")
