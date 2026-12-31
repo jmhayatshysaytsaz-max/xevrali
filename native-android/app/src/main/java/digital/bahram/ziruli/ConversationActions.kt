@@ -16,6 +16,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -82,6 +83,8 @@ fun ConversationDetailsPage(
     var members by remember(conversation.id) { mutableStateOf<List<ZiruliProfile>>(emptyList()) }
     var media by remember(conversation.id) { mutableStateOf<List<ZiruliMessage>>(emptyList()) }
     var loading by remember(conversation.id, page) { mutableStateOf(true) }
+    var groupTitle by remember(conversation.id) { mutableStateOf(conversation.title) }
+    var groupDescription by remember(conversation.id) { mutableStateOf(conversation.description) }
 
     LaunchedEffect(conversation.id, page) {
         loading = true
@@ -100,7 +103,16 @@ fun ConversationDetailsPage(
     Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(
-                when (page) {
+                if (page == "info" && conversation.kind != "direct") {
+            val myRole = members.firstOrNull { it.id == userId }?.role
+            if (myRole == "owner" || myRole == "admin") {
+                Text("ویرایش مشخصات گروه", color = Color(0xFF9FE3C8))
+                OutlinedTextField(value = groupTitle, onValueChange = { groupTitle = it }, modifier = Modifier.fillMaxWidth(), label = { Text("نام گروه") }, singleLine = true)
+                OutlinedTextField(value = groupDescription, onValueChange = { groupDescription = it }, modifier = Modifier.fillMaxWidth(), label = { Text("توضیحات گروه") }, minLines = 2)
+                Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.updateGroupDetails(conversation.id, groupTitle, groupDescription) }; onStatus("اطلاعات گروه ذخیره شد.") } catch (error: Exception) { onStatus(error.message ?: "ویرایش گروه ناموفق بود.") } } }) { Text("ذخیره مشخصات گروه") }
+            }
+        }
+        when (page) {
                     "info" -> if (conversation.kind == "direct") "اطلاعات کاربر" else "اطلاعات گروه"
                     "media" -> "رسانه گروه"
                     else -> "زمینه گفت‌وگو"
