@@ -1,6 +1,7 @@
 package digital.bahram.ziruli
 
-import android.content.Context\nimport android.media.AudioManager
+import android.content.Context
+import android.media.AudioManager
 import org.webrtc.Camera2Enumerator
 import org.webrtc.DefaultVideoDecoderFactory
 import org.webrtc.DefaultVideoEncoderFactory
@@ -30,10 +31,14 @@ class WebRtcCallEngine(
     private val onRemoteVideoTrack: (VideoTrack) -> Unit
 ) {
     val eglBase: EglBase = EglBase.create()
-    private val appContext = context.applicationContext\n    private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager\n    private val previousAudioMode = audioManager.mode
-    private val factory: PeerConnectionFactory\n    private val audioModule: JavaAudioDeviceModule
+    private val appContext = context.applicationContext
+    private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val previousAudioMode = audioManager.mode
+    private val factory: PeerConnectionFactory
+    private val audioModule: JavaAudioDeviceModule
     private val peer: PeerConnection
-    private var localVideoTrack: VideoTrack? = null\n    private var localAudioTrack: org.webrtc.AudioTrack? = null
+    private var localVideoTrack: VideoTrack? = null
+    private var localAudioTrack: org.webrtc.AudioTrack? = null
     private var cameraCapturer: org.webrtc.CameraVideoCapturer? = null
     private var surfaceTextureHelper: SurfaceTextureHelper? = null
     private var videoSource: org.webrtc.VideoSource? = null
@@ -56,7 +61,9 @@ class WebRtcCallEngine(
             .setVideoEncoderFactory(encoder)
             .setVideoDecoderFactory(decoder)
             .createPeerConnectionFactory()
-        audioManager.mode = AudioManager.MODE_IN_COMMUNICATION\n        audioManager.isSpeakerphoneOn = videoEnabled\n        val config = PeerConnection.RTCConfiguration(
+        audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+        audioManager.isSpeakerphoneOn = videoEnabled
+        val config = PeerConnection.RTCConfiguration(
             listOf(PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer())
         ).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
@@ -102,7 +109,11 @@ class WebRtcCallEngine(
         localVideoTrack?.let { peer.addTrack(it, listOf("ziruli-call")) }
     }
 
-    fun localVideoTrack(): VideoTrack? = localVideoTrack\n\n    fun setMicrophoneEnabled(enabled: Boolean) { localAudioTrack?.setEnabled(enabled) }\n\n    fun setCameraEnabled(enabled: Boolean) { localVideoTrack?.setEnabled(enabled) }
+    fun localVideoTrack(): VideoTrack? = localVideoTrack
+
+    fun setMicrophoneEnabled(enabled: Boolean) { localAudioTrack?.setEnabled(enabled) }
+
+    fun setCameraEnabled(enabled: Boolean) { localVideoTrack?.setEnabled(enabled) }
 
     suspend fun createOffer(): SessionDescription = createDescription(true)
 
@@ -151,12 +162,15 @@ class WebRtcCallEngine(
         closed = true
         runCatching { cameraCapturer?.stopCapture() }
         runCatching { cameraCapturer?.dispose() }
-        runCatching { localVideoTrack?.dispose() }\n        runCatching { localAudioTrack?.dispose() }
+        runCatching { localVideoTrack?.dispose() }
+        runCatching { localAudioTrack?.dispose() }
         runCatching { videoSource?.dispose() }
         runCatching { audioSource?.dispose() }
         runCatching { surfaceTextureHelper?.dispose() }
         runCatching { peer.close(); peer.dispose() }
-        runCatching { factory.dispose() }\n        runCatching { audioModule.release() }\n        runCatching { audioManager.isSpeakerphoneOn = false; audioManager.mode = previousAudioMode }
+        runCatching { factory.dispose() }
+        runCatching { audioModule.release() }
+        runCatching { audioManager.isSpeakerphoneOn = false; audioManager.mode = previousAudioMode }
         runCatching { eglBase.release() }
     }
 }
