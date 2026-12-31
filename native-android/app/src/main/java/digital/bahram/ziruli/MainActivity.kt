@@ -99,6 +99,7 @@ class MainActivity : ComponentActivity() {
                         passwordResetToken != null -> PasswordResetScreen(client = authClient, accessToken = passwordResetToken!!, onComplete = { passwordResetToken = null; authError = "" }, onCancel = { passwordResetToken = null })
                         accessToken.isNotBlank() && userId.isNotBlank() -> ChatHomeScreen(
                             userId = userId, accessToken = accessToken,
+                            onChangePassword = { newPassword -> withContext(Dispatchers.IO) { authClient.updatePassword(accessToken, newPassword) } },
                             onSignOut = {
                                 val tokenToRevoke = accessToken
                                 scope.launch {
