@@ -93,7 +93,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
     var confirmClearAllDownloads by remember { mutableStateOf(false) }
     var isRecordingVoice by remember { mutableStateOf(false) }
     val callSignaling = remember(accessToken) { CallSignalingClient(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, accessToken) }
-    var incomingCall by remember { mutableStateOf<CallSignalingClient.Call?>(null) }
+    var incomingCall by remember { mutableStateOf<CallSignalingClient.Call?>(null) }\n    var incomingCallerName by remember { mutableStateOf("کاربر زیورالی") }
     var activeCallCoordinator by remember { mutableStateOf<WebRtcCallCoordinator?>(null) }
     var activeCallType by remember { mutableStateOf("audio") }
     var callStatus by remember { mutableStateOf("") }
@@ -206,6 +206,20 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
             }
             delay(2200)
         }
+    }
+
+    LaunchedEffect(incomingCall?.id, accessToken) {
+        val call = incomingCall
+        if (call != null) {
+            incomingCallerName = try {
+                withContext(Dispatchers.IO) {
+                    client.loadConversationMembers(call.conversationId)
+                        .firstOrNull { it.id == call.callerId }
+                        ?.fullName?.takeIf { it.isNotBlank() }
+                        ?: "کاربر زیورالی"
+                }
+            } catch (_: Exception) { "کاربر زیورالی" }
+        } else incomingCallerName = "کاربر زیورالی"
     }
 
     DisposableEffect(activeCallCoordinator) {
@@ -733,7 +747,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
         if (incomingCall != null && activeCallCoordinator == null) {
             val call = incomingCall!!
             ZiruliIncomingCallDialog(
-                callerName = conversations.firstOrNull { it.id == call.conversationId }?.title ?: "کاربر زیورالی",
+                callerName = incomingCallerName,
                 callType = call.type,
                 onAccept = { acceptIncomingCall(call) },
                 onReject = {
