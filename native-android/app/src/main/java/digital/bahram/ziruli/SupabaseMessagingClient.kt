@@ -347,7 +347,8 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         fileName: String,
         mimeType: String,
         bytes: ByteArray,
-        messageType: String = "file"
+        messageType: String = "file",
+        clientMessageId: String = UUID.randomUUID().toString()
     ) {
         require(bytes.isNotEmpty()) { "فایل خالی است." }
         require(bytes.size <= 20 * 1024 * 1024) { "حداکثر حجم فایل ۲۰ مگابایت است." }
@@ -369,13 +370,14 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             mimeType.startsWith("audio/") -> "audio"
             else -> "file"
         }
-        val objectPath = "$conversationId/$userId/${System.currentTimeMillis()}_$safeName"
+        val objectPath = "$conversationId/$userId/${clientMessageId}_$safeName"
         var messageId: String? = null
         var uploaded = false
+        var messageCreated = false
         try {
             val upload = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/storage/v1/object/ziruli-media/$objectPath"))
                 .header("Content-Type", mimeType)
-                .header("x-upsert", "false")
+                .header("x-upsert", "true")
                 .post(bytes.toRequestBody(mimeType.toMediaType())).build()
             http.newCall(upload).execute().use { response ->
                 val raw = response.body?.string().orEmpty()
@@ -388,48 +390,67 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
                 .put("sender_id", userId)
                 .put("body", safeName)
                 .put("message_type", effectiveMessageType)
+                .put("client_message_id", clientMessageId)
                 .put("metadata", JSONObject().put("bucket", "ziruli-media").put("path", objectPath)
                     .put("mime_type", mimeType).put("size", bytes.size))
                 .toString()
-            messageId = http.newCall(
-                auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/messages"))
-                    .header("Content-Type", "application/json")
-                    .header("Prefer", "return=representation")
-                    .post(messagePayload.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
-            ).execute().use { response ->
+            val messageRequest = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/messages?on_conflict=sender_id,client_message_id"))
+                .header("Content-Type", "application/json")
+                .header("Prefer", "resolution=ignore-duplicates,return=representation")
+                .post(messagePayload.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+            val insertedId = http.newCall(messageRequest).execute().use { response ->
                 val raw = response.body?.string().orEmpty()
                 check(response.isSuccessful) { "ثبت پیام فایل ناموفق بود (${response.code}). $raw" }
                 JSONArray(raw).optJSONObject(0)?.optString("id")?.takeIf { it.isNotBlank() }
-                    ?: throw IllegalStateException("شناسه پیام فایل دریافت نشد.")
+            }
+            if (insertedId != null) {
+                messageId = insertedId
+                messageCreated = true
+            } else {
+                val lookupUrl = baseUrl.trimEnd('/') + "/rest/v1/messages?select=id&sender_id=eq.$userId&client_message_id=eq.$clientMessageId&limit=1"
+                messageId = http.newCall(auth(Request.Builder().url(lookupUrl)).get().build()).execute().use { response ->
+                    val raw = response.body?.string().orEmpty()
+                    check(response.isSuccessful) { "بازیابی پیام تکراری ناموفق بود (${response.code}). $raw" }
+                    JSONArray(raw).optJSONObject(0)?.optString("id")?.takeIf { it.isNotBlank() }
+                        ?: throw IllegalStateException("شناسه پیام فایل دریافت نشد.")
+                }
             }
 
-            val attachmentPayload = JSONObject()
-                .put("message_id", messageId)
-                .put("uploaded_by", userId)
-                .put("bucket_id", "ziruli-media")
-                .put("object_path", objectPath)
-                .put("file_name", safeName)
-                .put("mime_type", mimeType)
-                .put("byte_size", bytes.size)
-                .toString()
-            http.newCall(
-                auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/message_attachments"))
-                    .header("Content-Type", "application/json")
-                    .header("Prefer", "return=minimal")
-                    .post(attachmentPayload.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
-            ).execute().use { response ->
+            val attachmentLookup = baseUrl.trimEnd('/') + "/rest/v1/message_attachments?select=id&message_id=eq.$messageId&limit=1"
+            val attachmentExists = http.newCall(auth(Request.Builder().url(attachmentLookup)).get().build()).execute().use { response ->
                 val raw = response.body?.string().orEmpty()
-                check(response.isSuccessful) { "ثبت مشخصات فایل ناموفق بود (${response.code}). $raw" }
+                check(response.isSuccessful) { "بررسی مشخصات فایل ناموفق بود (${response.code}). $raw" }
+                JSONArray(raw).length() > 0
+            }
+            if (!attachmentExists) {
+                val attachmentPayload = JSONObject()
+                    .put("message_id", messageId)
+                    .put("uploaded_by", userId)
+                    .put("bucket_id", "ziruli-media")
+                    .put("object_path", objectPath)
+                    .put("file_name", safeName)
+                    .put("mime_type", mimeType)
+                    .put("byte_size", bytes.size)
+                    .toString()
+                http.newCall(
+                    auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/message_attachments"))
+                        .header("Content-Type", "application/json")
+                        .header("Prefer", "return=minimal")
+                        .post(attachmentPayload.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+                ).execute().use { response ->
+                    val raw = response.body?.string().orEmpty()
+                    check(response.isSuccessful) { "ثبت مشخصات فایل ناموفق بود (${response.code}). $raw" }
+                }
             }
             messageId?.let { requestMessagePush(it) }
         } catch (error: Exception) {
-            messageId?.let { id ->
+            if (messageCreated) messageId?.let { id ->
                 runCatching {
                     http.newCall(auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/messages?id=eq.$id")).delete().build())
                         .execute().use { }
                 }
             }
-            if (uploaded) runCatching {
+            if (uploaded && messageCreated) runCatching {
                 http.newCall(auth(Request.Builder().url(baseUrl.trimEnd('/') + "/storage/v1/object/ziruli-media/$objectPath")).delete().build())
                     .execute().use { }
             }
