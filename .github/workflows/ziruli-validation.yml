@@ -70,8 +70,7 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 600
           script: |
-            cd native-android
-            gradle :app:connectedDebugAndroidTest --no-daemon \
+            cd native-android && gradle :app:connectedDebugAndroidTest --no-daemon \
               -PFIREBASE_APP_ID="$FIREBASE_APP_ID" \
               -PFIREBASE_API_KEY="$FIREBASE_API_KEY" \
               -PFIREBASE_PROJECT_ID="$FIREBASE_PROJECT_ID" \
