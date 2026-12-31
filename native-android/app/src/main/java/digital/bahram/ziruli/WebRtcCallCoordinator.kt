@@ -58,6 +58,8 @@ class WebRtcCallCoordinator(
         engine.localVideoTrack()?.let(onLocalVideo)
     }
 
+    val eglBase get() = engine.eglBase
+
     fun localVideoTrack(): VideoTrack? = engine.localVideoTrack()
     fun setMicrophoneEnabled(enabled: Boolean) = engine.setMicrophoneEnabled(enabled)
     fun setCameraEnabled(enabled: Boolean) = engine.setCameraEnabled(enabled)
