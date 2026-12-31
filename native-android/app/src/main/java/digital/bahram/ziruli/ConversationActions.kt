@@ -103,16 +103,7 @@ fun ConversationDetailsPage(
     Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(
-                if (page == "info" && conversation.kind != "direct") {
-            val myRole = members.firstOrNull { it.id == userId }?.role
-            if (myRole == "owner" || myRole == "admin") {
-                Text("ویرایش مشخصات گروه", color = Color(0xFF9FE3C8))
-                OutlinedTextField(value = groupTitle, onValueChange = { groupTitle = it }, modifier = Modifier.fillMaxWidth(), label = { Text("نام گروه") }, singleLine = true)
-                OutlinedTextField(value = groupDescription, onValueChange = { groupDescription = it }, modifier = Modifier.fillMaxWidth(), label = { Text("توضیحات گروه") }, minLines = 2)
-                Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.updateGroupDetails(conversation.id, groupTitle, groupDescription) }; onStatus("اطلاعات گروه ذخیره شد.") } catch (error: Exception) { onStatus(error.message ?: "ویرایش گروه ناموفق بود.") } } }) { Text("ذخیره مشخصات گروه") }
-            }
-        }
-        when (page) {
+                when (page) {
                     "info" -> if (conversation.kind == "direct") "اطلاعات کاربر" else "اطلاعات گروه"
                     "media" -> "رسانه گروه"
                     else -> "زمینه گفت‌وگو"
@@ -121,6 +112,15 @@ fun ConversationDetailsPage(
                 style = MaterialTheme.typography.titleMedium
             )
             TextButton(onClick = onBack) { Text("بازگشت به چت") }
+        }
+        if (page == "info" && conversation.kind != "direct") {
+            val myRole = members.firstOrNull { it.id == userId }?.role
+            if (myRole == "owner" || myRole == "admin") {
+                Text("ویرایش مشخصات گروه", color = Color(0xFF9FE3C8))
+                OutlinedTextField(value = groupTitle, onValueChange = { groupTitle = it }, modifier = Modifier.fillMaxWidth(), label = { Text("نام گروه") }, singleLine = true)
+                OutlinedTextField(value = groupDescription, onValueChange = { groupDescription = it }, modifier = Modifier.fillMaxWidth(), label = { Text("توضیحات گروه") }, minLines = 2)
+                Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.updateGroupDetails(conversation.id, groupTitle, groupDescription) }; onStatus("اطلاعات گروه ذخیره شد.") } catch (error: Exception) { onStatus(error.message ?: "ویرایش گروه ناموفق بود.") } } }) { Text("ذخیره مشخصات گروه") }
+            }
         }
         when (page) {
             "info" -> {
