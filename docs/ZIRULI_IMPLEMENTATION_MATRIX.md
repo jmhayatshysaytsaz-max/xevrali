@@ -156,7 +156,7 @@ This is the single source of truth for completing the native Android messenger. 
 
 ## Current verified repository/database observations
 
-- Native source files include AuthScreen, MainActivity, ChatHomeScreen, ConversationActions, MessageImagePreview, OfflineMessageQueue, SupabaseAuthClient, SupabaseMessagingClient, CallSignalingClient, WebRtcCallEngine, WebRtcCallCoordinator and native call dialogs/video surface.
+- Native source files include AuthScreen, MainActivity, ChatHomeScreen, ConversationActions, MessageImagePreview, OfflineMessageQueue, SupabaseAuthClient, SupabaseMessagingClient, CallSignalingClient, WebRtcCallEngine, WebRtcCallCoordinator, ZiruliCallForegroundService and native call dialogs/video surface.
 - Supabase schema includes conversations, conversation_members, conversation_invites, conversation_preferences, messages, message_attachments, message_receipts, message_reactions, profiles, user_blocks, member_restrictions, polls, poll_options and poll_votes.
 - Existing Supabase functions include direct/group conversation creation, invite create/join, leave_group, public-code generation/lookup/set and handle change.
 - The current native client has an authenticated Supabase Realtime websocket subscription with a 30-second polling fallback; reconnect behavior still needs device acceptance testing.
