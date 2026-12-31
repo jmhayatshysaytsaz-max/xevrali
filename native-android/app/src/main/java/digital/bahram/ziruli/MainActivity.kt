@@ -57,8 +57,7 @@ class MainActivity : ComponentActivity() {
                 if (callback != null) {
                     pendingOAuthUrl = null
                     try {
-                        val callbackUri = Uri.parse(callback)
-                        val isRecovery = callbackUri.getQueryParameter("type") == "recovery" || callbackUri.getQueryParameter("token_hash") != null
+                        val isRecovery = authClient.isPasswordRecoveryCallback(callback)
                         val session = withContext(Dispatchers.IO) { if (isRecovery) authClient.completePasswordRecovery(callback) else authClient.completeGoogleOAuth(callback) }
                         accessToken = session.accessToken
                         userId = session.userId
