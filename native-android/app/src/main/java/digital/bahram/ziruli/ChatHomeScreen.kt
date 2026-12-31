@@ -333,12 +333,13 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
             shape = RoundedCornerShape(18.dp)
         ) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column {
                     Text("ZIRULI", color = Color(0xFF00C58A), style = MaterialTheme.typography.titleLarge)
-                    Text("@" + (myHandle ?: "تنظیم‌نشده"), color = Color(0xFFB9E8D6), style = MaterialTheme.typography.labelMedium)
+                    Text("@" + (myHandle ?: "تنظیم‌نشده"), color = Color(0xFF9AB5A9), style = MaterialTheme.typography.labelSmall)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Button(onClick = { showMoreOptions = !showMoreOptions }) {
@@ -378,7 +379,14 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
                     Text("مدیریت حساب و تجربه زیورالی", color = Color(0xFF9ED9BE), style = MaterialTheme.typography.bodySmall)
                 }
             }
-            Text("اعلان‌ها", color = Color.White, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp))
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = Color(0xFF111916),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text("اعلان‌ها", color = Color(0xFF00C58A), style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp))
+            }
             Text("حریم خصوصی صفحه", color = Color.White, modifier = Modifier.padding(top = 12.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(Modifier.weight(1f).padding(end = 8.dp)) {
@@ -406,7 +414,14 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
                     }
                 )
             }
-            Text("پروفایل من", color = Color.White, modifier = Modifier.padding(top = 12.dp))
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = Color(0xFF111916),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text("پروفایل من", color = Color(0xFF00C58A), style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp))
+            }
             OutlinedTextField(
                 value = profileName, onValueChange = { profileName = it },
                 modifier = Modifier.fillMaxWidth(), label = { Text("نام نمایشی") }, singleLine = true
