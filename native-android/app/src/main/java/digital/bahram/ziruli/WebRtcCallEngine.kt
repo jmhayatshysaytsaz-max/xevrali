@@ -37,7 +37,7 @@ class WebRtcCallEngine(
     val eglBase: EglBase = EglBase.create()
     private val appContext = context.applicationContext
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    private val previousAudioMode = audioManager.mode
+    private val previousAudioMode = audioManager.mode\n    private val previousSpeakerphoneState = audioManager.isSpeakerphoneOn
     private val factory: PeerConnectionFactory
     private val audioModule: JavaAudioDeviceModule
     private val peer: PeerConnection
@@ -209,7 +209,7 @@ class WebRtcCallEngine(
         runCatching { peer.close(); peer.dispose() }
         runCatching { factory.dispose() }
         runCatching { audioModule.release() }
-        runCatching { audioManager.isSpeakerphoneOn = false; audioManager.mode = previousAudioMode }
+        runCatching { audioManager.isSpeakerphoneOn = previousSpeakerphoneState; audioManager.mode = previousAudioMode }
         Handler(Looper.getMainLooper()).postDelayed({ runCatching { eglBase.release() } }, 500L)
     }
 }
