@@ -345,21 +345,58 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             check(response.isSuccessful) { "دریافت پیام برای فوروارد ناموفق بود (${response.code}). $raw" }
             JSONArray(raw).optJSONObject(0) ?: throw IllegalStateException("پیام اصلی پیدا نشد.")
         }
+        val metadata = JSONObject(source.optJSONObject("metadata")?.toString() ?: "{}")
+        val originalPath = metadata.optString("path").takeIf { it.isNotBlank() && it != "null" }
+        var forwardedPath: String? = null
+        if (originalPath != null) {
+            val bytes = downloadAttachmentBytes(originalPath)
+            val originalName = originalPath.substringAfterLast('/').takeLast(100)
+            val newPath = "$targetConversationId/$userId/${System.currentTimeMillis()}_forward_$originalName"
+            val mimeType = metadata.optString("mime_type", "application/octet-stream")
+            val upload = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/storage/v1/object/ziruli-media/$newPath"))
+                .header("Content-Type", mimeType)
+                .header("x-upsert", "false")
+                .post(bytes.toRequestBody(mimeType.toMediaType()))
+                .build()
+            http.newCall(upload).execute().use { response ->
+                val raw = response.body?.string().orEmpty()
+                check(response.isSuccessful) { "کپی رسانه برای فوروارد ناموفق بود (${response.code}). $raw" }
+            }
+            metadata.put("bucket", "ziruli-media").put("path", newPath).put("size", bytes.size)
+            forwardedPath = newPath
+        }
         val payload = JSONObject()
             .put("conversation_id", targetConversationId)
             .put("sender_id", userId)
             .put("body", source.optString("body"))
             .put("message_type", source.optString("message_type", "text"))
-            .put("metadata", source.optJSONObject("metadata") ?: JSONObject())
+            .put("metadata", metadata)
             .put("forwarded_from_id", messageId)
         val request = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/messages"))
             .header("Content-Type", "application/json")
-            .header("Prefer", "return=minimal")
+            .header("Prefer", "return=representation")
             .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
-        http.newCall(request).execute().use { response ->
+        val forwardedMessageId = http.newCall(request).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             check(response.isSuccessful) { "فوروارد پیام ناموفق بود (${response.code}). $raw" }
+            JSONArray(raw).optJSONObject(0)?.optString("id").orEmpty()
+        }
+        if (forwardedPath != null && forwardedMessageId.isNotBlank()) {
+            val mimeType = metadata.optString("mime_type", "application/octet-stream")
+            val attachment = JSONObject().put("message_id", forwardedMessageId).put("uploaded_by", userId)
+                .put("bucket_id", "ziruli-media").put("object_path", forwardedPath)
+                .put("file_name", forwardedPath.substringAfterLast('/')).put("mime_type", mimeType)
+                .put("byte_size", metadata.optLong("size"))
+            val attachmentRequest = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/message_attachments"))
+                .header("Content-Type", "application/json")
+                .header("Prefer", "return=minimal")
+                .post(attachment.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            http.newCall(attachmentRequest).execute().use { response ->
+                val raw = response.body?.string().orEmpty()
+                check(response.isSuccessful) { "ثبت پیوست فورواردشده ناموفق بود (${response.code}). $raw" }
+            }
         }
     }
     fun sendText(conversationId: String, userId: String, text: String, replyToId: String? = null) {
