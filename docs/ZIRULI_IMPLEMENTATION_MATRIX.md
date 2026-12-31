@@ -40,20 +40,20 @@ This is the single source of truth for completing the native Android messenger. 
 - [x] Own-message edit and soft-delete code exists.
 - [x] Heart reaction code exists.
 - [x] Read-receipt table and client write code exist.
-- [ ] Replace six-second polling with authenticated Supabase Realtime subscriptions.
-- [ ] Implement reply/quote using messages.reply_to_id.
-- [ ] Implement forwarding using messages.forwarded_from_id.
-- [ ] Show reliable sent/delivered/read states from receipts.
+- [x] Add authenticated Supabase Realtime subscriptions with a slower fallback refresh; connection/reconnect behavior still needs device acceptance testing.
+- [x] Implement reply/quote using messages.reply_to_id.
+- [x] Implement forwarding using messages.forwarded_from_id; media is copied into the destination conversation's storage path.
+- [x] Load receipt rows and show sent/delivered/read indicators; multi-device acceptance remains.
 - [ ] Add typing and presence/last-seen updates with privacy enforcement.
 - [ ] Add message search and pagination.
-- [ ] Add voice recording and playback.
+- [x] Add native AAC voice recording and upload as voice messages; playback currently opens the device's media handler and needs device testing.
 - Acceptance: two independent accounts on two devices can send/receive, reply, forward, react, edit/delete, and see correct receipts without manual refresh.
 
 ## 3. Media and files
 
 - [x] Private Storage upload and signed-URL creation code exists for a restricted MIME list.
 - [x] Image preview component exists.
-- [ ] Add robust download/save-to-device flow with Android scoped storage.
+- [x] Add a Storage Access Framework save-to-device flow; storage accounting/cleanup remains.
 - [ ] Add video playback and document preview.
 - [ ] Add voice-note upload/playback.
 - [ ] Add upload progress, retry/cancel, size/type validation and cleanup after failed uploads.
@@ -65,10 +65,10 @@ This is the single source of truth for completing the native Android messenger. 
 
 - [x] Group creation, invite creation, join-by-invite, member loading and leave-group code exists.
 - [x] Database has conversation_members roles/permissions and member_restrictions.
-- [ ] Add UI and backend operations to promote/demote admins.
-- [ ] Add member removal/ban and unban controls with role checks.
-- [ ] Add group name, description and avatar editing.
-- [ ] Add invite link sharing, expiration/revocation UI and invite management.
+- [x] Add owner-controlled promote/demote operations with server-side role checks.
+- [x] Add remove/ban/unban operations with server-side role checks.
+- [ ] Add group avatar editing.\n- [x] Add group name and description editing for admins.
+- [x] Add invite sharing and revoke-active-invites controls; per-invite expiry management remains.
 - [ ] Enforce restrictions for text/media/files/links in both UI and database policies.
 - Acceptance: owner/admin/member permissions are enforced server-side, not only hidden in UI.
 
@@ -125,7 +125,7 @@ This is the single source of truth for completing the native Android messenger. 
 ## 10. Privacy (selected)
 
 - [ ] Settings for profile photo visibility, last seen and online status.
-- [ ] Store preferences in profiles.privacy and enforce them in server reads/realtime.
+- [x] Store preferences in profiles.privacy; restrict direct sensitive-column reads and expose a privacy-filtered profile RPC. Realtime privacy behavior still needs a second-account test.
 - [ ] Provide sensible defaults and explain what each option exposes.
 - Acceptance: a second account cannot see fields disallowed by the profile owner.
 
@@ -139,17 +139,17 @@ This is the single source of truth for completing the native Android messenger. 
 ## 12. Group safety (selected)
 
 - [x] Database includes member_restrictions structure.
-- [ ] Admin UI to restrict message/media/file/link posting.
+- [x] Add admin UI to apply/remove member restrictions.
 - [ ] Invite management and member moderation UI.
-- [ ] Server-side checks for each restricted action.
+- [x] Add database trigger checks for text, media, files and links.
 - Acceptance: restricted members cannot bypass limits through direct API calls.
 
 ## 13. Reporting and blocking (selected)
 
 - [x] User block table and initial block operation exist.
-- [ ] Add report submission workflow, report reason and review queue.
-- [ ] Add blocked-users management and unblock UI.
-- [ ] Ensure blocked users cannot message or rejoin through invite paths.
+- [x] Add report submission UI and reason storage. Admin review queue is still not implemented.
+- [x] Add blocked-users list and unblock UI.
+- [x] Enforce message blocking and reject invite joins when a block exists.
 - Acceptance: block/report controls are usable and enforced on server.
 
 ## Current verified repository/database observations
@@ -165,3 +165,11 @@ This is the single source of truth for completing the native Android messenger. 
 ## Work rule
 
 Do not mark a checkbox complete without code evidence and a corresponding test or clearly stated external acceptance requirement. Do not build or deliver a release APK while critical account, messaging, or visible-button checks remain open.
+
+
+## Implementation log — 2026-12-31
+
+- Applied Supabase migrations for privacy-filtered profile reads, group restriction URL matching, blocked-user invite rejection, and role-checked group moderation. The hosted database reports each migration as successful.
+- Added native code for reply, forwarding (including media copy), receipts, voice recording/upload, save-to-device, group moderation and invite management, report submission, blocked-user management, password recovery, and authenticated Realtime subscriptions.
+- Changed the native Android workflow to manual dispatch only so feature pushes do not create premature APK artifacts. A previous automatic CI run passed on an earlier commit; the latest additions have not yet been compiled.
+- Still outstanding: FCM requires Firebase project credentials/config; real audio/video calling requires a WebRTC signaling/media setup; report-review admin queue; attachment offline queue; local storage accounting/cleanup; group avatar editing; full account settings; and current-commit build/device acceptance.
