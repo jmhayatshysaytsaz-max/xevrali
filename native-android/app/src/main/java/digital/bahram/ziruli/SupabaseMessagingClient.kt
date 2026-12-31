@@ -138,6 +138,10 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         }
     }
 
+    fun loadConversationMedia(conversationId: String, limit: Int = 500): List<ZiruliMessage> =
+        loadMessages(conversationId, limit.coerceIn(1, 500))
+            .filter { it.attachmentPath != null && it.deletedAt == null }
+
     private fun rpc(name: String, payload: JSONObject): String {
         val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
         val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/rpc/$name"))
