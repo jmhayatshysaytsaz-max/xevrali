@@ -685,7 +685,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
                                 (if (message.editedAt != null && message.deletedAt == null) "  • ویرایش‌شده" else ""),
                             color = if (message.senderId == userId) Color(0xFF9FE3C8) else Color.White,
                             modifier = Modifier.fillMaxWidth().then(
-                                if (message.attachmentPath != null && message.deletedAt == null) Modifier.clickable {
+                                if (message.attachmentPath != null && message.messageType != "voice" && message.deletedAt == null) Modifier.clickable {
                                     scope.launch {
                                         try {
                                             val url = withContext(Dispatchers.IO) { client.createSignedAttachmentUrl(message.attachmentPath) }
@@ -702,6 +702,9 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
                                 objectPath = message.attachmentPath,
                                 onOpen = { url -> context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                             )
+                        }
+                        if (message.messageType == "voice" && !message.attachmentPath.isNullOrBlank() && message.deletedAt == null) {
+                            VoiceMessagePlayer(client = client, objectPath = message.attachmentPath) { error -> status = error }
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                             Text(message.createdAt.substringAfter('T').take(5), color = Color(0xFF9AAEA4), style = MaterialTheme.typography.labelSmall)
