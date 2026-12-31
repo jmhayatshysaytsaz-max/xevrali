@@ -53,6 +53,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     var showChatMenu by remember { mutableStateOf(false) }
     var conversationPage by remember { mutableStateOf("") }
     var clearChatConfirm by remember { mutableStateOf(false) }
+    var chatTheme by remember { mutableStateOf("default") }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -107,6 +108,11 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
         catch (_: Exception) { }
     }
     LaunchedEffect(selected?.id) {
+        val current = selected
+        if (current != null) {
+            try { chatTheme = withContext(Dispatchers.IO) { client.loadConversationTheme(current.id, userId) } }
+            catch (_: Exception) { chatTheme = "default" }
+        }
         while (selected != null) {
             delay(6000)
             selected?.let { refreshMessages(it) }
@@ -231,7 +237,8 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                     client = client,
                     userId = userId,
                     onBack = { conversationPage = "" },
-                    onStatus = { status = it }
+                    onStatus = { status = it },
+                    onThemeChanged = { chatTheme = it }
                 )
             } else {
             Button(onClick = { refreshMessages(selected!!) }) { Text("تازه‌سازی پیام‌ها") }
@@ -249,7 +256,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
             }
             LazyColumn(Modifier.weight(1f, fill = true)) {
                 items(messages, key = { it.id }) { message ->
-                    Column(Modifier.fillMaxWidth().padding(vertical = 5.dp).background(if (message.senderId == userId) Color(0xFF123A2B) else Color(0xFF18211D), RoundedCornerShape(16.dp)).padding(12.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 5.dp).background(when (chatTheme) { "emerald" -> if (message.senderId == userId) Color(0xFF0D4938) else Color(0xFF10352C); "midnight" -> if (message.senderId == userId) Color(0xFF26354A) else Color(0xFF1B2636); "wood" -> if (message.senderId == userId) Color(0xFF60452F) else Color(0xFF3C3028); "ocean" -> if (message.senderId == userId) Color(0xFF16465C) else Color(0xFF17313D); else -> if (message.senderId == userId) Color(0xFF123A2B) else Color(0xFF18211D) }, RoundedCornerShape(16.dp)).padding(12.dp)) {
                         Text(
                             (if (message.senderId == userId) "من: " else "مخاطب: ") +
                                 (if (message.deletedAt != null) "این پیام حذف شده است" else
