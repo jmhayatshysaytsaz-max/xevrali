@@ -196,7 +196,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        pendingOAuthUrl = intent.dataString
+        intent.dataString?.let { pendingOAuthUrl = it }
         notificationCallId = intent.getStringExtra("ziruli_call_id")
         notificationCallAction = intent.getStringExtra("ziruli_call_action")
     }
