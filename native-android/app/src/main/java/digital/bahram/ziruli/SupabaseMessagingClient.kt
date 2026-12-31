@@ -30,12 +30,13 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             check(response.isSuccessful) { "دریافت گفتگوها ناموفق بود (${response.code}). $raw" }
             val rows = JSONArray(raw)
             val hiddenIds = loadHiddenConversationIds(userId)
+            val favoriteIds = loadFavoriteConversationIds(userId)
             return (0 until rows.length()).mapNotNull { i ->
                 val conversation = rows.optJSONObject(i)?.optJSONObject("conversations") ?: return@mapNotNull null
                 val id = conversation.optString("id")
                 if (id.isBlank() || id in hiddenIds) return@mapNotNull null
                 ZiruliConversation(id, conversation.optString("title").ifBlank { "گفتگوی خصوصی" }, conversation.optString("kind"))
-            }
+            }.sortedByDescending { it.id in favoriteIds }
         }
     }
 
@@ -369,6 +370,29 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             check(response.isSuccessful) { "دریافت فهرست گفتگوها ناموفق بود (${response.code}). $raw" }
             val rows = JSONArray(raw)
             return (0 until rows.length()).mapNotNull { rows.optJSONObject(it)?.optString("conversation_id") }.toSet()
+        }
+    }
+
+
+    fun loadFavoriteConversationIds(userId: String): Set<String> {
+        val url = baseUrl.trimEnd('/') + "/rest/v1/conversation_preferences?select=conversation_id&user_id=eq.$userId&is_favorite=eq.true"
+        val req = auth(Request.Builder().url(url)).get().build()
+        http.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "دریافت فهرست منتخب‌ها ناموفق بود (${response.code}). $raw" }
+            val rows = JSONArray(raw)
+            return (0 until rows.length()).mapNotNull { rows.optJSONObject(it)?.optString("conversation_id") }.toSet()
+        }
+    }
+
+    fun loadConversationTheme(conversationId: String, userId: String): String {
+        val url = baseUrl.trimEnd('/') + "/rest/v1/conversation_preferences?select=theme_key&conversation_id=eq.$conversationId&user_id=eq.$userId"
+        val req = auth(Request.Builder().url(url)).get().build()
+        http.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "دریافت زمینه گفت‌وگو ناموفق بود (${response.code}). $raw" }
+            val rows = JSONArray(raw)
+            return if (rows.length() == 0) "default" else rows.optJSONObject(0)?.optString("theme_key", "default") ?: "default"
         }
     }
 
