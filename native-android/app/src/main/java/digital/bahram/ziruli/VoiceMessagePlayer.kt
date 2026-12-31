@@ -1,6 +1,7 @@
 package digital.bahram.ziruli
 
 import android.media.MediaPlayer
+import android.media.AudioAttributes
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,11 +26,8 @@ fun VoiceMessagePlayer(
     var playing by remember(objectPath) { mutableStateOf(false) }
     var loading by remember(objectPath) { mutableStateOf(false) }
 
-    DisposableEffect(objectPath) {
-        onDispose {
-            runCatching { player?.release() }
-            player = null
-        }
+    DisposableEffect(player) {
+        onDispose { runCatching { player?.release() } }
     }
 
     Button(
@@ -55,6 +53,7 @@ fun VoiceMessagePlayer(
                     try {
                         val url = withContext(Dispatchers.IO) { client.createSignedAttachmentUrl(objectPath) }
                         val created = MediaPlayer()
+                        created.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
                         created.setOnPreparedListener { prepared ->
                             prepared.start()
                             playing = true
@@ -76,6 +75,8 @@ fun VoiceMessagePlayer(
                         player = created
                         created.prepareAsync()
                     } catch (error: Exception) {
+                        runCatching { player?.release() }
+                        player = null
                         loading = false
                         onError(error.message ?: "دریافت پیام صوتی ناموفق بود.")
                     }
