@@ -159,6 +159,14 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         }
     }
 
+    fun downloadAttachmentBytes(objectPath: String): ByteArray {
+        val signedUrl = createSignedAttachmentUrl(objectPath)
+        val request = Request.Builder().url(signedUrl).get().build()
+        http.newCall(request).execute().use { response ->
+            check(response.isSuccessful) { "دریافت فایل ناموفق بود (${response.code})." }
+            return response.body?.bytes() ?: throw IllegalStateException("فایل خالی یا در دسترس نیست.")
+        }
+    }
     fun sendAttachment(
         conversationId: String,
         userId: String,
