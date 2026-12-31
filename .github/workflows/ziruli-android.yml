@@ -7,15 +7,6 @@ concurrency:
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - feature/ziruli-supabase-online
-      - feature/ziruli-chat-actions
-      - feature/ziruli-complete-v1
-      - main
-    paths:
-      - "native-android/**"
-      - ".github/workflows/ziruli-android.yml"
 
 jobs:
   debug-apk:
