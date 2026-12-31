@@ -167,7 +167,7 @@ class PrivacyAndReportsClient(
     )
 
     fun loadAdminReports(status: String = "open", limit: Int = 50): List<AdminReport> {
-        require(status in setOf("open", "reviewed", "actioned", "dismissed", "all"))
+        require(status in setOf("open", "reviewing", "closed", "all"))
         val payload = JSONObject().put("p_status", status).put("p_limit", limit.coerceIn(1, 200))
         val req = request(baseUrl.trimEnd('/') + "/rest/v1/rpc/ziruli_admin_list_reports")
             .header("Content-Type", "application/json")
