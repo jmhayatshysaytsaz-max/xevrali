@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
@@ -33,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -42,6 +44,7 @@ import kotlinx.coroutines.withContext
 fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     val client = remember(accessToken) { SupabaseMessagingClient(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, accessToken) }
     var conversations by remember { mutableStateOf<List<ZiruliConversation>>(emptyList()) }
+    var conversationAvatarUrls by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var messages by remember { mutableStateOf<List<ZiruliMessage>>(emptyList()) }
     var selected by remember { mutableStateOf<ZiruliConversation?>(null) }
     var draft by remember { mutableStateOf("") }
@@ -178,6 +181,16 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
         catch (e: Exception) { status = e.message ?: "دریافت اطلاعات حساب ناموفق بود" }
         try { isAdminUser = withContext(Dispatchers.IO) { privacyClient.isAdmin() } }
         catch (_: Exception) { isAdminUser = false }
+    }
+
+    LaunchedEffect(conversations, accessToken) {
+        val resolved = mutableMapOf<String, String>()
+        conversations.filter { !it.avatarPath.isNullOrBlank() }.forEach { conversation ->
+            runCatching {
+                withContext(Dispatchers.IO) { client.createSignedAttachmentUrl(conversation.avatarPath!!) }
+            }.onSuccess { resolved[conversation.id] = it }
+        }
+        conversationAvatarUrls = resolved
     }
     LaunchedEffect(selected?.id, accessToken) {
         val current = selected
@@ -333,11 +346,17 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
             }, enabled = inviteCode.isNotBlank() && !busy) { Text("پیوستن به گروه") }
             LazyColumn {
                 items(conversations.filter { it.title.contains(conversationSearch.trim(), ignoreCase = true) }) { conversation ->
-                    Column(Modifier.fillMaxWidth().clickable { selected = conversation; refreshMessages(conversation) }.padding(vertical = 14.dp)) {
-                        Text(conversation.title, color = Color.White)
-                        Text(if (conversation.kind == "group") "گروه" else "گفتگو", color = Color.LightGray)
-                        Divider(color = Color.DarkGray)
+
+                    Row(Modifier.fillMaxWidth().clickable { selected = conversation; refreshMessages(conversation) }.padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (conversationAvatarUrls[conversation.id] != null) {
+                            AsyncImage(model = conversationAvatarUrls[conversation.id], contentDescription = "تصویر ${conversation.title}", modifier = Modifier.size(44.dp))
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(conversation.title, color = Color.White)
+                            Text(if (conversation.kind == "group") "گروه" else "گفتگو", color = Color.LightGray)
+                        }
                     }
+                    Divider(color = Color.DarkGray)
                 }
             }
         } else {
