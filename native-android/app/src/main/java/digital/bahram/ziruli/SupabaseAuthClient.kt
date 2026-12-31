@@ -68,6 +68,10 @@ class SupabaseAuthClient(context: Context) {
         return saveSession(json, email)
     }
 
+    fun clearSession() {
+        sessionStore.clear()
+    }
+
     fun signOut(accessToken: String) {
         val baseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
         val publishableKey = BuildConfig.SUPABASE_PUBLISHABLE_KEY
