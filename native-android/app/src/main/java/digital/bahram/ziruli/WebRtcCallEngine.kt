@@ -72,8 +72,12 @@ class WebRtcCallEngine(
         val iceServers = mutableListOf(
             PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer()
         )
-        if (BuildConfig.TURN_URL.isNotBlank()) {
-            val turnBuilder = PeerConnection.IceServer.builder(BuildConfig.TURN_URL)
+        val configuredTurnUrls = (BuildConfig.TURN_URLS.ifBlank { BuildConfig.TURN_URL })
+            .split(',', ';', '\\n')
+            .map { it.trim() }
+            .filter { it.startsWith("turn:", true) || it.startsWith("turns:", true) }
+        if (configuredTurnUrls.isNotEmpty()) {
+            val turnBuilder = PeerConnection.IceServer.builder(configuredTurnUrls)
             if (BuildConfig.TURN_USERNAME.isNotBlank()) turnBuilder.setUsername(BuildConfig.TURN_USERNAME)
             if (BuildConfig.TURN_PASSWORD.isNotBlank()) turnBuilder.setPassword(BuildConfig.TURN_PASSWORD)
             iceServers.add(turnBuilder.createIceServer())
@@ -81,6 +85,9 @@ class WebRtcCallEngine(
         val config = PeerConnection.RTCConfiguration(iceServers).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
             continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
+            iceCandidatePoolSize = 4
+            iceTransportsType = if (BuildConfig.TURN_ONLY) PeerConnection.IceTransportsType.RELAY
+                else PeerConnection.IceTransportsType.ALL
         }
         peer = factory.createPeerConnection(config, object : PeerConnection.Observer {
             override fun onSignalingChange(state: PeerConnection.SignalingState?) = Unit
