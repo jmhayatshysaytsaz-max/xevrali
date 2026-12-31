@@ -9,7 +9,8 @@ data class PendingZiruliMessage(
     val id: String,
     val conversationId: String,
     val body: String,
-    val createdAt: Long
+    val createdAt: Long,
+    val replyToId: String? = null
 )
 
 class OfflineMessageQueue(context: Context, userId: String) {
@@ -26,13 +27,13 @@ class OfflineMessageQueue(context: Context, userId: String) {
             val conversationId = row.optString("conversation_id")
             val body = row.optString("body")
             if (id.isBlank() || conversationId.isBlank() || body.isBlank()) null
-            else PendingZiruliMessage(id, conversationId, body, row.optLong("created_at"))
+            else PendingZiruliMessage(id, conversationId, body, row.optLong("created_at"), row.optString("reply_to_id").takeIf { it.isNotBlank() && it != "null" })
         }
     }
 
     @Synchronized
-    fun add(conversationId: String, body: String): PendingZiruliMessage {
-        val message = PendingZiruliMessage(UUID.randomUUID().toString(), conversationId, body, System.currentTimeMillis())
+    fun add(conversationId: String, body: String, replyToId: String? = null): PendingZiruliMessage {
+        val message = PendingZiruliMessage(UUID.randomUUID().toString(), conversationId, body, System.currentTimeMillis(), replyToId)
         val rows = JSONArray()
         load().forEach { rows.put(toJson(it)) }
         rows.put(toJson(message))
@@ -52,4 +53,5 @@ class OfflineMessageQueue(context: Context, userId: String) {
         .put("conversation_id", message.conversationId)
         .put("body", message.body)
         .put("created_at", message.createdAt)
+        .put("reply_to_id", message.replyToId)
 }
