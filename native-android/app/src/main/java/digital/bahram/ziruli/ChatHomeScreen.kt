@@ -349,9 +349,36 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
             }
         }
         if (showMoreOptions) {
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            Text("تنظیمات و بیشتر", color = Color.White, style = MaterialTheme.typography.titleMedium)
-            Text("اعلان‌ها", color = Color.White, modifier = Modifier.padding(top = 12.dp))
+            Column(
+                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = Color(0xFF10251D),
+                shape = RoundedCornerShape(22.dp)
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().padding(18.dp),
+                    horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
+                ) {
+                    Surface(
+                        modifier = Modifier.padding(bottom = 8.dp),
+                        color = Color(0xFF00A878),
+                        shape = RoundedCornerShape(18.dp)
+                    ) {
+                        Text(
+                            "Z",
+                            color = Color(0xFF06130D),
+                            style = MaterialTheme.typography.headlineLarge,
+                            modifier = Modifier.padding(horizontal = 22.dp, vertical = 10.dp)
+                        )
+                    }
+                    Text("تنظیمات", color = Color.White, style = MaterialTheme.typography.titleLarge)
+                    Text("مدیریت حساب و تجربه زیورالی", color = Color(0xFF9ED9BE), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            Text("اعلان‌ها", color = Color.White, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp))
             Text("حریم خصوصی صفحه", color = Color.White, modifier = Modifier.padding(top = 12.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(Modifier.weight(1f).padding(end = 8.dp)) {
@@ -410,11 +437,20 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
                 }
             }, enabled = newHandle.matches(Regex("[A-Za-z0-9_]{3,24}")) ) { Text("تغییر شناسه") }
     
-            Divider(color = Color.DarkGray)
-            Text("درباره پیام‌رسان زیرولی", color = Color.White, modifier = Modifier.padding(top = 12.dp))
-            Text("""ZIRULI Messenger
-محصول بهرام دیجیتال (BAHRAM DIGITAL)
-پیام‌رسان برای گفتگوی خصوصی و گروهی.""", color = Color(0xFFB9E8D6))
+            Divider(color = Color(0xFF294238), thickness = 1.dp)
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = Color(0xFF111916),
+                shape = RoundedCornerShape(18.dp)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("درباره ما", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                    Text("ZIRULI", color = Color(0xFF00C58A), style = MaterialTheme.typography.headlineSmall)
+                    Text("BAHRAM DIGITAL", color = Color(0xFFB9E8D6), style = MaterialTheme.typography.labelLarge)
+                    Text("توسعه‌دهنده: Bahram Aslani", color = Color(0xFFB9E8D6), style = MaterialTheme.typography.bodyMedium)
+                    Text("زیورالی؛ پیام‌رسانی برای ارتباط خصوصی و گروهی.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                }
+            }
             }
         }
         if (showMoreOptions) { /* settings are shown above */ } else if (selected == null) {
