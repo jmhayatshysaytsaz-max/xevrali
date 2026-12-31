@@ -61,6 +61,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         http.newCall(req).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             check(response.isSuccessful) { "عملیات ناموفق بود (${response.code}). $raw" }
+            if (raw.isBlank()) return ""
             return JSONTokener(raw).nextValue().toString().trim('"')
         }
     }
