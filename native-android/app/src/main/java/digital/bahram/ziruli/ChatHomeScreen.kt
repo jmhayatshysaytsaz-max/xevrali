@@ -712,6 +712,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
                 }, enabled = draft.isNotBlank()) { Text("ارسال") }
             }
         }
+        }
         if (status.isNotBlank()) Text(status, color = Color(0xFFB9E8D6), modifier = Modifier.padding(top = 8.dp))
     }
 }
