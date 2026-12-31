@@ -193,9 +193,9 @@ class WebRtcCallEngine(
         runCatching {
             cameraCapturer?.let { capturer ->
                 synchronized(capturer) {
-                    if (cameraCaptureRunning) capturer.stopCapture()
+                    if (cameraCaptureRunning) runCatching { capturer.stopCapture() }
                     cameraCaptureRunning = false
-                    capturer.dispose()
+                    runCatching { capturer.dispose() }
                 }
             }
         }
