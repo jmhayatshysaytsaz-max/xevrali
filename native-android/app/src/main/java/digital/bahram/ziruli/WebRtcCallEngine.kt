@@ -19,6 +19,7 @@ import org.webrtc.audio.JavaAudioDeviceModule
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlin.concurrent.thread
 
 /**
  * Native WebRTC media engine. Signaling is deliberately handled by CallSignalingClient.
@@ -40,6 +41,7 @@ class WebRtcCallEngine(
     private val peer: PeerConnection
     private var localVideoTrack: VideoTrack? = null
     private var localAudioTrack: org.webrtc.AudioTrack? = null
+    private var cameraCaptureRunning = videoEnabled
     private var cameraCapturer: org.webrtc.CameraVideoCapturer? = null
     private var surfaceTextureHelper: SurfaceTextureHelper? = null
     private var videoSource: org.webrtc.VideoSource? = null
@@ -127,7 +129,19 @@ class WebRtcCallEngine(
 
     fun setMicrophoneEnabled(enabled: Boolean) { localAudioTrack?.setEnabled(enabled) }
 
-    fun setCameraEnabled(enabled: Boolean) { localVideoTrack?.setEnabled(enabled) }
+    fun setCameraEnabled(enabled: Boolean) {
+        val capturer = cameraCapturer ?: return
+        if (cameraCaptureRunning == enabled) return
+        cameraCaptureRunning = enabled
+        localVideoTrack?.setEnabled(enabled)
+        thread(name = "ZiruliCameraToggle", isDaemon = true) {
+            synchronized(capturer) {
+                runCatching {
+                    if (enabled) capturer.startCapture(640, 480, 24) else capturer.stopCapture()
+                }
+            }
+        }
+    }
 
     suspend fun createOffer(): SessionDescription = createDescription(true)
 
@@ -174,8 +188,15 @@ class WebRtcCallEngine(
     fun close() {
         if (closed) return
         closed = true
-        runCatching { cameraCapturer?.stopCapture() }
-        runCatching { cameraCapturer?.dispose() }
+        runCatching {
+            cameraCapturer?.let { capturer ->
+                synchronized(capturer) {
+                    if (cameraCaptureRunning) capturer.stopCapture()
+                    cameraCaptureRunning = false
+                    capturer.dispose()
+                }
+            }
+        }
         runCatching { localVideoTrack?.dispose() }
         runCatching { localAudioTrack?.dispose() }
         runCatching { videoSource?.dispose() }
