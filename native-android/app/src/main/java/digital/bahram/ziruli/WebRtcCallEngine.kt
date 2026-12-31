@@ -136,8 +136,10 @@ class WebRtcCallEngine(
         localVideoTrack?.setEnabled(enabled)
         thread(name = "ZiruliCameraToggle", isDaemon = true) {
             synchronized(capturer) {
-                runCatching {
-                    if (enabled) capturer.startCapture(640, 480, 24) else capturer.stopCapture()
+                if (!closed) {
+                    runCatching {
+                        if (enabled) capturer.startCapture(640, 480, 24) else capturer.stopCapture()
+                    }
                 }
             }
         }
