@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
@@ -63,6 +65,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     var status by remember { mutableStateOf("در حال دریافت گفتگوها…") }
     var busy by remember { mutableStateOf(false) }
     var showMoreOptions by remember { mutableStateOf(false) }
+    var showCreateActions by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val localMessageCache = remember(context) { ZiruliLocalMessageCache(context) }
@@ -82,10 +85,24 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
         mutableStateOf(context.getSharedPreferences("ziruli_notification_settings", android.content.Context.MODE_PRIVATE)
             .getBoolean("show_preview", true))
     }
-    val notificationPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        status = if (granted) "اجازه اعلان‌های زیرولی فعال شد." else "اجازه اعلان داده نشد؛ می‌توانی بعداً از تنظیمات گوشی فعالش کنی."
+    val startupPermissionsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val denied = results.filterValues { !it }.keys
+        status = if (denied.isEmpty()) "مجوزهای اولیه زیرولی بررسی و تأیید شدند."
+            else "بعضی مجوزها تأیید نشدند؛ قابلیت مربوط به آن‌ها تا زمان تأیید در دسترس نیست."
+    }
+    LaunchedEffect(userId) {
+        val permissionPrefs = context.getSharedPreferences("ziruli_startup_permissions", Context.MODE_PRIVATE)
+        if (!permissionPrefs.getBoolean("requested_once", false)) {
+            permissionPrefs.edit().putBoolean("requested_once", true).apply()
+            val requested = buildList {
+                if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+                add(Manifest.permission.CAMERA)
+                add(Manifest.permission.RECORD_AUDIO)
+            }
+            startupPermissionsLauncher.launch(requested.toTypedArray())
+        }
     }
     val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val target = selected
@@ -328,15 +345,10 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
         }
         Text("شناسه من: @${myHandle ?: "تنظیم‌نشده"}", color = Color(0xFFB9E8D6))
         if (showMoreOptions) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             Text("تنظیمات و بیشتر", color = Color.White, style = MaterialTheme.typography.titleMedium)
             Text("اعلان‌ها", color = Color.White, modifier = Modifier.padding(top = 12.dp))
-            Button(onClick = {
-                if (Build.VERSION.SDK_INT >= 33) {
-                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                } else {
-                    status = "اعلان‌ها از تنظیمات گوشی قابل مدیریت هستند."
-                }
-            }) { Text("فعال‌سازی اعلان‌های زیرولی") }
+            Text("مجوزهای اعلان، دوربین و میکروفون در اولین اجرای برنامه درخواست می‌شوند.", color = Color(0xFFB9E8D6))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("نمایش متن پیام روی صفحه قفل", color = Color(0xFFB9E8D6))
                 Switch(
@@ -384,10 +396,18 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
             Text("""ZIRULI Messenger
 محصول بهرام دیجیتال (BAHRAM DIGITAL)
 پیام‌رسان برای گفتگوی خصوصی و گروهی.""", color = Color(0xFFB9E8D6))
+            }
         }
         if (showMoreOptions) { /* settings are shown above */ } else if (selected == null) {
-            Text("گفتگوهای من", color = Color.White, modifier = Modifier.padding(vertical = 12.dp))
-            Button(onClick = { refreshConversations() }, enabled = !busy) { Text("به‌روزرسانی") }
+            Column(Modifier.weight(1f)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("گفتگوها", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                Button(onClick = { refreshConversations() }, enabled = !busy) { Text("تازه‌سازی") }
+            }
+            Button(onClick = { showCreateActions = !showCreateActions }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (showCreateActions) "بستن گزینه‌های ساخت" else "＋ گفتگوی جدید، گروه یا کد دعوت")
+            }
+            if (showCreateActions) {
             OutlinedTextField(value = targetUserId, onValueChange = { targetUserId = it },
                 modifier = Modifier.fillMaxWidth(), label = { Text("شناسه کاربر برای گفتگوی جدید (مثلاً @bahram)") }, singleLine = true)
             Button(onClick = {
@@ -430,14 +450,16 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                     finally { busy = false }
                 }
             }, enabled = inviteCode.isNotBlank() && !busy) { Text("پیوستن به گروه") }
-            LazyColumn {
-                items(conversations) { conversation ->
+            }
+            LazyColumn(Modifier.weight(1f)) {
+                items(conversations, key = { it.id }) { conversation ->
                     Column(Modifier.fillMaxWidth().clickable { selected = conversation; refreshMessages(conversation) }.padding(vertical = 14.dp)) {
                         Text(conversation.title, color = Color.White)
-                        Text(if (conversation.kind == "group") "گروه" else "گفتگو", color = Color.LightGray)
+                        Text(if (conversation.kind == "group") "گروه" else "گفتگوی خصوصی", color = Color.LightGray)
                         Divider(color = Color.DarkGray)
                     }
                 }
+            }
             }
         } else {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
