@@ -90,7 +90,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
     }
     var hideScreenInRecents by remember {
         mutableStateOf(context.getSharedPreferences("ziruli_privacy_settings", Context.MODE_PRIVATE)
-            .getBoolean("hide_screen_in_recents", true))
+            .getBoolean("hide_screen_in_recents", false))
     }
     LaunchedEffect(hideScreenInRecents) {
         onScreenPrivacyChanged(hideScreenInRecents)
