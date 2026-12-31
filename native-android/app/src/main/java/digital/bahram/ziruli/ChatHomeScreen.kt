@@ -45,8 +45,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     var targetUserId by remember { mutableStateOf("") }
     var groupTitle by remember { mutableStateOf("") }
     var inviteCode by remember { mutableStateOf("") }
-    var myHandle by remember { mutableStateOf<String?>(null) }
-    var newHandle by remember { mutableStateOf("") }
+    var myPublicCode by remember { mutableStateOf("") }
     var inviteResult by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("در حال دریافت گفتگوها…") }
     var showMore by remember { mutableStateOf(false) }
@@ -104,8 +103,8 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     }
     LaunchedEffect(userId, accessToken) {
         refreshConversations()
-        try { myHandle = withContext(Dispatchers.IO) { client.loadMyHandle(userId) } }
-        catch (_: Exception) { }
+        try { myPublicCode = withContext(Dispatchers.IO) { client.ensureMyPublicCode(userId) } }
+        catch (e: Exception) { status = e.message ?: "دریافت شناسه کاربری ناموفق بود" }
     }
     LaunchedEffect(selected?.id) {
         val current = selected
@@ -129,37 +128,23 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
         }
         if (showMore) {
             Column(Modifier.fillMaxWidth().background(Color(0xFF101A16)).padding(12.dp)) {
-                Text("تنظیمات حساب", color = Color(0xFF9FE3C8))
-                OutlinedTextField(value = newHandle, onValueChange = { newHandle = it },
-                    modifier = Modifier.fillMaxWidth(), label = { Text("شناسه جدید (هر ۷ روز یک‌بار)") }, singleLine = true)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = {
-                        val handle = newHandle.trim()
-                        if (handle.isNotBlank()) scope.launch {
-                            try {
-                                withContext(Dispatchers.IO) { client.changeMyHandle(handle) }
-                                myHandle = handle
-                                newHandle = ""
-                                status = "شناسه با موفقیت تغییر کرد."
-                                showMore = false
-                            } catch (e: Exception) { status = e.message ?: "تغییر شناسه ناموفق بود" }
-                        }
-                    }, enabled = newHandle.matches(Regex("[A-Za-z0-9_]{3,24}"))) { Text("ذخیره شناسه") }
-                    Button(onClick = { showMore = false }) { Text("بستن") }
-                }
+                Text("شناسه کاربری من", color = Color(0xFF9FE3C8))
+                Text(if (myPublicCode.isBlank()) "در حال دریافت شناسه…" else myPublicCode, color = Color.White, style = MaterialTheme.typography.headlineSmall)
+                Text("برای شروع گفت‌وگوی خصوصی، شناسه ۸ رقمی مخاطب را وارد کن.", color = Color.LightGray)
+                Button(onClick = { showMore = false }) { Text("بستن") }
             }
         }
         if (selected == null) {
             Text("گفتگوهای من", color = Color.White, modifier = Modifier.padding(vertical = 12.dp))
             Button(onClick = { refreshConversations() }, enabled = !busy) { Text("به‌روزرسانی") }
             OutlinedTextField(value = targetUserId, onValueChange = { targetUserId = it },
-                modifier = Modifier.fillMaxWidth(), label = { Text("شناسه کاربر برای گفتگوی جدید (مثلاً @bahram)") }, singleLine = true)
+                modifier = Modifier.fillMaxWidth(), label = { Text("شناسه ۸ رقمی کاربر") }, singleLine = true)
             Button(onClick = {
                 val target = targetUserId.trim()
                 if (target.isNotBlank()) scope.launch {
                     busy = true
                     try {
-                        withContext(Dispatchers.IO) { client.createDirectConversationByHandle(target) }
+                        withContext(Dispatchers.IO) { client.createDirectConversationByPublicCode(target) }
                         targetUserId = ""
                         refreshConversations()
                     } catch (e: Exception) { status = e.message ?: "ساخت گفتگو ناموفق بود" }
