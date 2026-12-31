@@ -29,8 +29,8 @@ This is the single source of truth for completing the native Android messenger. 
 - [ ] Verify OAuth redirect allow-list and Google provider credentials in Supabase/Google Cloud.
 - [ ] Verify callback handling on Android with a real Google account and an existing account.
 - [ ] Fix email sign-up behavior when Confirm Email is enabled; never imply a session exists when Supabase returns no access token.
-- [ ] Add password recovery and password reset callback flow.
-- [ ] Add account/profile management and explicit sign-out/device-session handling.
+- [x] Add password recovery and password reset callback flow in native auth client; provider redirect and real email delivery need external acceptance test.
+- [x] Add profile name, bio and avatar editing plus explicit sign-out; password change is supported by auth client but is not yet surfaced in the account screen.
 - [ ] Confirm transient network failures never erase a valid cached session.
 - Acceptance: existing accounts can sign in; Google returns to the app and creates a valid session; no duplicate account/system is created.
 
@@ -67,7 +67,8 @@ This is the single source of truth for completing the native Android messenger. 
 - [x] Database has conversation_members roles/permissions and member_restrictions.
 - [x] Add owner-controlled promote/demote operations with server-side role checks.
 - [x] Add remove/ban/unban operations with server-side role checks.
-- [ ] Add group avatar editing.\n- [x] Add group name and description editing for admins.
+- [x] Add group avatar upload for owners/admins using private Storage and the existing server-side conversation-admin update policy; device visibility test remains.
+- [x] Add group name and description editing for admins.
 - [x] Add invite sharing and revoke-active-invites controls; per-invite expiry management remains.
 - [ ] Enforce restrictions for text/media/files/links in both UI and database policies.
 - Acceptance: owner/admin/member permissions are enforced server-side, not only hidden in UI.
@@ -78,7 +79,7 @@ This is the single source of truth for completing the native Android messenger. 
 - [ ] Real video calling (not a decorative button).
 - [ ] Firebase Cloud Messaging integration and notification token lifecycle.
 - [ ] Background/terminated-app notification delivery.
-- [ ] Per-conversation mute and global notification settings.
+- [x] Per-conversation mute setting and global notification preference stored in profile privacy JSON; real delivery still requires FCM.
 - [ ] Samsung lock-screen notification privacy controls.
 - External setup/test: Firebase project, Android app registration, FCM credentials, notification channel and two-device testing.
 - Acceptance: notifications arrive when app is backgrounded/closed; calls connect between two devices and handle permissions/network loss.
@@ -98,9 +99,9 @@ This is the single source of truth for completing the native Android messenger. 
 - [x] Conversation-specific theme preference and menu/details foundation exists.
 - [x] First-run runtime permission request foundation exists.
 - [ ] Finish simple, uncluttered Telegram-like conversation list and consistent chat screen.
-- [ ] Complete settings entry inside More Options.
-- [ ] Implement privacy, notification, appearance, storage, account and device settings.
-- [ ] Complete About page with Z logo and BAHRAM DIGITAL.
+- [x] Settings entry remains inside More Options; profile, privacy, notification preference, blocked-user and storage controls are present.
+- [ ] Complete notification delivery/channel controls, full account security controls, and device-specific settings. Profile, privacy, theme, storage and notification preference controls are implemented.
+- [x] About page includes Z logo and BAHRAM DIGITAL.
 - [ ] Audit every visible button: working action, disabled state, or removed if not supported.
 - Acceptance: no dead controls, no misleading success messages, layout remains usable on Galaxy A15.
 
@@ -117,14 +118,14 @@ This is the single source of truth for completing the native Android messenger. 
 
 ## 9. Search (selected)
 
-- [ ] Search messages, people, groups and files.
+- [ ] Search messages and conversation names are implemented; global people/group/file search and exact result navigation remain.
 - [ ] Show result type, conversation and timestamp; open the exact result.
 - [ ] Respect RLS and block/privacy settings.
 - Acceptance: search results are relevant and only visible to the signed-in user.
 
 ## 10. Privacy (selected)
 
-- [ ] Settings for profile photo visibility, last seen and online status.
+- [x] Settings for profile photo visibility, last seen and online status are stored; profile avatar Storage read policy now enforces everyone/contacts/nobody (contacts = shared direct conversation).
 - [x] Store preferences in profiles.privacy; restrict direct sensitive-column reads and expose a privacy-filtered profile RPC. Realtime privacy behavior still needs a second-account test.
 - [ ] Provide sensible defaults and explain what each option exposes.
 - Acceptance: a second account cannot see fields disallowed by the profile owner.
@@ -140,14 +141,14 @@ This is the single source of truth for completing the native Android messenger. 
 
 - [x] Database includes member_restrictions structure.
 - [x] Add admin UI to apply/remove member restrictions.
-- [ ] Invite management and member moderation UI.
+- [x] Invite management and member moderation UI are present; confirm complete admin/member flows on two devices.
 - [x] Add database trigger checks for text, media, files and links.
 - Acceptance: restricted members cannot bypass limits through direct API calls.
 
 ## 13. Reporting and blocking (selected)
 
 - [x] User block table and initial block operation exist.
-- [x] Add report submission UI and reason storage. Admin review queue is still not implemented.
+- [x] Add report submission UI and reason storage. Admin-only review RPCs and native review queue UI are implemented; a trusted server-side app_metadata role=admin claim is required.
 - [x] Add blocked-users list and unblock UI.
 - [x] Enforce message blocking and reject invite joins when a block exists.
 - Acceptance: block/report controls are usable and enforced on server.
@@ -157,8 +158,8 @@ This is the single source of truth for completing the native Android messenger. 
 - Native source files currently present: AuthScreen, MainActivity, ChatHomeScreen, ConversationActions, MessageImagePreview, OfflineMessageQueue, SupabaseAuthClient, SupabaseMessagingClient.
 - Supabase schema includes conversations, conversation_members, conversation_invites, conversation_preferences, messages, message_attachments, message_receipts, message_reactions, profiles, user_blocks, member_restrictions, polls, poll_options and poll_votes.
 - Existing Supabase functions include direct/group conversation creation, invite create/join, leave_group, public-code generation/lookup/set and handle change.
-- The current native client still uses polling rather than a Realtime websocket subscription.
-- Password recovery, complete profile privacy UI, report workflow, admin restriction UI, FCM push, and real calling are not yet complete in the native client.
+- The current native client has an authenticated Supabase Realtime websocket subscription with a 30-second polling fallback; reconnect behavior still needs device acceptance testing.
+- Password recovery, profile privacy controls, report submission/review UI, group restrictions and avatar controls exist in code. FCM push delivery and real audio/video calling remain blocked on provider configuration and integration.
 - Some baseline migrations were applied to the hosted project before all migration files were added to the repository. A fresh-project migration replay is not yet proven reproducible.
 - The latest auth change serializes Google OAuth callback processing before cached-session refresh. This is a code-level correction only; it is not yet confirmed by a successful new build and real-device sign-in.
 
@@ -172,4 +173,16 @@ Do not mark a checkbox complete without code evidence and a corresponding test o
 - Applied Supabase migrations for privacy-filtered profile reads, group restriction URL matching, blocked-user invite rejection, role-checked group moderation, and idempotent client message IDs. The hosted database reports each migration as successful.
 - Added native code for reply, forwarding (including media copy), receipts, voice recording/upload, save-to-device, group moderation and invite management, report submission, blocked-user management, password recovery, authenticated Realtime subscriptions, idempotent offline text retries, and per-chat local download management.
 - Changed the native Android workflow to manual dispatch only so feature pushes do not create premature APK artifacts. A previous automatic CI run passed on an earlier commit; the latest additions have not yet been compiled.
-- Still outstanding: FCM requires Firebase project credentials/config; real audio/video calling requires a WebRTC signaling/media setup; report-review admin queue; attachment offline queue; local storage accounting/cleanup; group avatar editing; full account settings; and current-commit build/device acceptance.
+- New work: fixed malformed Compose group-details screen; added group avatar upload; added profile name/bio/avatar settings; added global notification preference persistence; added admin-only report-review RPCs and native queue UI; enforced profile-avatar Storage visibility; optimized report RLS auth.uid() evaluation. DB checks confirmed the new RPCs, columns and avatar policy exist.
+- Still outstanding: FCM delivery and token lifecycle require Firebase project configuration; real audio/video calls require WebRTC signaling/media infrastructure and STUN/TURN configuration; E2EE is not implemented; queued media/voice retry is not implemented; video/document in-app preview and media gallery remain partial; contacts-based privacy currently uses shared direct conversations as the contact proxy; admin review requires a trusted admin app_metadata claim; current HEAD has not yet been compiled; real-device and two-account tests remain external.
+
+
+## Implementation log — additional work (2026-12-31)
+
+- Fixed a malformed Compose block in ConversationActions.kt that would have prevented compilation; restored the group details header and moved group edit controls to a valid composable location.
+- Added group avatar upload from the native group info page. The upload path is constrained to the current conversation and authenticated uploader; the conversation update is still governed by the database's owner/admin policy.
+- Added profile display-name and bio editing, profile avatar upload, global notification preference toggle, and persistence of notification/read-receipt preferences without overwriting existing privacy keys.
+- Added secure report-review fields, index, admin-only list/update RPCs, and native report queue UI. RPCs require JWT app_metadata.role = 'admin'; no admin claim was granted automatically.
+- Added a Storage SELECT policy for profile avatars that enforces everyone/contacts/nobody. For the contacts option, a contact is currently defined as another member of a shared direct conversation.
+- Updated report RLS policies to use (select auth.uid()) and confirmed the new database columns, functions and Storage policy exist.
+- The current branch's latest changes are not yet compiled. GitHub Actions workflow is manual-dispatch-only; the previous successful run belongs to an earlier commit and is not evidence for current HEAD.
