@@ -16,7 +16,7 @@ import java.util.UUID
 data class ZiruliConversation(val id: String, val title: String, val kind: String, val description: String = "", val avatarPath: String? = null)
 data class ZiruliMessage(val id: String, val senderId: String, val body: String, val createdAt: String, val attachmentPath: String? = null, val editedAt: String? = null, val deletedAt: String? = null, val attachmentMimeType: String? = null, val messageType: String = "text", val replyToId: String? = null, val forwardedFromId: String? = null, val deliveredByOthers: Boolean = false, val readByOthers: Boolean = false)
 data class ZiruliProfile(val id: String, val handle: String, val fullName: String, val avatarPath: String?, val bio: String, val role: String = "member", val bannedAt: String? = null)
-data class ZiruliSearchResult(val kind: String, val title: String, val detail: String, val conversationId: String, val messageId: String? = null)
+data class ZiruliSearchResult(val kind: String, val title: String, val detail: String, val conversationId: String, val messageId: String? = null, val profileId: String? = null)
 
 class SupabaseMessagingClient(private val baseUrl: String, private val publishableKey: String, private val accessToken: String) {
     private val http = OkHttpClient()
@@ -62,6 +62,27 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         val term = query.trim()
         if (term.length < 2) return emptyList()
         val results = mutableListOf<ZiruliSearchResult>()
+        val encodedTerm = URLEncoder.encode(term, "UTF-8")
+        val peopleUrl = baseUrl.trimEnd('/') + "/rest/v1/profiles?select=id,handle,full_name,bio&or=(handle.ilike.*$encodedTerm*,full_name.ilike.*$encodedTerm*)&id=neq.$userId&limit=30"
+        val peopleRequest = auth(Request.Builder().url(peopleUrl)).get().build()
+        val people = http.newCall(peopleRequest).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "جست‌وجوی کاربران ناموفق بود (${response.code}). $raw" }
+            val rows = JSONArray(raw)
+            (0 until rows.length()).mapNotNull { index ->
+                val row = rows.optJSONObject(index) ?: return@mapNotNull null
+                val id = row.optString("id")
+                if (id.isBlank()) return@mapNotNull null
+                ZiruliSearchResult(
+                    "person",
+                    row.optString("full_name").ifBlank { row.optString("handle").ifBlank { "کاربر زیورالی" } },
+                    row.optString("handle").takeIf { it.isNotBlank() }?.let { "@$it" } ?: "کاربر زیورالی",
+                    "",
+                    profileId = id
+                )
+            }
+        }
+        results += people
         val chats = loadConversations(userId)
         chats.forEach { conversation ->
             val isGroup = conversation.kind == "group" || conversation.kind == "channel"
@@ -76,7 +97,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
                 results += ZiruliSearchResult(if (file) "file" else "message", if (file) message.body.ifBlank { "فایل پیوست" } else message.body.take(120), "${conversation.title} · ${message.createdAt.replace('T', ' ').take(16)}", conversation.id, message.id)
             }
         }
-        return results.distinctBy { "${it.kind}:${it.conversationId}:${it.messageId ?: it.title}" }.take(100)
+        return results.distinctBy { "${it.kind}:${it.profileId ?: it.conversationId}:${it.messageId ?: it.title}" }.take(100)
     }
 
     fun loadMessages(conversationId: String, limit: Int = 100): List<ZiruliMessage> {
