@@ -43,12 +43,52 @@ class SupabaseAuthClient(context: Context) {
         }
     }
 
+    fun isPasswordRecoveryCallback(callbackUrl: String): Boolean {
+        val uri = Uri.parse(callbackUrl)
+        val fragment = callbackFragment(uri)
+        return uri.getQueryParameter("type") == "recovery" ||
+            uri.getQueryParameter("token_hash") != null ||
+            fragment?.getQueryParameter("type") == "recovery"
+    }
+
     fun completePasswordRecovery(callbackUrl: String): AuthResult {
         val uri = Uri.parse(callbackUrl)
-        val tokenHash = uri.getQueryParameter("token_hash")
+        val fragment = callbackFragment(uri)
+        val tokenHash = uri.getQueryParameter("token_hash") ?: fragment?.getQueryParameter("token_hash")
+        if (!tokenHash.isNullOrBlank()) {
+            val json = requestAuth("verify", JSONObject().put("token_hash", tokenHash).put("type", "recovery"))
+            return saveSession(json, json.optJSONObject("user")?.optString("email").orEmpty())
+        }
+        val code = uri.getQueryParameter("code") ?: fragment?.getQueryParameter("code")
+        if (!code.isNullOrBlank()) {
+            val verifier = appContext.getSharedPreferences("ziruli_session", Context.MODE_PRIVATE)
+                .getString("oauth_code_verifier", null)
+                ?: throw IllegalStateException("درخواست بازیابی منقضی شده است؛ پیوند بازیابی را دوباره درخواست کن.")
+            val json = requestAuth("token?grant_type=pkce", JSONObject().put("auth_code", code).put("code_verifier", verifier))
+            appContext.getSharedPreferences("ziruli_session", Context.MODE_PRIVATE).edit().remove("oauth_code_verifier").apply()
+            return saveSession(json, json.optJSONObject("user")?.optString("email").orEmpty())
+        }
+        val access = fragment?.getQueryParameter("access_token")
+            ?: uri.getQueryParameter("access_token")
             ?: throw IllegalStateException("پیوند بازیابی معتبر نیست یا منقضی شده است.")
-        val json = requestAuth("verify", JSONObject().put("token_hash", tokenHash).put("type", "recovery"))
-        return saveSession(json, json.optJSONObject("user")?.optString("email").orEmpty())
+        val refresh = fragment?.getQueryParameter("refresh_token") ?: uri.getQueryParameter("refresh_token").orEmpty()
+        val userRequest = Request.Builder()
+            .url(BuildConfig.SUPABASE_URL.trimEnd('/') + "/auth/v1/user")
+            .header("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
+            .header("Authorization", "Bearer $access")
+            .get().build()
+        val user = http.newCall(userRequest).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "اعتبارسنجی پیوند بازیابی ناموفق بود (${response.code})." }
+            JSONObject(raw)
+        }
+        val json = JSONObject().put("access_token", access).put("refresh_token", refresh).put("user", user)
+        return saveSession(json, user.optString("email"))
+    }
+
+    private fun callbackFragment(uri: Uri): Uri? {
+        val raw = uri.encodedFragment?.takeIf { it.isNotBlank() } ?: return null
+        return Uri.parse("https://ziruli.invalid/?$raw")
     }
 
     fun updatePassword(accessToken: String, newPassword: String) {
