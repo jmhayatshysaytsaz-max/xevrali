@@ -16,6 +16,7 @@ import java.util.UUID
 data class ZiruliConversation(val id: String, val title: String, val kind: String, val description: String = "", val avatarPath: String? = null)
 data class ZiruliMessage(val id: String, val senderId: String, val body: String, val createdAt: String, val attachmentPath: String? = null, val editedAt: String? = null, val deletedAt: String? = null, val attachmentMimeType: String? = null, val messageType: String = "text", val replyToId: String? = null, val forwardedFromId: String? = null, val deliveredByOthers: Boolean = false, val readByOthers: Boolean = false)
 data class ZiruliProfile(val id: String, val handle: String, val fullName: String, val avatarPath: String?, val bio: String, val role: String = "member", val bannedAt: String? = null)
+data class ZiruliSearchResult(val kind: String, val title: String, val detail: String, val conversationId: String, val messageId: String? = null)
 
 class SupabaseMessagingClient(private val baseUrl: String, private val publishableKey: String, private val accessToken: String) {
     private val http = OkHttpClient()
@@ -44,7 +45,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
     fun searchMessages(conversationId: String, query: String): List<ZiruliMessage> {
         val term = query.trim()
         if (term.isBlank()) return emptyList()
-        return loadMessages(conversationId).filter {
+        return loadMessages(conversationId, 500).filter {
             it.deletedAt == null && (it.body.contains(term, ignoreCase = true) ||
                 it.attachmentPath?.contains(term, ignoreCase = true) == true)
         }
@@ -53,11 +54,34 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
     fun searchConversations(userId: String, query: String): List<ZiruliConversation> {
         val term = query.trim()
         if (term.isBlank()) return emptyList()
-        return loadConversations(userId).filter { it.title.contains(term, ignoreCase = true) }
+        return loadConversations(userId).filter { it.title.contains(term, ignoreCase = true) || it.description.contains(term, ignoreCase = true) }
     }
 
-    fun loadMessages(conversationId: String): List<ZiruliMessage> {
-        val url = baseUrl.trimEnd('/') + "/rest/v1/messages?select=id,sender_id,body,created_at,metadata,edited_at,deleted_at,reply_to_id,forwarded_from_id&conversation_id=eq.$conversationId&order=created_at.desc&limit=100"
+    /** Searches only conversations and member profiles visible to the signed-in user. */
+    fun searchAccount(userId: String, query: String): List<ZiruliSearchResult> {
+        val term = query.trim()
+        if (term.length < 2) return emptyList()
+        val results = mutableListOf<ZiruliSearchResult>()
+        val chats = loadConversations(userId)
+        chats.forEach { conversation ->
+            val isGroup = conversation.kind == "group" || conversation.kind == "channel"
+            if (isGroup && (conversation.title.contains(term, true) || conversation.description.contains(term, true))) {
+                results += ZiruliSearchResult("group", conversation.title, "گروه · ${conversation.description.take(90)}", conversation.id)
+            }
+            val members = runCatching { loadConversationMembers(conversation.id) }.getOrDefault(emptyList())
+            members.filter { it.id != userId && (it.fullName.contains(term, true) || it.handle.contains(term, true)) }
+                .forEach { member -> results += ZiruliSearchResult("person", member.fullName.ifBlank { member.handle.ifBlank { "کاربر زیورالی" } }, if (member.handle.isBlank()) "مخاطب این گفتگو" else "@${member.handle}", conversation.id) }
+            searchMessages(conversation.id, term).forEach { message ->
+                val file = !message.attachmentPath.isNullOrBlank()
+                results += ZiruliSearchResult(if (file) "file" else "message", if (file) message.body.ifBlank { "فایل پیوست" } else message.body.take(120), "${conversation.title} · ${message.createdAt.replace('T', ' ').take(16)}", conversation.id, message.id)
+            }
+        }
+        return results.distinctBy { "${it.kind}:${it.conversationId}:${it.messageId ?: it.title}" }.take(100)
+    }
+
+    fun loadMessages(conversationId: String, limit: Int = 100): List<ZiruliMessage> {
+        val safeLimit = limit.coerceIn(1, 500)
+        val url = baseUrl.trimEnd('/') + "/rest/v1/messages?select=id,sender_id,body,created_at,metadata,edited_at,deleted_at,reply_to_id,forwarded_from_id&conversation_id=eq.$conversationId&order=created_at.desc&limit=$safeLimit"
         val req = auth(Request.Builder().url(url)).get().build()
         http.newCall(req).execute().use { response ->
             val raw = response.body?.string().orEmpty()
