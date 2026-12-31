@@ -127,6 +127,13 @@ fun ConversationDetailsPage(
                                     Text(when (member.role) { "owner" -> "مدیر اصلی"; "admin" -> "مدیر"; else -> "عضو" }, color = Color.LightGray)
                                 }
                                 if (member.bio.isNotBlank()) Text(member.bio, color = Color.LightGray)
+                                val myRole = members.firstOrNull { it.id == userId }?.role
+                                if (conversation.kind != "direct" && member.id != userId && (myRole == "owner" || myRole == "admin")) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.setMemberRestrictions(conversation.id, member.id, false, false, false, false) }; onStatus("محدودیت‌های عضو اعمال شد.") } catch (error: Exception) { onStatus(error.message ?: "اعمال محدودیت ناموفق بود.") } } }) { Text("محدودسازی") }
+                                        Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.setMemberRestrictions(conversation.id, member.id, true, true, true, true) }; onStatus("محدودیت‌های عضو برداشته شد.") } catch (error: Exception) { onStatus(error.message ?: "رفع محدودیت ناموفق بود.") } } }) { Text("رفع محدودیت") }
+                                    }
+                                }
                             }
                         }
                     }
