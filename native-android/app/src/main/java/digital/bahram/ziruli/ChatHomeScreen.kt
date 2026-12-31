@@ -55,6 +55,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     var reportReason by remember { mutableStateOf("") }
     var blockedProfiles by remember { mutableStateOf<List<ZiruliProfile>>(emptyList()) }
     var showBlockedUsers by remember { mutableStateOf(false) }
+    var showAbout by remember { mutableStateOf(false) }
     var savingAttachment by remember { mutableStateOf<ZiruliMessage?>(null) }
     var targetUserId by remember { mutableStateOf("") }
     var groupTitle by remember { mutableStateOf("") }
@@ -216,6 +217,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                         }
                     }
                 }
+                Button(onClick = { showAbout = true }) { Text("درباره زیورالی") }
                 Button(onClick = { showMore = false }) { Text("بستن") }
             }
         }
@@ -484,6 +486,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
             }
             }
         }
+        if (showAbout) AlertDialog(onDismissRequest = { showAbout = false }, title = { Text("ZIRULI") }, text = { Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) { Text("Z", color = Color(0xFF00B887), style = MaterialTheme.typography.displayLarge); Text("زیورالی", color = Color.White); Text("ساخته‌شده توسط BAHRAM DIGITAL", color = Color(0xFF9FE3C8)); Text("توسعه‌دهنده: بهرام اصلانی", color = Color.LightGray) } }, confirmButton = { TextButton(onClick = { showAbout = false }) { Text("بستن") } })
         if (forwardingMessage != null) AlertDialog(onDismissRequest = { forwardingMessage = null }, title = { Text("انتخاب گفت‌وگو برای فوروارد") }, text = { Column { conversations.filter { it.id != selected?.id }.forEach { destination -> TextButton(onClick = { val original = forwardingMessage ?: return@TextButton; forwardingMessage = null; scope.launch { try { withContext(Dispatchers.IO) { client.forwardMessage(original.id, destination.id, userId) }; status = "پیام فوروارد شد."; if (selected?.id == destination.id) refreshMessages(destination) } catch (e: Exception) { status = e.message ?: "فوروارد ناموفق بود." } } }) { Text(destination.title) } } } }, confirmButton = { TextButton(onClick = { forwardingMessage = null }) { Text("بستن") } })
         if (status.isNotBlank()) Text(status, color = Color(0xFFB9E8D6), modifier = Modifier.padding(top = 8.dp))
         Row(
