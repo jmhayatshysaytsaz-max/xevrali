@@ -2,6 +2,8 @@ package digital.bahram.ziruli
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -80,6 +82,19 @@ fun ConversationDetailsPage(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            try {
+                val mime = context.contentResolver.getType(uri) ?: throw IllegalStateException("نوع تصویر مشخص نیست.")
+                val bytes = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: throw IllegalStateException("خواندن تصویر گروه ممکن نشد.")
+                }
+                withContext(Dispatchers.IO) { client.updateGroupAvatar(conversation.id, userId, mime, bytes) }
+                onStatus("تصویر گروه ذخیره شد. برای دیدن آن فهرست گفتگوها را تازه‌سازی کن.")
+            } catch (error: Exception) { onStatus(error.message ?: "تغییر تصویر گروه ناموفق بود.") }
+        }
+    }
     var members by remember(conversation.id) { mutableStateOf<List<ZiruliProfile>>(emptyList()) }
     var media by remember(conversation.id) { mutableStateOf<List<ZiruliMessage>>(emptyList()) }
     var loading by remember(conversation.id, page) { mutableStateOf(true) }
@@ -119,6 +134,7 @@ fun ConversationDetailsPage(
                 Text("ویرایش مشخصات گروه", color = Color(0xFF9FE3C8))
                 OutlinedTextField(value = groupTitle, onValueChange = { groupTitle = it }, modifier = Modifier.fillMaxWidth(), label = { Text("نام گروه") }, singleLine = true)
                 OutlinedTextField(value = groupDescription, onValueChange = { groupDescription = it }, modifier = Modifier.fillMaxWidth(), label = { Text("توضیحات گروه") }, minLines = 2)
+                Button(onClick = { avatarPicker.launch(arrayOf("image/jpeg", "image/png", "image/webp")) }) { Text("تغییر تصویر گروه") }
                 Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.updateGroupDetails(conversation.id, groupTitle, groupDescription) }; onStatus("اطلاعات گروه ذخیره شد.") } catch (error: Exception) { onStatus(error.message ?: "ویرایش گروه ناموفق بود.") } } }) { Text("ذخیره مشخصات گروه") }
             }
         }
