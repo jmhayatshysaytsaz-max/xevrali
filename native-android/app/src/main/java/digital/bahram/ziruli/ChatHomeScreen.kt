@@ -47,6 +47,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     var newHandle by remember { mutableStateOf("") }
     var inviteResult by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("در حال دریافت گفتگوها…") }
+    var showMore by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -108,24 +109,35 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize().background(Color(0xFF080B0A)).padding(16.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("ZIRULI", color = Color(0xFF00A878), style = MaterialTheme.typography.titleLarge)
-            Button(onClick = onSignOut) { Text("خروج") }
-        }
-        Text("شناسه من: @${myHandle ?: "تنظیم‌نشده"}", color = Color(0xFFB9E8D6))
-        OutlinedTextField(value = newHandle, onValueChange = { newHandle = it },
-            modifier = Modifier.fillMaxWidth(), label = { Text("شناسه جدید (هر ۷ روز یک‌بار)") }, singleLine = true)
-        Button(onClick = {
-            val handle = newHandle.trim()
-            if (handle.isNotBlank()) scope.launch {
-                try {
-                    withContext(Dispatchers.IO) { client.changeMyHandle(handle) }
-                    myHandle = handle
-                    newHandle = ""
-                    status = "شناسه با موفقیت تغییر کرد."
-                } catch (e: Exception) { status = e.message ?: "تغییر شناسه ناموفق بود" }
+        Row(Modifier.fillMaxWidth().background(Color(0xFF101A16)).padding(horizontal = 16.dp, vertical = 14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("ZIRULI", color = Color(0xFF00B887), style = MaterialTheme.typography.titleLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { showMore = !showMore }) { Text("بیشتر") }
+                Button(onClick = onSignOut) { Text("خروج") }
             }
-        }, enabled = newHandle.matches(Regex("[A-Za-z0-9_]{3,24}")) ) { Text("تغییر شناسه") }
+        }
+        if (showMore) {
+            Column(Modifier.fillMaxWidth().background(Color(0xFF101A16)).padding(12.dp)) {
+                Text("تنظیمات حساب", color = Color(0xFF9FE3C8))
+                OutlinedTextField(value = newHandle, onValueChange = { newHandle = it },
+                    modifier = Modifier.fillMaxWidth(), label = { Text("شناسه جدید (هر ۷ روز یک‌بار)") }, singleLine = true)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = {
+                        val handle = newHandle.trim()
+                        if (handle.isNotBlank()) scope.launch {
+                            try {
+                                withContext(Dispatchers.IO) { client.changeMyHandle(handle) }
+                                myHandle = handle
+                                newHandle = ""
+                                status = "شناسه با موفقیت تغییر کرد."
+                                showMore = false
+                            } catch (e: Exception) { status = e.message ?: "تغییر شناسه ناموفق بود" }
+                        }
+                    }, enabled = newHandle.matches(Regex("[A-Za-z0-9_]{3,24}"))) { Text("ذخیره شناسه") }
+                    Button(onClick = { showMore = false }) { Text("بستن") }
+                }
+            }
+        }
         if (selected == null) {
             Text("گفتگوهای من", color = Color.White, modifier = Modifier.padding(vertical = 12.dp))
             Button(onClick = { refreshConversations() }, enabled = !busy) { Text("به‌روزرسانی") }
