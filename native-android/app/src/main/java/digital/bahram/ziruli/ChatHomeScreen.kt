@@ -502,11 +502,30 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
             }
             }
         } else {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(selected!!.title, color = Color.White)
-                Button(onClick = { selected = null; messages = emptyList(); refreshConversations() }) { Text("بازگشت") }
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = Color(0xFF111916),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(selected!!.title, color = Color.White, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            if (realtimeConnected) "● متصل" else if (isOnline) "● در حال اتصال" else "● آفلاین",
+                            color = if (realtimeConnected) Color(0xFF00C58A) else Color(0xFFFFB45C),
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Button(onClick = { refreshMessages(selected!!) }) { Text("تازه‌سازی") }
+                        Button(onClick = { selected = null; messages = emptyList(); refreshConversations() }) { Text("بازگشت") }
+                    }
+                }
             }
-            Button(onClick = { refreshMessages(selected!!) }) { Text("تازه‌سازی پیام‌ها") }
             if (selected!!.kind == "group" || selected!!.kind == "channel") {
                 Button(onClick = {
                     val groupId = selected!!.id
@@ -521,10 +540,18 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
             }
             LazyColumn(Modifier.weight(1f, fill = true)) {
                 items(messages, key = { it.id }) { message ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        horizontalArrangement = if (message.senderId == userId) Arrangement.End else Arrangement.Start
+                    ) {
                     Surface(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                        modifier = Modifier.fillMaxWidth(0.88f),
                         color = if (message.senderId == userId) Color(0xFF123629) else Color(0xFF151C19),
-                        shape = RoundedCornerShape(16.dp)
+                        shape = RoundedCornerShape(
+                            topStart = 16.dp, topEnd = 16.dp,
+                            bottomEnd = if (message.senderId == userId) 4.dp else 16.dp,
+                            bottomStart = if (message.senderId == userId) 16.dp else 4.dp
+                        )
                     ) {
                     Column(Modifier.fillMaxWidth().padding(10.dp)) {
                         Text(
@@ -609,6 +636,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                                 }
                             }
                         }
+                    }
                     }
                     }
                 }
