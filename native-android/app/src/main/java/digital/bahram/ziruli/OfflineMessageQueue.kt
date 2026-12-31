@@ -37,7 +37,7 @@ class OfflineMessageQueue(context: Context, userId: String) {
         val rows = JSONArray()
         load().forEach { rows.put(toJson(it)) }
         rows.put(toJson(message))
-        prefs.edit().putString(key, rows.toString()).apply()
+        check(prefs.edit().putString(key, rows.toString()).commit()) { "ذخیره صف پیام‌های ارسال‌نشده ناموفق بود." }
         return message
     }
 
