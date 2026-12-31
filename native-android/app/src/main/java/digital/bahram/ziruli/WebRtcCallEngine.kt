@@ -33,7 +33,7 @@ class WebRtcCallEngine(
     private val appContext = context.applicationContext
     private val factory: PeerConnectionFactory
     private val peer: PeerConnection
-    private var localVideoTrack: VideoTrack? = null
+    private var localVideoTrack: VideoTrack? = null\n    private var localAudioTrack: org.webrtc.AudioTrack? = null
     private var cameraCapturer: org.webrtc.CameraVideoCapturer? = null
     private var surfaceTextureHelper: SurfaceTextureHelper? = null
     private var videoSource: org.webrtc.VideoSource? = null
@@ -102,7 +102,7 @@ class WebRtcCallEngine(
         localVideoTrack?.let { peer.addTrack(it, listOf("ziruli-call")) }
     }
 
-    fun localVideoTrack(): VideoTrack? = localVideoTrack
+    fun localVideoTrack(): VideoTrack? = localVideoTrack\n\n    fun setMicrophoneEnabled(enabled: Boolean) { localAudioTrack?.setEnabled(enabled) }\n\n    fun setCameraEnabled(enabled: Boolean) { localVideoTrack?.setEnabled(enabled) }
 
     suspend fun createOffer(): SessionDescription = createDescription(true)
 
@@ -151,7 +151,7 @@ class WebRtcCallEngine(
         closed = true
         runCatching { cameraCapturer?.stopCapture() }
         runCatching { cameraCapturer?.dispose() }
-        runCatching { localVideoTrack?.dispose() }
+        runCatching { localVideoTrack?.dispose() }\n        runCatching { localAudioTrack?.dispose() }
         runCatching { videoSource?.dispose() }
         runCatching { audioSource?.dispose() }
         runCatching { surfaceTextureHelper?.dispose() }
