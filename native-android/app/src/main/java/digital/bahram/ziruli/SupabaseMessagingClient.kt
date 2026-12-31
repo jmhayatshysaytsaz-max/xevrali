@@ -67,39 +67,32 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         }
     }
 
-    fun loadMyHandle(userId: String): String? {
-        val url = baseUrl.trimEnd('/') + "/rest/v1/profiles?select=handle&id=eq.$userId"
+    fun ensureMyPublicCode(userId: String): String {
+        val url = baseUrl.trimEnd('/') + "/rest/v1/profiles?select=public_code,public_code_confirmed&id=eq.$userId"
         val req = auth(Request.Builder().url(url)).get().build()
-        http.newCall(req).execute().use { response ->
+        val existing = http.newCall(req).execute().use { response ->
             val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "دریافت شناسه ناموفق بود (${response.code}). $raw" }
-            val rows = JSONArray(raw)
-            return if (rows.length() == 0) null else rows.optJSONObject(0)?.optString("handle")
+            check(response.isSuccessful) { "دریافت شناسه عمومی ناموفق بود (${response.code}). $raw" }
+            val row = JSONArray(raw).optJSONObject(0)
+            row?.optString("public_code")?.takeIf { it.isNotBlank() && it != "null" && row.optBoolean("public_code_confirmed") }
         }
+        if (existing != null) return existing
+        repeat(5) {
+            val generated = rpc("generate_ziruli_public_code", JSONObject())
+            try {
+                rpc("set_my_public_code", JSONObject().put("p_code", generated))
+                return generated
+            } catch (_: Exception) { }
+        }
+        throw IllegalStateException("ساخت شناسه ۸ رقمی انجام نشد؛ دوباره تلاش کن.")
     }
 
-    fun changeMyHandle(newHandle: String) {
-        val body = JSONObject().put("p_new_handle", newHandle.trim())
-            .toString().toRequestBody("application/json; charset=utf-8".toMediaType())
-        val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/rpc/change_my_handle"))
-            .header("Content-Type", "application/json").post(body).build()
-        http.newCall(req).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "تغییر شناسه ناموفق بود (${response.code}). $raw" }
-        }
-    }
-
-    fun createDirectConversationByHandle(handle: String): String {
-        val encoded = URLEncoder.encode(handle.trim().removePrefix("@"), "UTF-8")
-        val url = baseUrl.trimEnd('/') + "/rest/v1/profiles?select=id&handle=eq.$encoded"
-        val req = auth(Request.Builder().url(url)).get().build()
-        val userId = http.newCall(req).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "جستجوی شناسه ناموفق بود (${response.code}). $raw" }
-            JSONArray(raw).optJSONObject(0)?.optString("id").orEmpty()
-        }
-        check(userId.isNotBlank()) { "این شناسه پیدا نشد." }
-        return createDirectConversation(userId)
+    fun createDirectConversationByPublicCode(publicCode: String): String {
+        val code = publicCode.trim()
+        require(code.matches(Regex("[0-9]{8}"))) { "شناسه کاربر باید دقیقاً ۸ رقم باشد." }
+        val otherUserId = rpc("find_user_by_public_code", JSONObject().put("p_code", code))
+        check(otherUserId.isNotBlank() && otherUserId != "null") { "کاربری با این شناسه پیدا نشد." }
+        return createDirectConversation(otherUserId)
     }
 
     fun createDirectConversation(otherUserId: String): String =
