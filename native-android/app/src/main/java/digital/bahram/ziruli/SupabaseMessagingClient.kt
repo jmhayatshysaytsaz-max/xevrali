@@ -573,6 +573,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
                 check(response.isSuccessful) { "ثبت پیوست فورواردشده ناموفق بود (${response.code}). $raw" }
             }
         }
+        if (forwardedMessageId.isNotBlank()) requestMessagePush(forwardedMessageId)
     }
     fun sendText(conversationId: String, userId: String, text: String, replyToId: String? = null, clientMessageId: String = UUID.randomUUID().toString()) {
         val payload = JSONObject().put("conversation_id", conversationId).put("sender_id", userId)
