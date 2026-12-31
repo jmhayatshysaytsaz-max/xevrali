@@ -28,6 +28,42 @@ class SupabaseAuthClient(context: Context) {
         return saveSession(json, email.trim())
     }
 
+    fun sendPasswordRecovery(email: String) {
+        require(email.trim().contains("@")) { "ایمیل معتبر وارد کن." }
+        val baseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
+        val request = Request.Builder()
+            .url(Uri.parse("$baseUrl/auth/v1/recover").buildUpon().appendQueryParameter("redirect_to", OAUTH_REDIRECT_URI).build().toString())
+            .header("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
+            .header("Authorization", "Bearer ${BuildConfig.SUPABASE_PUBLISHABLE_KEY}")
+            .post(JSONObject().put("email", email.trim()).toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        http.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "ارسال ایمیل بازیابی ناموفق بود (${response.code}). $raw" }
+        }
+    }
+
+    fun completePasswordRecovery(callbackUrl: String): AuthResult {
+        val uri = Uri.parse(callbackUrl)
+        val tokenHash = uri.getQueryParameter("token_hash")
+            ?: throw IllegalStateException("پیوند بازیابی معتبر نیست یا منقضی شده است.")
+        val json = requestAuth("verify", JSONObject().put("token_hash", tokenHash).put("type", "recovery"))
+        return saveSession(json, json.optJSONObject("user")?.optString("email").orEmpty())
+    }
+
+    fun updatePassword(accessToken: String, newPassword: String) {
+        require(newPassword.length >= 8) { "رمز جدید باید حداقل ۸ نویسه باشد." }
+        val request = Request.Builder()
+            .url(BuildConfig.SUPABASE_URL.trimEnd('/') + "/auth/v1/user")
+            .header("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
+            .header("Authorization", "Bearer $accessToken")
+            .put(JSONObject().put("password", newPassword).toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        http.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "تغییر رمز عبور ناموفق بود (${response.code}). $raw" }
+        }
+    }
     fun createGoogleOAuthUrl(): String {
         val baseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
         require(baseUrl.startsWith("https://")) { "آدرس سرور زیورالی معتبر نیست." }
