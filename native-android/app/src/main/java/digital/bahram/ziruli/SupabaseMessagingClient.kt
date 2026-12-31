@@ -143,6 +143,19 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
     fun createConversationInvite(conversationId: String): String =
         rpc("create_conversation_invite", JSONObject().put("p_conversation_id", conversationId))
 
+    fun revokeConversationInvites(conversationId: String) {
+        val payload = JSONObject().put("revoked_at", nowIsoUtc()).toString()
+        val url = baseUrl.trimEnd('/') + "/rest/v1/conversation_invites?conversation_id=eq.$conversationId&revoked_at=is.null"
+        val request = auth(Request.Builder().url(url))
+            .header("Content-Type", "application/json")
+            .header("Prefer", "return=minimal")
+            .patch(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        http.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "لغو دعوت‌های گروه ناموفق بود (${response.code}). $raw" }
+        }
+    }
     fun joinConversationByInvite(code: String): String =
         rpc("join_conversation_by_invite", JSONObject().put("p_code", code.trim()))
 
