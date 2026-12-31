@@ -135,6 +135,22 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
             runCatching { withContext(Dispatchers.IO) { client.updatePresence(userId, false) } }
         }
     }
+    LaunchedEffect(appInForeground, userId, accessToken, conversations, selected?.id) {
+        if (appInForeground) {
+            while (true) {
+                val backgroundChats = conversations.filterNot { it.id == selected?.id }
+                backgroundChats.forEach { conversation ->
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            val latest = client.loadMessages(conversation.id, 20)
+                            client.markMessagesDelivered(latest, userId)
+                        }
+                    }
+                }
+                delay(45_000)
+            }
+        }
+    }
     val offlineQueue = remember(userId) { OfflineMessageQueue(context, userId) }
     var pendingMessages by remember(userId) { mutableStateOf(offlineQueue.load()) }
     var internetAvailable by remember { mutableStateOf(false) }
