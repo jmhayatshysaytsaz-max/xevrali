@@ -67,6 +67,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
     var status by remember { mutableStateOf("در حال دریافت گفتگوها…") }
     var busy by remember { mutableStateOf(false) }
     var showMoreOptions by remember { mutableStateOf(false) }
+    var activeTab by remember { mutableStateOf("chats") }
     var showCreateActions by remember { mutableStateOf(false) }
     var conversationSearch by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
@@ -342,8 +343,11 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
                     Text("@" + (myHandle ?: "تنظیم‌نشده"), color = Color(0xFF9AB5A9), style = MaterialTheme.typography.labelSmall)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Button(onClick = { showMoreOptions = !showMoreOptions }) {
-                        Text(if (showMoreOptions) "گفتگوها" else "بیشتر")
+                    Button(onClick = {
+                        showMoreOptions = !showMoreOptions
+                        activeTab = if (showMoreOptions) "more" else "chats"
+                    }) {
+                        Text(if (showMoreOptions) "بازگشت" else "بیشتر")
                     }
                     Button(onClick = onSignOut) { Text("خروج") }
                 }
@@ -468,7 +472,48 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
             }
             }
         }
-        if (showMoreOptions) { /* settings are shown above */ } else if (selected == null) {
+        if (showMoreOptions) { /* settings are shown above */ } else if (activeTab == "library") {
+            val libraryFiles = remember(activeTab) {
+                File(context.filesDir, "ziruli-media").listFiles()
+                    ?.filter { it.isFile }
+                    ?.sortedByDescending { it.lastModified() }
+                    ?: emptyList()
+            }
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Surface(Modifier.fillMaxWidth(), color = Color(0xFF10251D), shape = RoundedCornerShape(22.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(18.dp)) {
+                        Text("کتابخانه", color = Color.White, style = MaterialTheme.typography.headlineSmall)
+                        Text("فایل‌ها و رسانه‌های ذخیره‌شده روی این گوشی", color = Color(0xFF9ED9BE), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                Surface(Modifier.fillMaxWidth(), color = Color(0xFF111916), shape = RoundedCornerShape(16.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("رسانه‌های من", color = Color(0xFF00C58A), style = MaterialTheme.typography.titleMedium)
+                        if (libraryFiles.isEmpty()) {
+                            Text("هنوز فایلی در کتابخانه ذخیره نشده است.", color = Color(0xFF9AB5A9))
+                        } else {
+                            libraryFiles.forEach { file ->
+                                Row(Modifier.fillMaxWidth().clickable {
+                                    try {
+                                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                                        context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "*/*")
+                                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                                    } catch (e: Exception) { status = e.message ?: "بازکردن فایل ناموفق بود" }
+                                }.padding(vertical = 9.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(file.name.substringAfter("_", file.name), color = Color.White, maxLines = 1)
+                                        Text("%.1f KB".format(file.length() / 1024.0), color = Color(0xFF9AB5A9), style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    Text("بازکردن", color = Color(0xFF00C58A), style = MaterialTheme.typography.labelMedium)
+                                }
+                                Divider(color = Color(0xFF294238))
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (selected == null) {
             Column(Modifier.weight(1f)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("گفتگوها", color = Color.White, style = MaterialTheme.typography.titleMedium)
@@ -763,6 +808,16 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
                 }, enabled = draft.isNotBlank()) { Text("ارسال") }
             }
         }
+        }
+        if (selected == null) {
+            Surface(Modifier.fillMaxWidth().padding(top = 8.dp), color = Color(0xFF111916), shape = RoundedCornerShape(18.dp)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Button(onClick = { activeTab = "chats"; showMoreOptions = false }) { Text("گفتگوها") }
+                    Button(onClick = { activeTab = "library"; showMoreOptions = false }) { Text("کتابخانه") }
+                    Button(onClick = { activeTab = "more"; showMoreOptions = true }) { Text("بیشتر") }
+                }
+            }
         }
         if (status.isNotBlank()) Text(status, color = Color(0xFFB9E8D6), modifier = Modifier.padding(top = 8.dp))
     }
