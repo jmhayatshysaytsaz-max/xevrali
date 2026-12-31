@@ -381,6 +381,11 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         }
     }
 
+    fun manageGroupMember(conversationId: String, targetUserId: String, action: String) {
+        require(action in setOf("promote_admin", "demote_admin", "remove_member", "ban_member", "unban_member"))
+        rpc("manage_ziruli_group_member", JSONObject().put("p_conversation_id", conversationId).put("p_target_user_id", targetUserId).put("p_action", action))
+    }
+
     fun loadBlockedUsers(userId: String): List<ZiruliProfile> {
         val url = baseUrl.trimEnd('/') + "/rest/v1/user_blocks?select=blocked_id&blocker_id=eq.$userId&order=created_at.desc"
         val request = auth(Request.Builder().url(url)).get().build()
