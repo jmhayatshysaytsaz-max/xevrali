@@ -788,28 +788,27 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                 dismissButton = { TextButton(onClick = { showJoinGroupDialog = false; inviteCode = "" }) { Text("انصراف") } }
             )
         } else {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(selected!!.title, color = Color.White, modifier = Modifier.weight(1f))
-                if (selected!!.kind == "direct") {
-                    Button(onClick = { beginOutgoingCall("audio") }, enabled = activeCallCoordinator == null) { Text("تماس صوتی") }
-                    Button(onClick = { beginOutgoingCall("video") }, enabled = activeCallCoordinator == null) { Text("تماس تصویری") }
-                }
-                Box {
-                    Button(onClick = { showChatMenu = true }) { Text("⋮") }
-                    ConversationActionMenu(
-                        conversation = selected!!,
-                        expanded = showChatMenu,
-                        onDismiss = { showChatMenu = false },
-                        onPage = { conversationPage = it },
-                        onFavorite = { scope.launch { try { withContext(Dispatchers.IO) { client.setConversationPreference(selected!!.id, userId, favorite = true) }; status = "گروه به فهرست اضافه شد." } catch (e: Exception) { status = e.message ?: "عملیات ناموفق بود" } } },
-                        onMute = { scope.launch { try { withContext(Dispatchers.IO) { client.setConversationPreference(selected!!.id, userId, muted = true) }; status = "اعلان‌های گروه بی‌صدا شد." } catch (e: Exception) { status = e.message ?: "عملیات ناموفق بود" } } },
-                        onClear = { clearChatConfirm = true },
-                        onLeave = { scope.launch { try { withContext(Dispatchers.IO) { client.leaveGroup(selected!!.id) }; selected = null; messages = emptyList(); conversationPage = ""; refreshConversations(); status = "از گروه خارج شدی." } catch (e: Exception) { status = e.message ?: "خروج از گروه ناموفق بود" } } },
-                        onBlock = { scope.launch { try { val members = withContext(Dispatchers.IO) { client.loadConversationMembers(selected!!.id) }; val peer = members.firstOrNull { it.id != userId } ?: throw IllegalStateException("اطلاعات مخاطب پیدا نشد."); withContext(Dispatchers.IO) { client.blockUser(peer.id, userId) }; status = "کاربر مسدود شد." } catch (e: Exception) { status = e.message ?: "مسدودکردن ناموفق بود" } } },
-                        onReport = { scope.launch { try { val members = withContext(Dispatchers.IO) { client.loadConversationMembers(selected!!.id) }; reportTargetId = members.firstOrNull { it.id != userId }?.id ?: throw IllegalStateException("اطلاعات مخاطب پیدا نشد."); reportReason = "" } catch (e: Exception) { status = e.message ?: "آماده‌سازی گزارش ناموفق بود." } } }
-                    )
-                }
-                Button(onClick = { conversationPage = ""; selected = null; messages = emptyList(); refreshConversations() }) { Text("بازگشت") }
+            ZiruliWhatsAppChatHeader(
+                title = selected!!.title,
+                kind = selected!!.kind,
+                onBack = { conversationPage = ""; selected = null; messages = emptyList(); refreshConversations() },
+                onVoice = { beginOutgoingCall("audio") },
+                onVideo = { beginOutgoingCall("video") },
+                onMenu = { showChatMenu = true },
+                callsEnabled = selected!!.kind == "direct" && activeCallCoordinator == null
+            ) {
+                ConversationActionMenu(
+                    conversation = selected!!,
+                    expanded = showChatMenu,
+                    onDismiss = { showChatMenu = false },
+                    onPage = { conversationPage = it },
+                    onFavorite = { scope.launch { try { withContext(Dispatchers.IO) { client.setConversationPreference(selected!!.id, userId, favorite = true) }; status = "گفت‌وگو به فهرست اضافه شد." } catch (e: Exception) { status = e.message ?: "عملیات ناموفق بود" } } },
+                    onMute = { scope.launch { try { withContext(Dispatchers.IO) { client.setConversationPreference(selected!!.id, userId, muted = true) }; status = "اعلان‌های گفتگو بی‌صدا شد." } catch (e: Exception) { status = e.message ?: "عملیات ناموفق بود" } } },
+                    onClear = { clearChatConfirm = true },
+                    onLeave = { scope.launch { try { withContext(Dispatchers.IO) { client.leaveGroup(selected!!.id) }; selected = null; messages = emptyList(); conversationPage = ""; refreshConversations(); status = "از گروه خارج شدی." } catch (e: Exception) { status = e.message ?: "خروج از گروه ناموفق بود" } } },
+                    onBlock = { scope.launch { try { val members = withContext(Dispatchers.IO) { client.loadConversationMembers(selected!!.id) }; val peer = members.firstOrNull { it.id != userId } ?: throw IllegalStateException("اطلاعات مخاطب پیدا نشد."); withContext(Dispatchers.IO) { client.blockUser(peer.id, userId) }; status = "کاربر مسدود شد." } catch (e: Exception) { status = e.message ?: "مسدودکردن ناموفق بود" } } },
+                    onReport = { scope.launch { try { val members = withContext(Dispatchers.IO) { client.loadConversationMembers(selected!!.id) }; reportTargetId = members.firstOrNull { it.id != userId }?.id ?: throw IllegalStateException("اطلاعات مخاطب پیدا نشد."); reportReason = "" } catch (e: Exception) { status = e.message ?: "آماده‌سازی گزارش ناموفق بود." } } }
+                )
             }
             ClearConversationDialog(
                 visible = clearChatConfirm,
