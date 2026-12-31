@@ -186,3 +186,13 @@ Do not mark a checkbox complete without code evidence and a corresponding test o
 - Added a Storage SELECT policy for profile avatars that enforces everyone/contacts/nobody. For the contacts option, a contact is currently defined as another member of a shared direct conversation.
 - Updated report RLS policies to use (select auth.uid()) and confirmed the new database columns, functions and Storage policy exist.
 - The current branch's latest changes are not yet compiled. GitHub Actions workflow is manual-dispatch-only; the previous successful run belongs to an earlier commit and is not evidence for current HEAD.
+
+
+## Implementation log — integration hardening (2026-12-31)
+
+- Fixed admin report review status handling to use the database's existing allowed values: open, reviewing, and closed. Verified the admin-role probe returns true for a simulated trusted admin claim and false for an ordinary authenticated claim; the report-list RPC rejected a non-admin claim with SQLSTATE 42501.
+- Added a safe admin-role probe so the native report-review entry is hidden unless the access token contains app_metadata.role=admin. No admin claim was assigned to any account.
+- Added group avatar path to conversation loading and signed-URL image display in the native conversation list.
+- Added password-change UI and wired it to the existing Supabase Auth update-password endpoint.
+- Added missing foreign-key indexes and removed a redundant profile UPDATE policy. The latest Supabase performance advisor no longer reports unindexed foreign keys or auth RLS initialization-plan warnings; unused-index notices are expected until usage grows.
+- Attempted to start a fresh Android compile from the current branch, but the available environment could not resolve github.com and the GitHub connection exposed read/write file operations but no workflow-dispatch action. Therefore no compile result exists for the latest HEAD. The existing CI success is from an earlier commit and must not be treated as verification of these changes.
