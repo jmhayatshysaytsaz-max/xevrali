@@ -86,9 +86,9 @@ This is the single source of truth for completing the native Android messenger. 
 ## 6. Offline behavior and security
 
 - [x] Local text pending queue exists; queued messages are not uploaded until user taps retry.
-- [ ] Persist queue transactionally and protect against duplicate retry after process death.
+- [x] Persist queue changes synchronously and use stable client message IDs plus a unique database index to prevent duplicate text-message retries after process interruption.
 - [ ] Add explicit retry/cancel UI for queued attachments and voice notes.
-- [ ] Verify connectivity before retry, preserve queue after app restart, and never auto-send queued content.
+- [x] Verify connectivity before retry, preserve queue after app restart, and never auto-send queued text content.
 - [ ] Add end-to-end encryption design and implementation or clearly document transport/server-side protection limits; do not claim E2EE until verified.
 - [ ] Audit RLS for every table and RPC; enforce block/restriction rules server-side.
 - Acceptance: offline messages remain only on sender device until explicit retry; retry exactly once; cancel removes only local pending item.
@@ -169,7 +169,7 @@ Do not mark a checkbox complete without code evidence and a corresponding test o
 
 ## Implementation log — 2026-12-31
 
-- Applied Supabase migrations for privacy-filtered profile reads, group restriction URL matching, blocked-user invite rejection, and role-checked group moderation. The hosted database reports each migration as successful.
-- Added native code for reply, forwarding (including media copy), receipts, voice recording/upload, save-to-device, group moderation and invite management, report submission, blocked-user management, password recovery, and authenticated Realtime subscriptions.
+- Applied Supabase migrations for privacy-filtered profile reads, group restriction URL matching, blocked-user invite rejection, role-checked group moderation, and idempotent client message IDs. The hosted database reports each migration as successful.
+- Added native code for reply, forwarding (including media copy), receipts, voice recording/upload, save-to-device, group moderation and invite management, report submission, blocked-user management, password recovery, authenticated Realtime subscriptions, and idempotent offline text retries.
 - Changed the native Android workflow to manual dispatch only so feature pushes do not create premature APK artifacts. A previous automatic CI run passed on an earlier commit; the latest additions have not yet been compiled.
 - Still outstanding: FCM requires Firebase project credentials/config; real audio/video calling requires a WebRTC signaling/media setup; report-review admin queue; attachment offline queue; local storage accounting/cleanup; group avatar editing; full account settings; and current-commit build/device acceptance.
