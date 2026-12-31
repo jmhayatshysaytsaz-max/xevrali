@@ -70,6 +70,8 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val voiceRecorder = remember(context) { VoiceNoteRecorder(context) }
+    var isRecordingVoice by remember { mutableStateOf(false) }
     val offlineQueue = remember(userId) { OfflineMessageQueue(context, userId) }
     var pendingMessages by remember(userId) { mutableStateOf(offlineQueue.load()) }
     var internetAvailable by remember { mutableStateOf(false) }
@@ -456,6 +458,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
             Row(Modifier.fillMaxWidth()) {
                 OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f),
                     label = { Text("پیام") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text))
+                Button(onClick = { if (!isRecordingVoice) { if (!hasValidatedInternet()) status = "برای ارسال پیام صوتی ابتدا اینترنت را وصل کن."; else try { voiceRecorder.start(); isRecordingVoice = true; status = "در حال ضبط پیام صوتی…"; } catch (e: Exception) { status = e.message ?: "شروع ضبط صدا ناموفق بود." } } else { scope.launch { try { val file = withContext(Dispatchers.IO) { voiceRecorder.stop() }; isRecordingVoice = false; val bytes = withContext(Dispatchers.IO) { file.readBytes() }; val target = selected ?: throw IllegalStateException("گفت‌وگو انتخاب نشده است."); withContext(Dispatchers.IO) { client.sendAttachment(target.id, userId, file.name, "audio/mp4", bytes, "voice") }; file.delete(); refreshMessages(target); status = "پیام صوتی ارسال شد." } catch (e: Exception) { isRecordingVoice = false; status = e.message ?: "ارسال پیام صوتی ناموفق بود." } } } }) { Text(if (isRecordingVoice) "پایان ضبط" else "ضبط صدا") }
                 Button(onClick = { attachmentPicker.launch(arrayOf("*/*")) }) { Text("پیوست") }
                 Button(onClick = {
                     val target = selected ?: return@Button
