@@ -115,7 +115,7 @@ class CallSignalingClient(
 
     fun setCallStatus(callId: String, status: String) {
         require(status in setOf("rejected", "ended", "missed"))
-        patchCall(callId, JSONObject().put("status", status).put("ended_at", Instant.now().toString()))
+        patchCall(callId, JSONObject().put("status", status).put("ended_at", nowIsoUtc()))
     }
 
     private fun patchCall(callId: String, payload: JSONObject) {
