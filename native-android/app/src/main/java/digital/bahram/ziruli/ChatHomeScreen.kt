@@ -46,14 +46,12 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     var draft by remember { mutableStateOf("") }
     var editingMessageId by remember { mutableStateOf<String?>(null) }
     var editDraft by remember { mutableStateOf("") }
-    var targetUserId by remember { mutableStateOf("") }
     var groupTitle by remember { mutableStateOf("") }
     var inviteCode by remember { mutableStateOf("") }
     var myHandle by remember { mutableStateOf<String?>(null) }
     var newHandle by remember { mutableStateOf("") }
     var inviteResult by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("در حال دریافت گفتگوها…") }
-    var showMore by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableIntStateOf(0) }
     var showAddContact by remember { mutableStateOf(false) }
     var newContactCode by remember { mutableStateOf("") }
@@ -162,34 +160,11 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize().background(Color(0xFF080B0A)).padding(16.dp)) {
-        Row(Modifier.fillMaxWidth().background(Color(0xFF101A16)).padding(horizontal = 16.dp, vertical = 14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth().background(Color(0xFF101A16)).padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Text("ZIRULI", color = Color(0xFF00B887), style = MaterialTheme.typography.titleLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { showMore = !showMore }) { Text("بیشتر") }
-                Button(onClick = onSignOut) { Text("خروج") }
-            }
-        }
-        if (showMore) {
-            Column(Modifier.fillMaxWidth().background(Color(0xFF101A16)).padding(12.dp)) {
-                Text("تنظیمات حساب", color = Color(0xFF9FE3C8))
-                OutlinedTextField(value = newHandle, onValueChange = { newHandle = it },
-                    modifier = Modifier.fillMaxWidth(), label = { Text("شناسه جدید (هر ۷ روز یک‌بار)") }, singleLine = true)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = {
-                        val handle = newHandle.trim()
-                        if (handle.isNotBlank()) scope.launch {
-                            try {
-                                withContext(Dispatchers.IO) { client.changeMyHandle(handle) }
-                                myHandle = handle
-                                newHandle = ""
-                                status = "شناسه با موفقیت تغییر کرد."
-                                showMore = false
-                            } catch (e: Exception) { status = e.message ?: "تغییر شناسه ناموفق بود" }
-                        }
-                    }, enabled = newHandle.matches(Regex("[A-Za-z0-9_]{3,24}"))) { Text("ذخیره شناسه") }
-                    Button(onClick = { showMore = false }) { Text("بستن") }
-                }
-            }
+            Text(profileName.ifBlank { "پیام‌رسان زیورالی" }, color = Color(0xFFB9C9C2),
+                modifier = Modifier.clickable { selectedTab = 2 })
         }
         if (selected == null) {
             when (selectedTab) {
@@ -292,7 +267,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                             catch (e: Exception) { status = e.message ?: "ساخت گروه ناموفق بود" }
                             finally { busy = false }
                         }
-                    }, enabled = groupTitle.isNotBlank() && !busy) { Text("ساخت گروه") }
+                    }, enabled = groupTitle.isNotBlank() && !busy && profileComplete) { Text("ساخت گروه") }
                     OutlinedTextField(value = inviteCode, onValueChange = { inviteCode = it }, modifier = Modifier.fillMaxWidth(), label = { Text("کد دعوت گروه") }, singleLine = true)
                     Button(onClick = {
                         val code = inviteCode.trim()
@@ -398,7 +373,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
             Row(Modifier.fillMaxWidth()) {
                 OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f),
                     label = { Text("پیام") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text))
-                Button(onClick = { attachmentPicker.launch(arrayOf("*/*")) }) { Text("پیوست") }
+                Button(onClick = { attachmentPicker.launch(arrayOf("*/*")) }, enabled = profileComplete) { Text("پیوست") }
                 Button(onClick = {
                     val target = selected ?: return@Button
                     val text = draft.trim()
