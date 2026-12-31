@@ -76,7 +76,8 @@ This is the single source of truth for completing the native Android messenger. 
 ## 5. Calls and notifications
 
 - [x] Implement native 1:1 audio calls with Supabase SDP/ICE signaling, WebRTC audio track, incoming-call prompt, accept/reject, microphone mute, hang-up, unanswered-call timeout, stale-call recovery and active-call deduplication. Build and two-device network acceptance remain external.
-- [x] Implement native 1:1 video calls with Camera2 capture, local/remote video rendering, camera toggle and speaker routing. Build, TURN relay credentials and two-device acceptance remain external.\n- [x] Add an Android microphone/camera foreground service with an ongoing call notification to keep an already-started call alive while the app is backgrounded; background incoming-call ringing still requires FCM.
+- [x] Implement native 1:1 video calls with Camera2 capture, local/remote video rendering, camera toggle and speaker routing. Build, TURN relay credentials and two-device acceptance remain external.
+- [x] Add an Android microphone/camera foreground service with an ongoing call notification to keep an already-started call alive while the app is backgrounded; background incoming-call ringing still requires FCM.
 - [ ] Firebase Cloud Messaging integration and notification token lifecycle.
 - [ ] Background/terminated-app notification delivery.
 - [x] Per-conversation mute setting and global notification preference stored in profile privacy JSON; real delivery still requires FCM.
