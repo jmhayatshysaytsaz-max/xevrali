@@ -12,6 +12,9 @@ import android.net.NetworkCapabilities
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -82,6 +85,8 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var appInForeground by remember { mutableStateOf(false) }
     var pendingCallPermissionAction by remember { mutableStateOf<String?>(null) }
     var callPermissionGranted by remember { mutableStateOf<Boolean?>(null) }
     val callPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
@@ -108,6 +113,28 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
     var callStatus by remember { mutableStateOf("") }
     var remoteVideoTrack by remember { mutableStateOf<VideoTrack?>(null) }
     DisposableEffect(voiceRecorder) { onDispose { voiceRecorder.cancel() } }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> appInForeground = true
+                Lifecycle.Event.ON_STOP -> appInForeground = false
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        appInForeground = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(appInForeground, userId, accessToken) {
+        if (appInForeground) {
+            while (true) {
+                runCatching { withContext(Dispatchers.IO) { client.updatePresence(userId, true) } }
+                delay(60_000)
+            }
+        } else {
+            runCatching { withContext(Dispatchers.IO) { client.updatePresence(userId, false) } }
+        }
+    }
     val offlineQueue = remember(userId) { OfflineMessageQueue(context, userId) }
     var pendingMessages by remember(userId) { mutableStateOf(offlineQueue.load()) }
     var internetAvailable by remember { mutableStateOf(false) }
