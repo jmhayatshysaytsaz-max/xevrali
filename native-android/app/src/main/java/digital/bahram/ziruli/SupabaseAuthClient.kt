@@ -24,7 +24,9 @@ class SupabaseAuthClient(context: Context) {
     fun signUp(email: String, password: String): AuthResult {
         val json = requestAuth("signup", JSONObject().put("email", email.trim()).put("password", password))
         if (json.optString("access_token").isBlank()) {
-            throw IllegalStateException("حساب ساخته شد، اما سرور هنوز تأیید ایمیل را اجباری کرده است. در تنظیمات Supabase بخش Authentication → Providers → Email، گزینه Confirm email را خاموش کن؛ سپس با همین ایمیل و رمز وارد شو.")
+            throw IllegalStateException(
+                "از سرور نشست ورود دریافت نشد. اگر این ایمیل قبلاً با Google ثبت شده، «ادامه با Google» را بزن؛ ثبت‌نام دوباره حساب تازه‌ای نمی‌سازد. اگر ایمیل تازه است، تنظیم تأیید ایمیل سرور باید بررسی شود."
+            )
         }
         return saveSession(json, email.trim())
     }
