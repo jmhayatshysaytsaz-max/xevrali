@@ -34,10 +34,14 @@ import com.google.firebase.messaging.FirebaseMessaging
 class MainActivity : ComponentActivity() {
     private var pendingOAuthUrl by mutableStateOf<String?>(null)
     private var passwordResetToken by mutableStateOf<String?>(null)
+    private var notificationCallId by mutableStateOf<String?>(null)
+    private var notificationCallAction by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         pendingOAuthUrl = intent?.dataString
+        notificationCallId = intent?.getStringExtra("ziruli_call_id")
+        notificationCallAction = intent?.getStringExtra("ziruli_call_action")
         configureFirebaseMessaging()
         val prefs = getSharedPreferences("ziruli_session", MODE_PRIVATE)
         val authClient = SupabaseAuthClient(applicationContext)
@@ -102,6 +106,9 @@ class MainActivity : ComponentActivity() {
                         passwordResetToken != null -> PasswordResetScreen(client = authClient, accessToken = passwordResetToken!!, onComplete = { passwordResetToken = null; authError = "" }, onCancel = { passwordResetToken = null })
                         accessToken.isNotBlank() && userId.isNotBlank() -> ChatHomeScreen(
                             userId = userId, accessToken = accessToken,
+                            notificationCallId = notificationCallId,
+                            notificationCallAction = notificationCallAction,
+                            onNotificationCallActionConsumed = { notificationCallId = null; notificationCallAction = null },
                             onChangePassword = { newPassword -> withContext(Dispatchers.IO) { authClient.updatePassword(accessToken, newPassword) } },
                             onSignOut = {
                                 val tokenToRevoke = accessToken
@@ -190,5 +197,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         pendingOAuthUrl = intent.dataString
+        notificationCallId = intent.getStringExtra("ziruli_call_id")
+        notificationCallAction = intent.getStringExtra("ziruli_call_action")
     }
 }
