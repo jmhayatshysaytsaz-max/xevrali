@@ -444,6 +444,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
             }
             }
         }
+        if (forwardingMessage != null) AlertDialog(onDismissRequest = { forwardingMessage = null }, title = { Text("انتخاب گفت‌وگو برای فوروارد") }, text = { Column { conversations.filter { it.id != selected?.id }.forEach { destination -> TextButton(onClick = { val original = forwardingMessage ?: return@TextButton; forwardingMessage = null; scope.launch { try { withContext(Dispatchers.IO) { client.forwardMessage(original.id, destination.id, userId) }; status = "پیام فوروارد شد."; if (selected?.id == destination.id) refreshMessages(destination) } catch (e: Exception) { status = e.message ?: "فوروارد ناموفق بود." } } }) { Text(destination.title) } } } }, confirmButton = { TextButton(onClick = { forwardingMessage = null }) { Text("بستن") } })
         if (status.isNotBlank()) Text(status, color = Color(0xFFB9E8D6), modifier = Modifier.padding(top = 8.dp))
         Row(
             Modifier.fillMaxWidth().background(Color(0xFF101A16)).padding(horizontal = 6.dp, vertical = 8.dp),
