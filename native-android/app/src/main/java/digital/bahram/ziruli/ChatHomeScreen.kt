@@ -963,8 +963,8 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
         if (showPasswordDialog) AlertDialog(
             onDismissRequest = { showPasswordDialog = false; passwordDraft = "" },
             title = { Text("تغییر رمز عبور") },
-            text = { OutlinedTextField(value = passwordDraft, onValueChange = { passwordDraft = it }, label = { Text("رمز عبور جدید · حداقل ۸ نویسه") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)) },
-            confirmButton = { TextButton(enabled = passwordDraft.length >= 8, onClick = {
+            text = { OutlinedTextField(value = passwordDraft, onValueChange = { passwordDraft = it }, label = { Text("رمز جدید · حداقل ۸ نویسه، حرف و عدد") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)) },
+            confirmButton = { TextButton(enabled = isZiruliPasswordStrong(passwordDraft), onClick = {
                 val newPassword = passwordDraft
                 scope.launch {
                     try {
