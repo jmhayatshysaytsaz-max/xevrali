@@ -78,7 +78,10 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
     var chatTheme by remember { mutableStateOf("default") }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current\n    val callPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->\n        callPermissionGranted = results.values.all { it }\n    }
+    val context = LocalContext.current
+    val callPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
+        callPermissionGranted = results.values.all { it }
+    }
     val voiceRecorder = remember(context) { VoiceNoteRecorder(context) }
     val downloadRegistry = remember(userId) { DownloadedAttachmentRegistry(context, userId) }
     var downloadedAttachments by remember(userId) { mutableStateOf(downloadRegistry.load()) }
@@ -98,7 +101,9 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
     var activeCallCoordinator by remember { mutableStateOf<WebRtcCallCoordinator?>(null) }
     var activeCallType by remember { mutableStateOf("audio") }
     var callStatus by remember { mutableStateOf("") }
-    var remoteVideoTrack by remember { mutableStateOf<VideoTrack?>(null) }\n    var pendingCallPermissionAction by remember { mutableStateOf<String?>(null) }\n    var callPermissionGranted by remember { mutableStateOf<Boolean?>(null) }
+    var remoteVideoTrack by remember { mutableStateOf<VideoTrack?>(null) }
+    var pendingCallPermissionAction by remember { mutableStateOf<String?>(null) }
+    var callPermissionGranted by remember { mutableStateOf<Boolean?>(null) }
     DisposableEffect(voiceRecorder) { onDispose { voiceRecorder.cancel() } }
     val offlineQueue = remember(userId) { OfflineMessageQueue(context, userId) }
     var pendingMessages by remember(userId) { mutableStateOf(offlineQueue.load()) }
