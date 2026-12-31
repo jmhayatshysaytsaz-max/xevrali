@@ -45,7 +45,8 @@ fun ConversationActionMenu(
     onMute: () -> Unit,
     onClear: () -> Unit,
     onLeave: () -> Unit,
-    onBlock: () -> Unit
+    onBlock: () -> Unit,
+    onReport: () -> Unit
 ) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         if (conversation.kind == "group" || conversation.kind == "channel") {
@@ -61,6 +62,7 @@ fun ConversationActionMenu(
             DropdownMenuItem(text = { Text("تغییر زمینه این گفت‌وگو") }, onClick = { onDismiss(); onPage("theme") })
             DropdownMenuItem(text = { Text("پاک کردن گفت‌وگو") }, onClick = { onDismiss(); onClear() })
             DropdownMenuItem(text = { Text("مسدود کردن کاربر") }, onClick = { onDismiss(); onBlock() })
+            DropdownMenuItem(text = { Text("گزارش کاربر") }, onClick = { onDismiss(); onReport() })
         }
     }
 }
