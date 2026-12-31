@@ -41,7 +41,7 @@ class WebRtcCallCoordinator(
         onIceState = { state ->
             when (state) {
                 org.webrtc.PeerConnection.IceConnectionState.CONNECTED,
-                org.webrtc.PeerConnection.IceConnectionState.COMPLETED -> onState("در حال اتصال رسانه…")
+                org.webrtc.PeerConnection.IceConnectionState.COMPLETED -> onState("تماس برقرار شد")
                 org.webrtc.PeerConnection.IceConnectionState.DISCONNECTED -> onState("اتصال ناپایدار شد؛ در حال تلاش برای اتصال مجدد…")
                 org.webrtc.PeerConnection.IceConnectionState.FAILED -> onState("اتصال تماس ناموفق شد؛ شبکه یا TURN را بررسی کن.")
                 org.webrtc.PeerConnection.IceConnectionState.CLOSED -> onState("تماس پایان یافت")
