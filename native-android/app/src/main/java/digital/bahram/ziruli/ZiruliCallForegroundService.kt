@@ -1,7 +1,8 @@
 package digital.bahram.ziruli
 
 import android.app.Notification
-import android.app.PendingIntent\nimport android.app.NotificationChannel
+import android.app.PendingIntent
+import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
@@ -28,7 +29,13 @@ class ZiruliCallForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val video = intent?.getBooleanExtra(EXTRA_VIDEO, false) == true
-        val openAppIntent = Intent(this, MainActivity::class.java).apply {\n            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP\n        }\n        val openAppPendingIntent = PendingIntent.getActivity(\n            this, 0, openAppIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE\n        )\n        val notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        val openAppIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val openAppPendingIntent = PendingIntent.getActivity(
+            this, 0, openAppIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.sym_call_outgoing)
                 .setContentTitle(if (video) "تماس تصویری زیورالی" else "تماس صوتی زیورالی")
