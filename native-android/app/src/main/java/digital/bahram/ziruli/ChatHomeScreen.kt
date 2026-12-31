@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
@@ -32,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -316,15 +318,28 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
         }
     }
 
-    Column(Modifier.fillMaxSize().background(Color(0xFF080B0A)).padding(16.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("ZIRULI", color = Color(0xFF00A878), style = MaterialTheme.typography.titleLarge)
-            Row {
-                Button(onClick = { showMoreOptions = !showMoreOptions }) { Text(if (showMoreOptions) "بازگشت" else "بیشتر") }
-                Button(onClick = onSignOut) { Text("خروج") }
+    Column(Modifier.fillMaxSize().background(Color(0xFF080B0A)).padding(horizontal = 14.dp, vertical = 10.dp)) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = Color(0xFF111916),
+            shape = RoundedCornerShape(18.dp)
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text("ZIRULI", color = Color(0xFF00C58A), style = MaterialTheme.typography.titleLarge)
+                    Text("@" + (myHandle ?: "تنظیم‌نشده"), color = Color(0xFFB9E8D6), style = MaterialTheme.typography.labelMedium)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Button(onClick = { showMoreOptions = !showMoreOptions }) {
+                        Text(if (showMoreOptions) "گفتگوها" else "بیشتر")
+                    }
+                    Button(onClick = onSignOut) { Text("خروج") }
+                }
             }
         }
-        Text("شناسه من: @${myHandle ?: "تنظیم‌نشده"}", color = Color(0xFFB9E8D6))
         if (showMoreOptions) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             Text("تنظیمات و بیشتر", color = Color.White, style = MaterialTheme.typography.titleMedium)
@@ -434,10 +449,26 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
             }
             LazyColumn(Modifier.weight(1f)) {
                 items(conversations, key = { it.id }) { conversation ->
-                    Column(Modifier.fillMaxWidth().clickable { selected = conversation; refreshMessages(conversation) }.padding(vertical = 14.dp)) {
-                        Text(conversation.title, color = Color.White)
-                        Text(if (conversation.kind == "group") "گروه" else "گفتگوی خصوصی", color = Color.LightGray)
-                        Divider(color = Color.DarkGray)
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                            .clickable { selected = conversation; refreshMessages(conversation) },
+                        color = Color(0xFF111916),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 15.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(conversation.title, color = Color.White, style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    if (conversation.kind == "group") "گروه" else "گفتگوی خصوصی",
+                                    color = Color(0xFF9AB5A9),
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            Text("›", color = Color(0xFF00C58A), style = MaterialTheme.typography.titleLarge)
+                        }
                     }
                 }
             }
@@ -462,7 +493,12 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
             }
             LazyColumn(Modifier.weight(1f, fill = true)) {
                 items(messages, key = { it.id }) { message ->
-                    Column(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                        color = if (message.senderId == userId) Color(0xFF123629) else Color(0xFF151C19),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                    Column(Modifier.fillMaxWidth().padding(10.dp)) {
                         Text(
                             (if (message.senderId == userId) "من: " else "مخاطب: ") +
                                 (if (message.deletedAt != null) "این پیام حذف شده است" else
@@ -546,9 +582,15 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                             }
                         }
                     }
+                    }
                 }
             }
-            Row(Modifier.fillMaxWidth()) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = Color(0xFF111916),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+            Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f),
                     label = { Text("پیام") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text))
                 Button(onClick = { attachmentPicker.launch(arrayOf("*/*")) }) { Text("پیوست") }
