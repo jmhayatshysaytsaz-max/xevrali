@@ -241,6 +241,10 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
                 )
                 activeCallCoordinator = coordinator
                 coordinator.startOutgoing(peerId)
+                coordinator.close()
+                activeCallCoordinator = null
+                remoteVideoTrack = null
+                callStatus = ""
             } catch (e: Exception) {
                 activeCallCoordinator?.close()
                 activeCallCoordinator = null
@@ -275,6 +279,10 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
                 )
                 activeCallCoordinator = coordinator
                 coordinator.acceptIncoming(call)
+                coordinator.close()
+                activeCallCoordinator = null
+                remoteVideoTrack = null
+                callStatus = ""
             } catch (e: Exception) {
                 activeCallCoordinator?.close()
                 activeCallCoordinator = null
