@@ -105,7 +105,16 @@ class MainActivity : ComponentActivity() {
                             onChangePassword = { newPassword -> withContext(Dispatchers.IO) { authClient.updatePassword(accessToken, newPassword) } },
                             onSignOut = {
                                 val tokenToRevoke = accessToken
+                                val pushToken = getSharedPreferences("ziruli_push", MODE_PRIVATE).getString("fcm_token", null)
                                 scope.launch {
+                                    if (!pushToken.isNullOrBlank()) {
+                                        runCatching {
+                                            withContext(Dispatchers.IO) {
+                                                PushNotificationClient(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, tokenToRevoke).removeToken(pushToken)
+                                            }
+                                        }
+                                    }
+                                    getSharedPreferences("ziruli_push", MODE_PRIVATE).edit().remove("fcm_token").apply()
                                     try { withContext(Dispatchers.IO) { authClient.signOut(tokenToRevoke) } }
                                     catch (_: Exception) { prefs.edit().clear().apply() }
                                     accessToken = ""; userId = ""
