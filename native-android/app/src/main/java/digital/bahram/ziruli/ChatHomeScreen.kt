@@ -223,8 +223,12 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
         } else incomingCallerName = "کاربر زیورالی"
     }
 
-    DisposableEffect(activeCallCoordinator) {
-        onDispose { activeCallCoordinator?.close() }
+    val latestCallCoordinator = rememberUpdatedState(activeCallCoordinator)
+    DisposableEffect(Unit) {
+        onDispose {
+            latestCallCoordinator.value?.close()
+            ZiruliCallForegroundService.stop(context)
+        }
     }
 
     fun beginOutgoingCall(type: String) {
@@ -255,13 +259,16 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
                     onState = { value -> Handler(Looper.getMainLooper()).post { callStatus = value } }
                 )
                 activeCallCoordinator = coordinator
+                ZiruliCallForegroundService.start(context, type == "video")
                 coordinator.startOutgoing(peerId)
                 coordinator.close()
+                ZiruliCallForegroundService.stop(context)
                 activeCallCoordinator = null
                 remoteVideoTrack = null
                 callStatus = ""
             } catch (e: Exception) {
                 activeCallCoordinator?.close()
+                ZiruliCallForegroundService.stop(context)
                 activeCallCoordinator = null
                 remoteVideoTrack = null
                 callStatus = ""
@@ -293,6 +300,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
                     onState = { value -> Handler(Looper.getMainLooper()).post { callStatus = value } }
                 )
                 activeCallCoordinator = coordinator
+                ZiruliCallForegroundService.start(context, call.type == "video")
                 coordinator.acceptIncoming(call)
                 coordinator.close()
                 activeCallCoordinator = null
@@ -768,6 +776,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
                 remoteVideoTrack = remoteVideoTrack,
                 onHangUp = {
                     activeCallCoordinator?.close()
+                    ZiruliCallForegroundService.stop(context)
                     activeCallCoordinator = null
                     remoteVideoTrack = null
                     callStatus = ""
