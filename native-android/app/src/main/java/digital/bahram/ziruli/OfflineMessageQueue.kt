@@ -36,9 +36,9 @@ class OfflineMessageQueue(context: Context, userId: String) {
         }
         // One-time migration of older local-only plaintext queue data into encrypted storage.
         val legacy = prefs.getString(legacyKey, null) ?: return emptyList()
-        val migrated = runCatching { parse(legacy) }.getOrDefault(emptyList())
-        if (migrated.isNotEmpty()) save(migrated)
-        prefs.edit().remove(legacyKey).commit()
+        val migrated = parse(legacy)
+        save(migrated)
+        check(prefs.edit().remove(legacyKey).commit()) { "پاک‌سازی صف قدیمی پس از رمزگذاری ناموفق بود." }
         return migrated
     }
 
