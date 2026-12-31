@@ -30,6 +30,7 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private var pendingOAuthUrl by mutableStateOf<String?>(null)
+    private var passwordResetToken by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -56,9 +57,12 @@ class MainActivity : ComponentActivity() {
                 if (callback != null) {
                     pendingOAuthUrl = null
                     try {
-                        val session = withContext(Dispatchers.IO) { authClient.completeGoogleOAuth(callback) }
+                        val callbackUri = Uri.parse(callback)
+                        val isRecovery = callbackUri.getQueryParameter("type") == "recovery" || callbackUri.getQueryParameter("token_hash") != null
+                        val session = withContext(Dispatchers.IO) { if (isRecovery) authClient.completePasswordRecovery(callback) else authClient.completeGoogleOAuth(callback) }
                         accessToken = session.accessToken
                         userId = session.userId
+                        if (isRecovery) passwordResetToken = session.accessToken
                         authError = ""
                     } catch (error: Exception) {
                         authError = error.message ?: "ورود با گوگل ناموفق بود."
@@ -92,6 +96,7 @@ class MainActivity : ComponentActivity() {
                 MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF00A878), background = Color(0xFF080B0A), surface = Color(0xFF101513), onBackground = Color.White, onSurface = Color.White)) {
                     when {
                         restoring -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                        passwordResetToken != null -> PasswordResetScreen(client = authClient, accessToken = passwordResetToken!!, onComplete = { passwordResetToken = null; authError = "" }, onCancel = { passwordResetToken = null })
                         accessToken.isNotBlank() && userId.isNotBlank() -> ChatHomeScreen(
                             userId = userId, accessToken = accessToken,
                             onSignOut = {
