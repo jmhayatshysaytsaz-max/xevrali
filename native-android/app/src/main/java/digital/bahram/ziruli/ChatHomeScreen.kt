@@ -86,7 +86,19 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     var pendingMessages by remember(userId) { mutableStateOf(offlineQueue.load()) }
     var internetAvailable by remember { mutableStateOf(false) }
     var privacySettings by remember { mutableStateOf(ZiruliPrivacySettings()) }
+    var profileFullName by remember { mutableStateOf("") }
+    var profileBio by remember { mutableStateOf("") }
     val privacyClient = remember(accessToken) { PrivacyAndReportsClient(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, accessToken) }
+    val profileAvatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            try {
+                val mime = context.contentResolver.getType(uri) ?: throw IllegalStateException("نوع تصویر مشخص نیست.")
+                val bytes = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: throw IllegalStateException("خواندن تصویر ممکن نشد.") }
+                withContext(Dispatchers.IO) { privacyClient.uploadOwnAvatar(userId, mime, bytes) }
+                status = "تصویر پروفایل بارگذاری شد."
+            } catch (e: Exception) { status = e.message ?: "تغییر تصویر پروفایل ناموفق بود." }
+        }
+    }
 
     val saveAttachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
         val item = savingAttachment
@@ -161,6 +173,8 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
         catch (e: Exception) { status = e.message ?: "دریافت شناسه کاربری ناموفق بود" }
         try { privacySettings = withContext(Dispatchers.IO) { privacyClient.loadPrivacy(userId) } }
         catch (e: Exception) { status = e.message ?: "دریافت تنظیمات حریم خصوصی ناموفق بود" }
+        try { val profile = withContext(Dispatchers.IO) { privacyClient.loadOwnProfile(userId) }; profileFullName = profile.first; profileBio = profile.second }
+        catch (e: Exception) { status = e.message ?: "دریافت اطلاعات حساب ناموفق بود" }
     }
     LaunchedEffect(selected?.id, accessToken) {
         val current = selected
@@ -193,6 +207,12 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                 Text("شناسه کاربری من", color = Color(0xFF9FE3C8))
                 Text(if (myPublicCode.isBlank()) "در حال دریافت شناسه…" else myPublicCode, color = Color.White, style = MaterialTheme.typography.headlineSmall)
                 Text("برای شروع گفت‌وگوی خصوصی، شناسه ۸ رقمی مخاطب را وارد کن.", color = Color.LightGray)
+
+                Text("حساب کاربری", color = Color(0xFF9FE3C8), modifier = Modifier.padding(top = 12.dp))
+                OutlinedTextField(value = profileFullName, onValueChange = { profileFullName = it }, modifier = Modifier.fillMaxWidth(), label = { Text("نام نمایشی") }, singleLine = true)
+                OutlinedTextField(value = profileBio, onValueChange = { profileBio = it }, modifier = Modifier.fillMaxWidth(), label = { Text("معرفی کوتاه") }, minLines = 2)
+                Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { privacyClient.updateOwnProfile(userId, profileFullName, profileBio) }; status = "اطلاعات حساب ذخیره شد." } catch (e: Exception) { status = e.message ?: "ذخیره اطلاعات حساب ناموفق بود." } } }) { Text("ذخیره اطلاعات حساب") }
+                Button(onClick = { profileAvatarPicker.launch(arrayOf("image/jpeg", "image/png", "image/webp")) }) { Text("تغییر تصویر پروفایل") }
                 Text("حریم خصوصی", color = Color(0xFF9FE3C8), modifier = Modifier.padding(top = 12.dp))
                 @Suppress("UNUSED_VARIABLE")
                 val privacyChoices = listOf("everyone", "contacts", "nobody")
