@@ -54,6 +54,9 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
     var selected by remember { mutableStateOf<ZiruliConversation?>(null) }
     var draft by remember { mutableStateOf("") }
     var conversationSearch by remember { mutableStateOf("") }
+    var globalSearchQuery by remember { mutableStateOf("") }
+    var globalSearchResults by remember { mutableStateOf<List<ZiruliSearchResult>>(emptyList()) }
+    var globalSearchBusy by remember { mutableStateOf(false) }
     var messageSearch by remember { mutableStateOf("") }
     var editingMessageId by remember { mutableStateOf<String?>(null) }
     var editDraft by remember { mutableStateOf("") }
@@ -455,10 +458,60 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
         if (selected == null) {
             Text("گفتگوهای من", color = Color.White, modifier = Modifier.padding(vertical = 12.dp))
             OutlinedTextField(
+                value = globalSearchQuery,
+                onValueChange = { globalSearchQuery = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("جست‌وجوی همه‌جانبه: پیام، مخاطب، گروه و فایل") },
+                singleLine = true
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = {
+                        val query = globalSearchQuery.trim()
+                        if (query.length >= 2) scope.launch {
+                            globalSearchBusy = true
+                            try {
+                                globalSearchResults = withContext(Dispatchers.IO) { client.searchAccount(userId, query) }
+                                status = if (globalSearchResults.isEmpty()) "نتیجه‌ای برای این جست‌وجو پیدا نشد." else "${globalSearchResults.size} نتیجه پیدا شد."
+                            } catch (e: Exception) {
+                                status = e.message ?: "جست‌وجو ناموفق بود."
+                                globalSearchResults = emptyList()
+                            } finally { globalSearchBusy = false }
+                        }
+                    },
+                    enabled = !globalSearchBusy && globalSearchQuery.trim().length >= 2
+                ) { Text(if (globalSearchBusy) "در حال جست‌وجو…" else "جست‌وجو") }
+                TextButton(onClick = { globalSearchQuery = ""; globalSearchResults = emptyList(); status = "" }) { Text("پاک‌کردن") }
+            }
+            if (globalSearchResults.isNotEmpty()) {
+                Text("نتایج جست‌وجو", color = Color(0xFF00B887), style = MaterialTheme.typography.titleSmall)
+                globalSearchResults.forEach { result ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable {
+                            val target = conversations.firstOrNull { it.id == result.conversationId }
+                            if (target != null) {
+                                selected = target
+                                conversationPage = ""
+                                messageSearch = ""
+                                refreshMessages(target)
+                            }
+                        }.padding(vertical = 7.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(when (result.kind) { "person" -> "👤"; "group" -> "👥"; "file" -> "📎"; else -> "💬" }, color = Color(0xFF00B887))
+                        Column(Modifier.weight(1f)) {
+                            Text(result.title, color = Color.White, maxLines = 2)
+                            Text(result.detail, color = Color.LightGray, style = MaterialTheme.typography.labelSmall, maxLines = 2)
+                        }
+                    }
+                    Divider(color = Color.DarkGray)
+                }
+            }
+            OutlinedTextField(
                 value = conversationSearch,
                 onValueChange = { conversationSearch = it },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("جست‌وجوی گفتگوها") },
+                label = { Text("فیلتر سریع فهرست گفتگوها") },
                 singleLine = true
             )
             Button(onClick = { refreshConversations() }, enabled = !busy) { Text("به‌روزرسانی") }
