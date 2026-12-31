@@ -158,6 +158,33 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             check(response.isSuccessful) { "ویرایش اطلاعات گروه ناموفق بود (${response.code}). $raw" }
         }
     }
+
+    fun updateGroupAvatar(conversationId: String, userId: String, mimeType: String, bytes: ByteArray) {
+        require(mimeType in setOf("image/jpeg", "image/png", "image/webp")) { "تصویر گروه باید JPG، PNG یا WebP باشد." }
+        require(bytes.isNotEmpty() && bytes.size <= 5 * 1024 * 1024) { "حجم تصویر گروه باید حداکثر ۵ مگابایت باشد." }
+        val extension = when (mimeType) { "image/png" -> "png"; "image/webp" -> "webp"; else -> "jpg" }
+        val objectPath = "$conversationId/$userId/group_avatar_${System.currentTimeMillis()}.$extension"
+        val upload = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/storage/v1/object/ziruli-media/$objectPath"))
+            .header("Content-Type", mimeType)
+            .header("x-upsert", "false")
+            .post(bytes.toRequestBody(mimeType.toMediaType()))
+            .build()
+        http.newCall(upload).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "بارگذاری تصویر گروه ناموفق بود (${response.code}). $raw" }
+        }
+        val payload = JSONObject().put("avatar_path", objectPath).put("updated_at", nowIsoUtc())
+        val update = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/conversations?id=eq.$conversationId"))
+            .header("Content-Type", "application/json")
+            .header("Prefer", "return=minimal")
+            .patch(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        http.newCall(update).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "ثبت تصویر گروه ناموفق بود (${response.code}). $raw" }
+        }
+    }
+
     fun revokeConversationInvites(conversationId: String) {
         val payload = JSONObject().put("revoked_at", nowIsoUtc()).toString()
         val url = baseUrl.trimEnd('/') + "/rest/v1/conversation_invites?conversation_id=eq.$conversationId&revoked_at=is.null"
