@@ -78,7 +78,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
     var chatTheme by remember { mutableStateOf("default") }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
+    val context = LocalContext.current\n    val callPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->\n        callPermissionGranted = results.values.all { it }\n    }
     val voiceRecorder = remember(context) { VoiceNoteRecorder(context) }
     val downloadRegistry = remember(userId) { DownloadedAttachmentRegistry(context, userId) }
     var downloadedAttachments by remember(userId) { mutableStateOf(downloadRegistry.load()) }
@@ -98,7 +98,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
     var activeCallCoordinator by remember { mutableStateOf<WebRtcCallCoordinator?>(null) }
     var activeCallType by remember { mutableStateOf("audio") }
     var callStatus by remember { mutableStateOf("") }
-    var remoteVideoTrack by remember { mutableStateOf<VideoTrack?>(null) }
+    var remoteVideoTrack by remember { mutableStateOf<VideoTrack?>(null) }\n    var pendingCallPermissionAction by remember { mutableStateOf<String?>(null) }\n    var callPermissionGranted by remember { mutableStateOf<Boolean?>(null) }
     DisposableEffect(voiceRecorder) { onDispose { voiceRecorder.cancel() } }
     val offlineQueue = remember(userId) { OfflineMessageQueue(context, userId) }
     var pendingMessages by remember(userId) { mutableStateOf(offlineQueue.load()) }
@@ -235,7 +235,8 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
         val required = if (type == "video") arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
             else arrayOf(Manifest.permission.RECORD_AUDIO)
         if (required.any { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }) {
-            status = "برای تماس، مجوز میکروفون${if (type == "video") " و دوربین" else ""} را از تنظیمات مجوزهای برنامه فعال کن و دوباره تماس بگیر."
+            pendingCallPermissionAction = "outgoing:$type"
+            callPermissionLauncher.launch(required)
             return
         }
         val conversation = selected
@@ -281,7 +282,8 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
         val required = if (call.type == "video") arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
             else arrayOf(Manifest.permission.RECORD_AUDIO)
         if (required.any { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }) {
-            status = "برای پاسخ به تماس، مجوز میکروفون${if (call.type == "video") " و دوربین" else ""} را فعال کن."
+            pendingCallPermissionAction = "incoming"
+            callPermissionLauncher.launch(required)
             return
         }
         scope.launch {
@@ -313,6 +315,19 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
                 callStatus = ""
                 status = e.message ?: "پاسخ به تماس ناموفق بود."
             }
+        }
+    }
+
+    LaunchedEffect(callPermissionGranted, pendingCallPermissionAction) {
+        val granted = callPermissionGranted
+        val action = pendingCallPermissionAction
+        if (granted != null && action != null) {
+            callPermissionGranted = null
+            pendingCallPermissionAction = null
+            if (granted) {
+                if (action == "incoming") incomingCall?.let { acceptIncomingCall(it) }
+                else if (action.startsWith("outgoing:")) beginOutgoingCall(action.substringAfter(':'))
+            } else status = "مجوز لازم برای تماس داده نشد."
         }
     }
 
