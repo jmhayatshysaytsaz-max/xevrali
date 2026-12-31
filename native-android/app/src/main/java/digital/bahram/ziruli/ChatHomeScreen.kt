@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
@@ -59,6 +60,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     var profileName by remember { mutableStateOf("") }
     var publicCode by remember { mutableStateOf("") }
     var avatarUrl by remember { mutableStateOf<String?>(null) }
+    var avatarBitmap by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     var libraryFiles by remember { mutableStateOf<List<Pair<ZiruliConversation, ZiruliMessage>>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -130,6 +132,13 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
             val path = profile.optString("avatar_path").takeIf { it.isNotBlank() && it != "null" }
             if (path != null) avatarUrl = withContext(Dispatchers.IO) { client.createSignedAttachmentUrl(path) }
         } catch (_: Exception) { }
+    }
+    LaunchedEffect(avatarUrl) {
+        avatarBitmap = withContext(Dispatchers.IO) {
+            runCatching {
+                if (avatarUrl.isNullOrBlank()) null else java.net.URL(avatarUrl).openStream().use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
+            }.getOrNull()
+        }
     }
     LaunchedEffect(selectedTab, conversations) {
         if (selectedTab == 1 && conversations.isNotEmpty()) {
@@ -229,15 +238,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                 else -> {
                     Text("حساب و تنظیمات", color = Color.White, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(vertical = 12.dp))
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        val bitmap = remember(avatarUrl) {
-                            runCatching {
-                                if (avatarUrl.isNullOrBlank()) null else {
-                                    val connection = java.net.URL(avatarUrl).openConnection()
-                                    connection.getInputStream().use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
-                                }
-                            }.getOrNull()
-                        }
-                        if (bitmap != null) Image(bitmap = bitmap, contentDescription = "عکس پروفایل", modifier = Modifier.size(64.dp).clip(CircleShape))
+                        if (avatarBitmap != null) Image(bitmap = avatarBitmap!!, contentDescription = "عکس پروفایل", modifier = Modifier.size(64.dp).clip(CircleShape))
                         else Box(Modifier.size(64.dp).clip(CircleShape).background(Color(0xFF18382D)), contentAlignment = androidx.compose.ui.Alignment.Center) {
                             Text("Z", color = Color(0xFF00B887), style = MaterialTheme.typography.headlineMedium)
                         }
@@ -288,7 +289,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                     Button(onClick = onSignOut) { Text("خروج از حساب") }
                 }
             }
-        } else {t.SpaceBetween) {
+        } else {\n            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(selected!!.title, color = Color.White)
                 Button(onClick = { selected = null; messages = emptyList(); refreshConversations() }) { Text("بازگشت") }
             }
