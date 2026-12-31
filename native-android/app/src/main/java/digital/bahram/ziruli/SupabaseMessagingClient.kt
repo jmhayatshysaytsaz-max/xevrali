@@ -186,8 +186,12 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         rpc("create_group_conversation", JSONObject().put("p_title", title.trim())
             .put("p_kind", "group").put("p_description", ""))
 
-    fun createConversationInvite(conversationId: String): String =
-        rpc("create_conversation_invite", JSONObject().put("p_conversation_id", conversationId))
+    fun createConversationInvite(conversationId: String, expiresInHours: Int? = 168): String {
+        require(expiresInHours == null || expiresInHours in 1..720) { "اعتبار دعوت باید بین ۱ تا ۷۲۰ ساعت باشد." }
+        val payload = JSONObject().put("p_conversation_id", conversationId)
+            .put("p_expires_in_hours", expiresInHours ?: JSONObject.NULL)
+        return rpc("create_conversation_invite", payload)
+    }
 
     fun updateGroupDetails(conversationId: String, title: String, description: String) {
         require(title.trim().length in 2..80) { "نام گروه باید بین ۲ تا ۸۰ نویسه باشد." }
