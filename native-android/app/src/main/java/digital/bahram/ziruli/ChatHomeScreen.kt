@@ -93,7 +93,8 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
     var confirmClearAllDownloads by remember { mutableStateOf(false) }
     var isRecordingVoice by remember { mutableStateOf(false) }
     val callSignaling = remember(accessToken) { CallSignalingClient(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, accessToken) }
-    var incomingCall by remember { mutableStateOf<CallSignalingClient.Call?>(null) }\n    var incomingCallerName by remember { mutableStateOf("کاربر زیورالی") }
+    var incomingCall by remember { mutableStateOf<CallSignalingClient.Call?>(null) }
+    var incomingCallerName by remember { mutableStateOf("کاربر زیورالی") }
     var activeCallCoordinator by remember { mutableStateOf<WebRtcCallCoordinator?>(null) }
     var activeCallType by remember { mutableStateOf("audio") }
     var callStatus by remember { mutableStateOf("") }
