@@ -369,10 +369,11 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         }
     }
 
-    fun setMemberRestrictions(conversationId: String, targetUserId: String, canSendMessages: Boolean, canSendMedia: Boolean, canSendFiles: Boolean, canSendLinks: Boolean) {
+    fun setMemberRestrictions(conversationId: String, targetUserId: String, adminUserId: String, canSendMessages: Boolean, canSendMedia: Boolean, canSendFiles: Boolean, canSendLinks: Boolean) {
         val payload = JSONObject()
             .put("conversation_id", conversationId)
             .put("user_id", targetUserId)
+            .put("restricted_by", adminUserId)
             .put("can_send_messages", canSendMessages)
             .put("can_send_media", canSendMedia)
             .put("can_send_files", canSendFiles)
