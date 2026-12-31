@@ -81,10 +81,14 @@ fun AuthScreen(
                         val result = withContext(Dispatchers.IO) {
                             if (isSignUp) client.signUp(email, password) else client.signIn(email, password)
                         }
+                        // Release the composable's busy state before navigating away.
+                        // onAuthenticated switches to ChatHomeScreen and removes this screen.
+                        busy = false
                         onAuthenticated(result)
                     } catch (error: Exception) {
                         message = error.message ?: "درخواست ناموفق بود."
-                    } finally { busy = false }
+                        busy = false
+                    }
                 }
             },
             enabled = !busy && email.contains("@") && password.length >= 6,
