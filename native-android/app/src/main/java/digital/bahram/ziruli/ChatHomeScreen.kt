@@ -68,6 +68,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var showMoreOptions by remember { mutableStateOf(false) }
     var showCreateActions by remember { mutableStateOf(false) }
+    var conversationSearch by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val localMessageCache = remember(context) { ZiruliLocalMessageCache(context) }
@@ -400,6 +401,22 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                 Text("گفتگوها", color = Color.White, style = MaterialTheme.typography.titleMedium)
                 Button(onClick = { refreshConversations() }, enabled = !busy) { Text("تازه‌سازی") }
             }
+            OutlinedTextField(
+                value = conversationSearch,
+                onValueChange = { conversationSearch = it },
+                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                label = { Text("جست‌وجو در گفتگوها") },
+                singleLine = true
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(if (isOnline && realtimeConnected) "● متصل" else if (isOnline) "● اینترنت فعال؛ اتصال پیام‌رسان…" else "● آفلاین",
+                    color = if (isOnline && realtimeConnected) Color(0xFF00C58A) else Color(0xFFFFB45C),
+                    style = MaterialTheme.typography.labelSmall)
+                Text("${conversations.size} گفتگو", color = Color(0xFF9AB5A9), style = MaterialTheme.typography.labelSmall)
+            }
             Button(onClick = { showCreateActions = !showCreateActions }, modifier = Modifier.fillMaxWidth()) {
                 Text(if (showCreateActions) "بستن گزینه‌های ساخت" else "＋ گفتگوی جدید، گروه یا کد دعوت")
             }
@@ -448,7 +465,18 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
             }, enabled = inviteCode.isNotBlank() && !busy) { Text("پیوستن به گروه") }
             }
             LazyColumn(Modifier.weight(1f)) {
-                items(conversations, key = { it.id }) { conversation ->
+                if (conversations.isEmpty()) {
+                    item {
+                        Text("هنوز گفتگویی نداری. از گزینهٔ بالا گفتگوی خصوصی یا گروه بساز.",
+                            color = Color(0xFF9AB5A9), modifier = Modifier.fillMaxWidth().padding(24.dp))
+                    }
+                } else if (conversations.none { it.title.contains(conversationSearch.trim(), ignoreCase = true) || it.kind.contains(conversationSearch.trim(), ignoreCase = true) }) {
+                    item {
+                        Text("گفتگویی با این عبارت پیدا نشد.",
+                            color = Color(0xFF9AB5A9), modifier = Modifier.fillMaxWidth().padding(24.dp))
+                    }
+                }
+                items(conversations.filter { it.title.contains(conversationSearch.trim(), ignoreCase = true) || it.kind.contains(conversationSearch.trim(), ignoreCase = true) }, key = { it.id }) { conversation ->
                     Surface(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
                             .clickable { selected = conversation; refreshMessages(conversation) },
