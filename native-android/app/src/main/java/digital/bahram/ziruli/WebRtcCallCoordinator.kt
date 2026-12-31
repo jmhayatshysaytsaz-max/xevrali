@@ -62,20 +62,22 @@ class WebRtcCallCoordinator(
     suspend fun startOutgoing(calleeId: String): String {
         onState("در حال آماده‌سازی تماس…")
         val offer = engine.createOffer()
-        val id = withContext(Dispatchers.IO) { signaling.startCall(
-            conversationId = conversationId,
-            callerId = userId,
-            calleeId = calleeId,
-            type = callType,
-            offer = JSONObject().put("type", offer.type.canonicalForm()).put("sdp", offer.description)
-        )
+        val id = withContext(Dispatchers.IO) {
+            signaling.startCall(
+                conversationId = conversationId,
+                callerId = userId,
+                calleeId = calleeId,
+                type = callType,
+                offer = JSONObject().put("type", offer.type.canonicalForm()).put("sdp", offer.description)
+            )
+        }
         callId = id
         flushQueuedCandidates(id)
         onState("در حال تماس با مخاطب…")
         val deadline = System.currentTimeMillis() + 45_000L
         while (!stopped.get()) {
             if (System.currentTimeMillis() >= deadline) {
-                runCatching { signaling.setCallStatus(id, "ended") }
+                withContext(Dispatchers.IO) { runCatching { signaling.setCallStatus(id, "ended") } }
                 throw IllegalStateException("مخاطب به تماس پاسخ نداد.")
             }
             val call = withContext(Dispatchers.IO) { signaling.getCall(id) }
@@ -100,10 +102,12 @@ class WebRtcCallCoordinator(
         callId = call.id
         engine.setRemoteDescription(SessionDescription.Type.OFFER, call.offer.getString("sdp"))
         val answer = engine.createAnswer()
-        signaling.acceptCall(
-            call.id,
-            JSONObject().put("type", answer.type.canonicalForm()).put("sdp", answer.description)
-        )
+        withContext(Dispatchers.IO) {
+            signaling.acceptCall(
+                call.id,
+                JSONObject().put("type", answer.type.canonicalForm()).put("sdp", answer.description)
+            )
+        }
         flushQueuedCandidates(call.id)
         onState("تماس برقرار شد")
         exchangeRemoteCandidates(call.id)
@@ -117,16 +121,18 @@ class WebRtcCallCoordinator(
     }
 
     private fun publishCandidate(id: String, candidate: RtcIceCandidate) {
-        runCatching {
-            signaling.addIceCandidate(
-                id,
-                userId,
-                JSONObject()
-                    .put("sdp_mid", candidate.sdpMid)
-                    .put("sdp_mline_index", candidate.sdpMLineIndex)
-                    .put("candidate", candidate.sdp)
-            )
-        }.onFailure { onState("ارسال اطلاعات شبکه تماس ناموفق بود: ${it.message ?: "خطای شبکه"}") }
+        thread(name = "ZiruliIceUpload", isDaemon = true) {
+            runCatching {
+                signaling.addIceCandidate(
+                    id,
+                    userId,
+                    JSONObject()
+                        .put("sdp_mid", candidate.sdpMid)
+                        .put("sdp_mline_index", candidate.sdpMLineIndex)
+                        .put("candidate", candidate.sdp)
+                )
+            }.onFailure { onState("ارسال اطلاعات شبکه تماس ناموفق بود: ${it.message ?: "خطای شبکه"}") }
+        }
     }
 
     private suspend fun exchangeRemoteCandidates(id: String) {
