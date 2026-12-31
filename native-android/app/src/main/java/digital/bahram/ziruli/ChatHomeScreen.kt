@@ -153,6 +153,8 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
     }
     val offlineQueue = remember(userId) { OfflineMessageQueue(context, userId) }
     var pendingMessages by remember(userId) { mutableStateOf(offlineQueue.load()) }
+    val offlineAttachmentQueue = remember(userId) { OfflineAttachmentQueue(context, userId) }
+    var pendingAttachments by remember(userId) { mutableStateOf(offlineAttachmentQueue.load()) }
     var internetAvailable by remember { mutableStateOf(false) }
     var privacySettings by remember { mutableStateOf(ZiruliPrivacySettings()) }
     var profileFullName by remember { mutableStateOf("") }
@@ -204,12 +206,18 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
                         context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                             ?: throw IllegalStateException("خواندن فایل ممکن نشد.")
                     }
-                    withContext(Dispatchers.IO) { client.sendAttachment(target.id, userId, fileName, mimeType, bytes) }
-                    val refreshed = withContext(Dispatchers.IO) { client.loadMessages(target.id) }
-                    messages = refreshed
-                    try { withContext(Dispatchers.IO) { client.markMessagesRead(refreshed, userId) } }
-                    catch (_: Exception) { }
-                    status = "فایل ارسال شد."
+                    if (!hasValidatedInternet()) {
+                        withContext(Dispatchers.IO) { offlineAttachmentQueue.add(target.id, fileName, mimeType, "file", bytes) }
+                        pendingAttachments = offlineAttachmentQueue.load()
+                        status = "فایل رمزگذاری‌شده فقط روی گوشی در صف ماند؛ ارسال نشد."
+                    } else {
+                        withContext(Dispatchers.IO) { client.sendAttachment(target.id, userId, fileName, mimeType, bytes) }
+                        val refreshed = withContext(Dispatchers.IO) { client.loadMessages(target.id) }
+                        messages = refreshed
+                        try { withContext(Dispatchers.IO) { client.markMessagesRead(refreshed, userId) } }
+                        catch (_: Exception) { }
+                        status = "فایل ارسال شد."
+                    }
                 } catch (e: Exception) { status = e.message ?: "ارسال فایل ناموفق بود" }
             }
         }
@@ -816,10 +824,37 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
                     }
                 }
             }
+            pendingAttachments.filter { it.conversationId == selected!!.id }.forEach { pending ->
+                Column(Modifier.fillMaxWidth().padding(vertical = 5.dp).background(Color(0xFF351719), RoundedCornerShape(16.dp)).padding(12.dp)) {
+                    Text(pending.fileName, color = Color.White)
+                    Text("پیوست ارسال نشد — فایل رمزگذاری‌شده فقط روی این گوشی است", color = Color(0xFFFF7777))
+                    if (internetAvailable) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = {
+                                scope.launch {
+                                    try {
+                                        val bytes = withContext(Dispatchers.IO) { offlineAttachmentQueue.read(pending) }
+                                        withContext(Dispatchers.IO) { client.sendAttachment(pending.conversationId, userId, pending.fileName, pending.mimeType, bytes, pending.messageType) }
+                                        withContext(Dispatchers.IO) { offlineAttachmentQueue.remove(pending.id) }
+                                        pendingAttachments = offlineAttachmentQueue.load()
+                                        refreshMessages(selected!!)
+                                        status = "پیوست با انتخاب خودت ارسال شد."
+                                    } catch (e: Exception) { status = e.message ?: "ارسال مجدد پیوست ناموفق بود." }
+                                }
+                            }) { Text("ارسال مجدد") }
+                            Button(onClick = {
+                                offlineAttachmentQueue.remove(pending.id)
+                                pendingAttachments = offlineAttachmentQueue.load()
+                                status = "پیوست محلی لغو و از صف حذف شد."
+                            }) { Text("لغو ارسال") }
+                        }
+                    }
+                }
+            }
             Row(Modifier.fillMaxWidth()) {
                 OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f),
                     label = { Text("پیام") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text))
-                Button(onClick = { if (!isRecordingVoice) { if (!hasValidatedInternet()) status = "برای ارسال پیام صوتی ابتدا اینترنت را وصل کن."; else try { voiceRecorder.start(); isRecordingVoice = true; status = "در حال ضبط پیام صوتی…"; } catch (e: Exception) { status = e.message ?: "شروع ضبط صدا ناموفق بود." } } else { scope.launch { try { val file = withContext(Dispatchers.IO) { voiceRecorder.stop() }; isRecordingVoice = false; val bytes = withContext(Dispatchers.IO) { file.readBytes() }; val target = selected ?: throw IllegalStateException("گفت‌وگو انتخاب نشده است."); withContext(Dispatchers.IO) { client.sendAttachment(target.id, userId, file.name, "audio/mp4", bytes, "voice") }; file.delete(); refreshMessages(target); status = "پیام صوتی ارسال شد." } catch (e: Exception) { isRecordingVoice = false; status = e.message ?: "ارسال پیام صوتی ناموفق بود." } } } }) { Text(if (isRecordingVoice) "پایان ضبط" else "ضبط صدا") }
+                Button(onClick = { if (!isRecordingVoice) { if (!hasValidatedInternet()) status = "برای ارسال پیام صوتی ابتدا اینترنت را وصل کن."; else try { voiceRecorder.start(); isRecordingVoice = true; status = "در حال ضبط پیام صوتی…"; } catch (e: Exception) { status = e.message ?: "شروع ضبط صدا ناموفق بود." } } else { scope.launch { try { val file = withContext(Dispatchers.IO) { voiceRecorder.stop() }; isRecordingVoice = false; val bytes = withContext(Dispatchers.IO) { file.readBytes() }; val target = selected ?: throw IllegalStateException("گفت‌وگو انتخاب نشده است."); if (!hasValidatedInternet()) { withContext(Dispatchers.IO) { offlineAttachmentQueue.add(target.id, file.name, "audio/mp4", "voice", bytes) }; pendingAttachments = offlineAttachmentQueue.load(); status = "پیام صوتی رمزگذاری‌شده در صف محلی ماند؛ ارسال نشد." } else { withContext(Dispatchers.IO) { client.sendAttachment(target.id, userId, file.name, "audio/mp4", bytes, "voice") }; refreshMessages(target); status = "پیام صوتی ارسال شد." }; file.delete() } catch (e: Exception) { isRecordingVoice = false; status = e.message ?: "ارسال پیام صوتی ناموفق بود." } } } }) { Text(if (isRecordingVoice) "پایان ضبط" else "ضبط صدا") }
                 Button(onClick = { attachmentPicker.launch(arrayOf("*/*")) }) { Text("پیوست") }
                 Button(onClick = {
                     val target = selected ?: return@Button
