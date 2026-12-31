@@ -20,7 +20,7 @@ class ZiruliCallForegroundService : Service() {
                 "تماس‌های زیورالی",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "اعلان تماس فعال زیورالی"
+                setDescription("اعلان تماس فعال زیورالی")
                 setShowBadge(false)
             }
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
