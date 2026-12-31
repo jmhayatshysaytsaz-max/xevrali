@@ -327,10 +327,13 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             }
         }
         if (members.isEmpty()) return emptyList()
-        val ids = members.map { it.first }.joinToString(",")
-        val profilesUrl = baseUrl.trimEnd('/') + "/rest/v1/profiles?select=id,handle,full_name,avatar_path,bio&id=in.($ids)"
-        val profilesReq = auth(Request.Builder().url(profilesUrl)).get().build()
-        val profiles = http.newCall(profilesReq).execute().use { response ->
+        val profileIds = JSONArray().apply { members.forEach { put(it.first) } }
+        val profilePayload = JSONObject().put("p_profile_ids", profileIds)
+        val profilesRequest = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/rpc/get_ziruli_profiles"))
+            .header("Content-Type", "application/json")
+            .post(profilePayload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        val profiles = http.newCall(profilesRequest).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             check(response.isSuccessful) { "دریافت پروفایل اعضا ناموفق بود (${response.code}). $raw" }
             val rows = JSONArray(raw)
