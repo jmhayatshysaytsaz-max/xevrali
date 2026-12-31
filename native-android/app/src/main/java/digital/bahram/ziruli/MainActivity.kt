@@ -55,7 +55,6 @@ class MainActivity : ComponentActivity() {
             manager.createNotificationChannel(privateChannel)
         }
         pendingOAuthUrl = intent?.dataString
-        val prefs = getSharedPreferences("ziruli_session", MODE_PRIVATE)
         val authClient = SupabaseAuthClient(applicationContext)
         setContent {
             val scope = rememberCoroutineScope()
@@ -132,7 +131,7 @@ class MainActivity : ComponentActivity() {
                                     try {
                                         withContext(Dispatchers.IO) { authClient.signOut(tokenToRevoke) }
                                     } catch (_: Exception) {
-                                        prefs.edit().clear().apply()
+                                        authClient.clearSession()
                                     }
                                     accessToken = ""
                                     userId = ""
