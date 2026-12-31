@@ -48,9 +48,9 @@ class ZiruliEncryptedSessionStore(context: Context) {
         legacyPrefs.edit().clear().apply()
     }
 
-    private fun migrateLegacySession() = synchronized(lock) {
+    private fun migrateLegacySession(): Unit = synchronized(lock) {
         val legacy = legacyPrefs.all
-        if (legacy.isEmpty()) return
+        if (legacy.isEmpty()) return@synchronized
         val current = readValues()
         legacy.forEach { (key, value) ->
             if (value is String && !current.has(key)) current.put(key, value)
