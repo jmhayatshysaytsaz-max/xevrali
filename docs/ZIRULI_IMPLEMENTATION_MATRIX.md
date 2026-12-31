@@ -216,3 +216,12 @@ Do not mark a checkbox complete without code evidence and a corresponding test o
 - Optional TURN relay values can be supplied as Gradle properties: TURN_URL, TURN_USERNAME and TURN_PASSWORD. No TURN service or credentials have been provisioned; STUN-only calls may fail on restrictive carrier NATs.
 - No FCM project/credentials are configured, so incoming calls are surfaced by foreground in-app polling only; background/terminated-app ringing is not yet implemented. The foreground service is intended to keep an already active call alive when the app is backgrounded, but that behavior has not been device-tested.
 - Current HEAD has not been compiled after the WebRTC integration. No physical Galaxy A15 test or two-account call test has been performed. Do not mark call acceptance complete until build and real-device tests pass.
+
+
+## Implementation log — call networking hardening (2026-12-31)
+
+- Added an Android call-network monitor that observes validated connectivity, Wi-Fi/cellular/VPN transport, metered status and OS-reported upstream/downstream bandwidth estimates while a call is active. Network changes and constrained-link estimates are surfaced in the call status.
+- Added support for multiple TURN/TURNS endpoints, including provider-supplied TCP/TLS URI parameters, while retaining the legacy single `TURN_URL` property.
+- Added configurable relay-only diagnostic mode (`TURN_ONLY=true`) and a small ICE candidate pool. Normal operation remains `TURN_ONLY=false` so direct ICE paths remain available with TURN fallback.
+- Added `docs/ZIRULI_CALL_NETWORK_SETUP.md` with safe Gradle/CI secret handling and a provider setup/validation checklist.
+- Not completed: provisioning a real TURN service and credentials. No provider account/secret or relay hostname was available; no public/anonymous TURN credentials were inserted. Calls on restrictive carrier NATs remain unverified until a real relay is configured and two-device tests pass. Network monitor bandwidth values are Android estimates, not measured packet loss/jitter. Network-change reporting is implemented, but negotiated ICE restart/re-offer after a hard network switch is not yet implemented. FCM background/terminated incoming-call delivery remains separate and incomplete.
