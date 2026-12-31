@@ -63,6 +63,56 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         }
     }
 
+    fun loadMyProfile(userId: String): JSONObject {
+        val url = baseUrl.trimEnd('/') + "/rest/v1/profiles?select=full_name,handle,public_code,avatar_path&id=eq.$userId"
+        val req = auth(Request.Builder().url(url)).get().build()
+        http.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "دریافت پروفایل ناموفق بود (${response.code}). $raw" }
+            val rows = JSONArray(raw)
+            return rows.optJSONObject(0) ?: JSONObject()
+        }
+    }
+
+    fun updateMyProfileName(fullName: String) {
+        require(fullName.trim().isNotEmpty()) { "نام نمایشی را وارد کن." }
+        val payload = JSONObject().put("full_name", fullName.trim()).toString()
+        val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/profiles?id=eq.${URLEncoder.encode("", "UTF-8")}"))
+        val body = payload.toRequestBody("application/json; charset=utf-8".toMediaType())
+        // The authenticated profile row is selected by its own user id through auth.uid() RLS.
+        val update = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/profiles"))
+            .header("Content-Type", "application/json")
+            .header("Prefer", "return=minimal")
+            .patch(body).build()
+        http.newCall(update).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "ذخیره نام پروفایل ناموفق بود (${response.code}). $raw" }
+        }
+    }
+
+    fun uploadProfileAvatar(userId: String, bytes: ByteArray): String {
+        require(bytes.isNotEmpty() && bytes.size <= 5 * 1024 * 1024) { "عکس باید کمتر از ۵ مگابایت باشد." }
+        val objectPath = "profiles/$userId/avatar_${System.currentTimeMillis()}.jpg"
+        val upload = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/storage/v1/object/ziruli-media/$objectPath"))
+            .header("Content-Type", "image/jpeg")
+            .header("x-upsert", "true")
+            .post(bytes.toRequestBody("image/jpeg".toMediaType())).build()
+        http.newCall(upload).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "بارگذاری عکس پروفایل ناموفق بود (${response.code}). $raw" }
+        }
+        val payload = JSONObject().put("avatar_path", objectPath).toString()
+        val update = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/profiles?id=eq.$userId"))
+            .header("Content-Type", "application/json")
+            .header("Prefer", "return=minimal")
+            .patch(payload.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+        http.newCall(update).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "ذخیره عکس پروفایل ناموفق بود (${response.code}). $raw" }
+        }
+        return createSignedAttachmentUrl(objectPath)
+    }
+
     fun loadMyHandle(userId: String): String? {
         val url = baseUrl.trimEnd('/') + "/rest/v1/profiles?select=handle&id=eq.$userId"
         val req = auth(Request.Builder().url(url)).get().build()
