@@ -209,6 +209,19 @@ class ZiruliRealtimeTransport(
             .put("message_id", messageId).put("receiver_id", receiverId))
     }
 
+    /** Relays ephemeral call signaling only inside an authenticated private conversation channel. */
+    fun sendCallSignal(conversationId: String, eventName: String, payload: JSONObject): Boolean {
+        val allowedEvents = setOf(
+            "ziruli_call_offer", "ziruli_call_answer", "ziruli_call_ice",
+            "ziruli_call_end", "ziruli_call_reject", "ziruli_call_busy"
+        )
+        if (eventName !in allowedEvents) return false
+        val channelTopic = topic(conversationId)
+        if (!isConnected || !joinedTopics.contains(channelTopic)) return false
+        val safePayload = JSONObject(payload.toString()).put("conversation_id", conversationId)
+        return sendBroadcast(channelTopic, eventName, safePayload)
+    }
+
     private fun sendAttachment(message: ZiruliMessage, conversationId: String, channelTopic: String): Boolean {
         val file = File(message.attachmentPath ?: return false)
         if (!file.isFile || file.length() <= 0L || file.length() > 20L * 1024L * 1024L) return false
