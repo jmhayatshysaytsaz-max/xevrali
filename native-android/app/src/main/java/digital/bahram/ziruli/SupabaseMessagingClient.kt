@@ -14,7 +14,7 @@ import java.util.TimeZone
 
 data class ZiruliConversation(val id: String, val title: String, val kind: String, val description: String = "")
 data class ZiruliMessage(val id: String, val senderId: String, val body: String, val createdAt: String, val attachmentPath: String? = null, val editedAt: String? = null, val deletedAt: String? = null, val attachmentMimeType: String? = null, val messageType: String = "text", val replyToId: String? = null, val forwardedFromId: String? = null, val deliveredByOthers: Boolean = false, val readByOthers: Boolean = false)
-data class ZiruliProfile(val id: String, val handle: String, val fullName: String, val avatarPath: String?, val bio: String, val role: String = "member")
+data class ZiruliProfile(val id: String, val handle: String, val fullName: String, val avatarPath: String?, val bio: String, val role: String = "member", val bannedAt: String? = null)
 
 class SupabaseMessagingClient(private val baseUrl: String, private val publishableKey: String, private val accessToken: String) {
     private val http = OkHttpClient()
@@ -412,14 +412,14 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
     }
 
     fun loadConversationMembers(conversationId: String): List<ZiruliProfile> {
-        val membersUrl = baseUrl.trimEnd('/') + "/rest/v1/conversation_members?select=user_id,role&conversation_id=eq.$conversationId&order=joined_at.asc"
+        val membersUrl = baseUrl.trimEnd('/') + "/rest/v1/conversation_members?select=user_id,role,banned_at&conversation_id=eq.$conversationId&order=joined_at.asc"
         val membersReq = auth(Request.Builder().url(membersUrl)).get().build()
         val members = http.newCall(membersReq).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             check(response.isSuccessful) { "دریافت اعضای گفتگو ناموفق بود (${response.code}). $raw" }
             val rows = JSONArray(raw)
             (0 until rows.length()).mapNotNull { i ->
-                rows.optJSONObject(i)?.let { it.optString("user_id") to it.optString("role", "member") }
+                rows.optJSONObject(i)?.let { Triple(it.optString("user_id"), it.optString("role", "member"), it.optString("banned_at").takeIf { value -> value.isNotBlank() && value != "null" }) }
             }
         }
         if (members.isEmpty()) return emptyList()
@@ -440,7 +440,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
                 }
             }
         }.associateBy { it.id }
-        return members.mapNotNull { (id, role) -> profiles[id]?.copy(role = role) }
+        return members.mapNotNull { (id, role, bannedAt) -> profiles[id]?.copy(role = role, bannedAt = bannedAt) }
     }
 
     fun setConversationPreference(
