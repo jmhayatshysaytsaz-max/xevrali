@@ -8,6 +8,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.io.IOException
 import java.security.MessageDigest
 import java.security.SecureRandom
 
@@ -86,12 +87,39 @@ class SupabaseAuthClient(context: Context) {
         appContext.getSharedPreferences("ziruli_session", Context.MODE_PRIVATE).edit().clear().apply()
     }
 
+    /**
+     * Restores the existing account. Temporary network/server failures must not
+     * erase the locally stored session or make the user create another account.
+     */
+    fun restoreSession(): AuthResult? {
+        val storedSession = readStoredSession()
+        val prefs = appContext.getSharedPreferences("ziruli_session", Context.MODE_PRIVATE)
+        if (prefs.getString("refresh_token", null).isNullOrBlank()) return storedSession
+        return try {
+            refreshSession()
+        } catch (_: IOException) {
+            // Keep the last known session and let the chat retry when connectivity returns.
+            storedSession
+        }
+    }
+
+    private fun readStoredSession(): AuthResult? {
+        val prefs = appContext.getSharedPreferences("ziruli_session", Context.MODE_PRIVATE)
+        val access = prefs.getString("access_token", null).orEmpty()
+        val userId = prefs.getString("user_id", null).orEmpty()
+        if (access.isBlank() || userId.isBlank()) return null
+        return AuthResult(access, prefs.getString("refresh_token", null).orEmpty(),
+            prefs.getString("email", null).orEmpty(), userId)
+    }
+
     fun refreshSession(): AuthResult? {
         val prefs = appContext.getSharedPreferences("ziruli_session", Context.MODE_PRIVATE)
         val refreshToken = prefs.getString("refresh_token", null) ?: return null
         val baseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
         val publishableKey = BuildConfig.SUPABASE_PUBLISHABLE_KEY
-        if (!baseUrl.startsWith("https://") || publishableKey.isBlank()) return null
+        if (!baseUrl.startsWith("https://") || publishableKey.isBlank()) {
+            throw IOException("تنظیمات اتصال به سرور در دسترس نیست؛ نشست قبلی حفظ شد.")
+        }
         val request = Request.Builder()
             .url("$baseUrl/auth/v1/token?grant_type=refresh_token")
             .header("apikey", publishableKey)
@@ -101,23 +129,34 @@ class SupabaseAuthClient(context: Context) {
         http.newCall(request).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
-                prefs.edit().clear().apply()
-                return null
+                val errorText = raw.lowercase()
+                val invalidRefreshToken = response.code in 400..401 && listOf(
+                    "invalid_grant", "invalid refresh token", "refresh token not found",
+                    "refresh_token_not_found", "refresh token is invalid"
+                ).any { errorText.contains(it) }
+                if (invalidRefreshToken) {
+                    prefs.edit().clear().apply()
+                    return null
+                }
+                throw IOException("فعلاً اتصال به سرور برقرار نشد (${response.code}). نشست قبلی حفظ شد.")
             }
-            val json = JSONObject(raw)
+            val json = try { JSONObject(raw) } catch (error: Exception) {
+                throw IOException("پاسخ سرور قابل خواندن نبود؛ نشست قبلی حفظ شد.", error)
+            }
             val access = json.optString("access_token")
             val newRefresh = json.optString("refresh_token")
             val userId = json.optJSONObject("user")?.optString("id")?.takeIf { it.isNotBlank() }
                 ?: prefs.getString("user_id", "").orEmpty()
             val email = json.optJSONObject("user")?.optString("email")?.takeIf { it.isNotBlank() }
                 ?: prefs.getString("email", "").orEmpty()
-            if (access.isBlank() || userId.isBlank()) return null
+            if (access.isBlank() || userId.isBlank()) {
+                throw IOException("سرور نشست تازه‌ای برنگرداند؛ نشست قبلی حفظ شد.")
+            }
             prefs.edit().putString("access_token", access).putString("refresh_token", newRefresh)
                 .putString("user_id", userId).putString("email", email).apply()
             return AuthResult(access, newRefresh, email, userId)
         }
     }
-
     private fun authenticate(path: String, email: String, password: String): AuthResult {
         val json = requestAuth(path, JSONObject().put("email", email.trim()).put("password", password))
         if (json.optString("access_token").isBlank()) {
