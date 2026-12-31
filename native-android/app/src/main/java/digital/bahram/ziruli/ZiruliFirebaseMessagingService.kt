@@ -17,6 +17,7 @@ class ZiruliFirebaseMessagingService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         super.onMessageReceived(message)
         val data = message.data
+        val isCall = data["kind"] == "call"
         val title = data["title"]?.takeIf { it.isNotBlank() } ?: "زیورالی"
         val body = data["body"]?.takeIf { it.isNotBlank() } ?: "پیام جدید دریافت کردید"
         val conversationId = data["conversation_id"].orEmpty()
@@ -49,7 +50,9 @@ class ZiruliFirebaseMessagingService : FirebaseMessagingService() {
         }
         val notification = builder.setSmallIcon(android.R.drawable.sym_action_chat)
             .setContentTitle(title).setContentText(body).setStyle(android.app.Notification.BigTextStyle().bigText(body))
-            .setContentIntent(pending).setAutoCancel(true)
+            .setContentIntent(pending).setAutoCancel(!isCall)
+            .setCategory(if (isCall) android.app.Notification.CATEGORY_CALL else android.app.Notification.CATEGORY_MESSAGE)
+            .setTimeoutAfter(if (isCall) 55_000L else 0L)
             .setVisibility(if (showOnLockScreen) android.app.Notification.VISIBILITY_PRIVATE else android.app.Notification.VISIBILITY_SECRET)
             .setDefaults(android.app.Notification.DEFAULT_SOUND or android.app.Notification.DEFAULT_VIBRATE)
             .build()
