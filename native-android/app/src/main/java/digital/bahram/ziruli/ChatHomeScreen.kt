@@ -72,6 +72,12 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val voiceRecorder = remember(context) { VoiceNoteRecorder(context) }
+    val downloadRegistry = remember(userId) { DownloadedAttachmentRegistry(context, userId) }
+    var downloadedAttachments by remember(userId) { mutableStateOf(downloadRegistry.load()) }
+    var savingConversationId by remember { mutableStateOf<String?>(null) }
+    var showStorageManager by remember { mutableStateOf(false) }
+    var pendingDeleteDownload by remember { mutableStateOf<DownloadedZiruliAttachment?>(null) }
+    var confirmClearAllDownloads by remember { mutableStateOf(false) }
     var isRecordingVoice by remember { mutableStateOf(false) }
     DisposableEffect(voiceRecorder) { onDispose { voiceRecorder.cancel() } }
     val offlineQueue = remember(userId) { OfflineMessageQueue(context, userId) }
@@ -86,6 +92,9 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
             try {
                 val bytes = withContext(Dispatchers.IO) { client.downloadAttachmentBytes(item.attachmentPath) }
                 withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: throw IllegalStateException("ذخیره فایل در حافظه ممکن نشد.") }
+                runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+                val conversationId = savingConversationId ?: selected?.id ?: ""
+                if (conversationId.isNotBlank()) { downloadRegistry.record(DownloadedZiruliAttachment(uri.toString(), conversationId, item.body, bytes.size.toLong())); downloadedAttachments = downloadRegistry.load() }
                 status = "فایل در محل انتخاب‌شده ذخیره شد."
             } catch (e: Exception) { status = e.message ?: "ذخیره فایل ناموفق بود." }
             finally { savingAttachment = null }
@@ -218,6 +227,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                     }
                 }
                 Button(onClick = { showAbout = true }) { Text("درباره زیورالی") }
+                Button(onClick = { showStorageManager = true; downloadedAttachments = downloadRegistry.load() }) { Text("مدیریت حافظه") }
                 Button(onClick = { showMore = false }) { Text("بستن") }
             }
         }
@@ -364,7 +374,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                                 } else Modifier
                             )
                         )
-                        if (message.attachmentPath != null && message.deletedAt == null) Button(onClick = { savingAttachment = message; saveAttachmentPicker.launch(message.body.ifBlank { "ziruli-file" }) }) { Text("ذخیره فایل") }
+                        if (message.attachmentPath != null && message.deletedAt == null) Button(onClick = { savingAttachment = message; savingConversationId = selected?.id; saveAttachmentPicker.launch(message.body.ifBlank { "ziruli-file" }) }) { Text("ذخیره فایل") }
                         if (message.attachmentPath != null && message.attachmentMimeType?.startsWith("image/") == true && message.deletedAt == null) {
                             MessageImagePreview(
                                 client = client,
