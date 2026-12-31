@@ -1,0 +1,145 @@
+package digital.bahram.ziruli
+
+import android.content.Context
+import kotlinx.coroutines.delay
+import org.json.JSONObject
+import org.webrtc.IceCandidate as RtcIceCandidate
+import org.webrtc.SessionDescription
+import org.webrtc.VideoTrack
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Coordinates SDP negotiation and ICE exchange over the authenticated Supabase signaling API.
+ * The coordinator does not own UI; screens must call close() when the user ends/leaves the call.
+ */
+class WebRtcCallCoordinator(
+    context: Context,
+    private val signaling: CallSignalingClient,
+    private val userId: String,
+    private val conversationId: String,
+    private val callType: String,
+    private val onRemoteVideo: (VideoTrack) -> Unit = {},
+    private val onLocalVideo: (VideoTrack) -> Unit = {},
+    private val onState: (String) -> Unit = {}
+) {
+    private val stopped = AtomicBoolean(false)
+    private var callId: String? = null
+    private val queuedLocalCandidates = mutableListOf<RtcIceCandidate>()
+    private val seenRemoteCandidateIds = mutableSetOf<String>()
+    private val engine = WebRtcCallEngine(
+        context = context,
+        videoEnabled = callType == "video",
+        onLocalIceCandidate = { candidate ->
+            val id = callId
+            if (id == null) synchronized(queuedLocalCandidates) { queuedLocalCandidates.add(candidate) }
+            else publishCandidate(id, candidate)
+        },
+        onRemoteVideoTrack = onRemoteVideo
+    )
+
+    init {
+        require(callType == "audio" || callType == "video")
+        engine.localVideoTrack()?.let(onLocalVideo)
+    }
+
+    suspend fun startOutgoing(calleeId: String): String {
+        onState("در حال آماده‌سازی تماس…")
+        val offer = engine.createOffer()
+        val id = signaling.startCall(
+            conversationId = conversationId,
+            callerId = userId,
+            calleeId = calleeId,
+            type = callType,
+            offer = JSONObject().put("type", offer.type.canonicalForm()).put("sdp", offer.description)
+        )
+        callId = id
+        flushQueuedCandidates(id)
+        onState("در حال تماس با مخاطب…")
+        while (!stopped.get()) {
+            val call = signaling.getCall(id)
+            when (call.status) {
+                "accepted" -> {
+                    val answer = call.answer ?: throw IllegalStateException("پاسخ تماس دریافت نشد.")
+                    engine.setRemoteDescription(SessionDescription.Type.ANSWER, answer.getString("sdp"))
+                    onState("تماس برقرار شد")
+                    exchangeRemoteCandidates(id)
+                    return id
+                }
+                "rejected", "ended", "missed" -> throw IllegalStateException("تماس توسط مخاطب رد یا پایان داده شد.")
+            }
+            delay(900)
+        }
+        throw IllegalStateException("تماس لغو شد.")
+    }
+
+    suspend fun acceptIncoming(call: CallSignalingClient.Call) {
+        require(call.calleeId == userId) { "این تماس برای حساب دیگری است." }
+        require(call.status == "ringing") { "این تماس دیگر فعال نیست." }
+        callId = call.id
+        engine.setRemoteDescription(SessionDescription.Type.OFFER, call.offer.getString("sdp"))
+        val answer = engine.createAnswer()
+        signaling.acceptCall(
+            call.id,
+            JSONObject().put("type", answer.type.canonicalForm()).put("sdp", answer.description)
+        )
+        flushQueuedCandidates(call.id)
+        onState("تماس برقرار شد")
+        exchangeRemoteCandidates(call.id)
+    }
+
+    private fun flushQueuedCandidates(id: String) {
+        val pending = synchronized(queuedLocalCandidates) {
+            queuedLocalCandidates.toList().also { queuedLocalCandidates.clear() }
+        }
+        pending.forEach { publishCandidate(id, it) }
+    }
+
+    private fun publishCandidate(id: String, candidate: RtcIceCandidate) {
+        runCatching {
+            signaling.addIceCandidate(
+                id,
+                userId,
+                JSONObject()
+                    .put("sdp_mid", candidate.sdpMid)
+                    .put("sdp_mline_index", candidate.sdpMLineIndex)
+                    .put("candidate", candidate.sdp)
+            )
+        }.onFailure { onState("ارسال اطلاعات شبکه تماس ناموفق بود: ${it.message ?: "خطای شبکه"}") }
+    }
+
+    private suspend fun exchangeRemoteCandidates(id: String) {
+        while (!stopped.get()) {
+            val call = signaling.getCall(id)
+            if (call.status in setOf("ended", "rejected", "missed")) break
+            val candidates = signaling.loadIceCandidates(id)
+            candidates.filter { it.senderId != userId && seenRemoteCandidateIds.add(it.id) }
+                .forEach { item ->
+                    val json = item.candidate
+                    engine.addRemoteIceCandidate(
+                        RtcIceCandidate(
+                            json.optString("sdp_mid").takeIf { it.isNotBlank() && it != "null" },
+                            json.optInt("sdp_mline_index"),
+                            json.getString("candidate")
+                        )
+                    )
+                }
+            delay(900)
+        }
+        onState("تماس پایان یافت")
+    }
+
+    fun reject(call: CallSignalingClient.Call) {
+        if (call.calleeId == userId && call.status == "ringing") {
+            signaling.setCallStatus(call.id, "rejected")
+        }
+        close()
+    }
+
+    fun close() {
+        if (!stopped.compareAndSet(false, true)) return
+        val id = callId
+        if (id != null) runCatching { signaling.setCallStatus(id, "ended") }
+        engine.close()
+        onState("تماس پایان یافت")
+    }
+}
