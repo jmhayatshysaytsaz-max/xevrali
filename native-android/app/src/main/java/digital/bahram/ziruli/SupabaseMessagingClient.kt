@@ -12,7 +12,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
-data class ZiruliConversation(val id: String, val title: String, val kind: String)
+data class ZiruliConversation(val id: String, val title: String, val kind: String, val description: String = "")
 data class ZiruliMessage(val id: String, val senderId: String, val body: String, val createdAt: String, val attachmentPath: String? = null, val editedAt: String? = null, val deletedAt: String? = null, val attachmentMimeType: String? = null, val messageType: String = "text", val replyToId: String? = null, val forwardedFromId: String? = null, val deliveredByOthers: Boolean = false, val readByOthers: Boolean = false)
 data class ZiruliProfile(val id: String, val handle: String, val fullName: String, val avatarPath: String?, val bio: String, val role: String = "member")
 
@@ -23,7 +23,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         .apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
 
     fun loadConversations(userId: String): List<ZiruliConversation> {
-        val url = baseUrl.trimEnd('/') + "/rest/v1/conversation_members?select=conversation_id,conversations(id,kind,title,last_message_at)&user_id=eq.$userId"
+        val url = baseUrl.trimEnd('/') + "/rest/v1/conversation_members?select=conversation_id,conversations(id,kind,title,description,last_message_at)&user_id=eq.$userId"
         val req = auth(Request.Builder().url(url)).get().build()
         http.newCall(req).execute().use { response ->
             val raw = response.body?.string().orEmpty()
@@ -35,7 +35,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
                 val conversation = rows.optJSONObject(i)?.optJSONObject("conversations") ?: return@mapNotNull null
                 val id = conversation.optString("id")
                 if (id.isBlank() || id in hiddenIds) return@mapNotNull null
-                ZiruliConversation(id, conversation.optString("title").ifBlank { "گفتگوی خصوصی" }, conversation.optString("kind"))
+                ZiruliConversation(id, conversation.optString("title").ifBlank { "گفتگوی خصوصی" }, conversation.optString("kind"), conversation.optString("description"))
             }.sortedByDescending { it.id in favoriteIds }
         }
     }
@@ -143,6 +143,20 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
     fun createConversationInvite(conversationId: String): String =
         rpc("create_conversation_invite", JSONObject().put("p_conversation_id", conversationId))
 
+    fun updateGroupDetails(conversationId: String, title: String, description: String) {
+        require(title.trim().length in 2..80) { "نام گروه باید بین ۲ تا ۸۰ نویسه باشد." }
+        require(description.length <= 500) { "توضیحات گروه حداکثر ۵۰۰ نویسه است." }
+        val payload = JSONObject().put("title", title.trim()).put("description", description.trim()).put("updated_at", nowIsoUtc())
+        val request = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/conversations?id=eq.$conversationId"))
+            .header("Content-Type", "application/json")
+            .header("Prefer", "return=minimal")
+            .patch(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        http.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "ویرایش اطلاعات گروه ناموفق بود (${response.code}). $raw" }
+        }
+    }
     fun revokeConversationInvites(conversationId: String) {
         val payload = JSONObject().put("revoked_at", nowIsoUtc()).toString()
         val url = baseUrl.trimEnd('/') + "/rest/v1/conversation_invites?conversation_id=eq.$conversationId&revoked_at=is.null"
