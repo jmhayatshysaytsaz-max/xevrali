@@ -28,7 +28,8 @@ class WebRtcCallEngine(
     context: Context,
     private val videoEnabled: Boolean,
     private val onLocalIceCandidate: (IceCandidate) -> Unit,
-    private val onRemoteVideoTrack: (VideoTrack) -> Unit
+    private val onRemoteVideoTrack: (VideoTrack) -> Unit,
+    private val onIceState: (PeerConnection.IceConnectionState?) -> Unit = {}
 ) {
     val eglBase: EglBase = EglBase.create()
     private val appContext = context.applicationContext
