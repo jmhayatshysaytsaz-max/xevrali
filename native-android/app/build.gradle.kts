@@ -45,6 +45,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.10.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
     implementation("com.squareup.okhttp3:okhttp:5.3.2")
+    // Matrix Rust Crypto SDK (Apache-2.0): audited E2EE primitives and Olm/Megolm state machine.
+    implementation("org.matrix.rustcomponents:crypto-android:26.12.17")
     implementation("com.google.firebase:firebase-messaging:24.1.1")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("io.github.webrtc-sdk:android:150.7871.10")
