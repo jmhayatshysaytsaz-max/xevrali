@@ -10,6 +10,7 @@ on:
   push:
     branches:
       - feature/ziruli-supabase-online
+      - fix/ziruli-native-account-migration
       - main
     paths:
       - "native-android/**"
