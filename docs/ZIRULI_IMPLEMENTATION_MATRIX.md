@@ -251,3 +251,5 @@ Do not mark a checkbox complete without code evidence and a corresponding test o
 ### Verification status
 - These changes are committed to `feature/ziruli-complete-v1`; they have not yet been compiled or run on a physical Android device.
 - No APK was built. Build and device tests remain deferred until the implementation pass is complete, as requested.
+
+- Follow-up in the same pass: delivery receipts are now recorded separately from read receipts for recent messages in other accessible conversations while the app is foregrounded; opening a conversation records read receipts. This is foreground polling, not an FCM/background delivery guarantee.
