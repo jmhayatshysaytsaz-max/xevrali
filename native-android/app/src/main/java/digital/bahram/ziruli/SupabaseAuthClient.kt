@@ -86,6 +86,15 @@ class SupabaseAuthClient(context: Context) {
         appContext.getSharedPreferences("ziruli_session", Context.MODE_PRIVATE).edit().clear().apply()
     }
 
+    fun cachedSession(): AuthResult? {
+        val prefs = appContext.getSharedPreferences("ziruli_session", Context.MODE_PRIVATE)
+        val access = prefs.getString("access_token", null)?.takeIf { it.isNotBlank() } ?: return null
+        val refresh = prefs.getString("refresh_token", "").orEmpty()
+        val userId = prefs.getString("user_id", "").orEmpty()
+        if (userId.isBlank()) return null
+        return AuthResult(access, refresh, prefs.getString("email", "").orEmpty(), userId)
+    }
+
     fun refreshSession(): AuthResult? {
         val prefs = appContext.getSharedPreferences("ziruli_session", Context.MODE_PRIVATE)
         val refreshToken = prefs.getString("refresh_token", null) ?: return null
@@ -101,8 +110,15 @@ class SupabaseAuthClient(context: Context) {
         http.newCall(request).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
-                prefs.edit().clear().apply()
-                return null
+                val invalidRefresh = response.code == 400 &&
+                    (raw.contains("invalid_grant", ignoreCase = true) ||
+                     raw.contains("refresh_token_not_found", ignoreCase = true) ||
+                     raw.contains("invalid_refresh_token", ignoreCase = true))
+                if (invalidRefresh) {
+                    prefs.edit().clear().apply()
+                    return null
+                }
+                throw IllegalStateException("تمدید نشست موقتاً ناموفق بود (${response.code}). اطلاعات ورود ذخیره‌شده پاک نشد.")
             }
             val json = JSONObject(raw)
             val access = json.optString("access_token")
