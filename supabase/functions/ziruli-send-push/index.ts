@@ -100,7 +100,7 @@ Deno.serve(async (req: Request) => {
       if (!messageResponse.ok) throw new Error("Could not load message");
       message = (await messageResponse.json())[0];
       if (!message || message.sender_id !== caller.id || message.deleted_at) return Response.json({ error: "Message not found or sender mismatch" }, { status: 404, headers: cors });
-      conversationId = conversationId;
+      conversationId = message.conversation_id;
       const memberResponse = await api("conversation_members?select=user_id,muted_until&conversation_id=eq." + conversationId + "&user_id=neq." + caller.id);
       if (!memberResponse.ok) throw new Error("Could not load conversation recipients");
       recipientIds = (await memberResponse.json()).map((m: { user_id: string }) => m.user_id);
@@ -109,6 +109,9 @@ Deno.serve(async (req: Request) => {
     if (!ids.length) return Response.json({ sent: 0 }, { headers: cors });
 
     const inFilter = "(" + ids.join(",") + ")";
+    const membersResponse = await api("conversation_members?select=user_id,muted_until&conversation_id=eq." + conversationId + "&user_id=in." + encodeURIComponent(inFilter));
+    if (!membersResponse.ok) throw new Error("Could not load member notification state");
+    const members = await membersResponse.json();
     const [profileResponse, preferenceResponse, tokenResponse, blockResponse] = await Promise.all([
       api("profiles?select=id,full_name,privacy&id=in." + encodeURIComponent(inFilter)),
       api("conversation_preferences?select=user_id,is_muted&conversation_id=eq." + conversationId + "&user_id=in." + encodeURIComponent(inFilter)),
