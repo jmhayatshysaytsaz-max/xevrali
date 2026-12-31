@@ -260,6 +260,25 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         }
     }
 
+    fun markMessagesDelivered(messages: List<ZiruliMessage>, userId: String) {
+        val incoming = messages.filter { it.senderId != userId && it.deletedAt == null }
+        if (incoming.isEmpty()) return
+        val stamp = nowIsoUtc()
+        val payload = JSONArray()
+        incoming.forEach { message ->
+            payload.put(JSONObject().put("message_id", message.id).put("user_id", userId).put("delivered_at", stamp))
+        }
+        val request = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/message_receipts?on_conflict=message_id,user_id"))
+            .header("Content-Type", "application/json")
+            .header("Prefer", "resolution=merge-duplicates,return=minimal")
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        http.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "ثبت رسید تحویل پیام‌ها ناموفق بود (${response.code}). $raw" }
+        }
+    }
+
     fun markMessagesRead(messages: List<ZiruliMessage>, userId: String) {
         val unread = messages.filter { it.senderId != userId }
         if (unread.isEmpty()) return
