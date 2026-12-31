@@ -51,14 +51,19 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(pendingOAuthUrl) {
                 val callback = pendingOAuthUrl ?: return@LaunchedEffect
-                pendingOAuthUrl = null
                 try {
+                    // Do not clear the effect key before the exchange finishes.
+                    // Changing pendingOAuthUrl here would cancel this LaunchedEffect,
+                    // often after Supabase accepts the PKCE code but before the app
+                    // stores the returned session and opens the chat screen.
                     val session = withContext(Dispatchers.IO) { authClient.completeGoogleOAuth(callback) }
                     accessToken = session.accessToken
                     userId = session.userId
                     authError = ""
                 } catch (error: Exception) {
                     authError = error.message ?: "ورود با گوگل ناموفق بود."
+                } finally {
+                    if (pendingOAuthUrl == callback) pendingOAuthUrl = null
                 }
             }
 
