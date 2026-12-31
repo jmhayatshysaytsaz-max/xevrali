@@ -32,7 +32,7 @@ class OfflineMessageQueue(context: Context, userId: String) {
     fun load(): List<PendingZiruliMessage> {
         val encrypted = prefs.getString(encryptedKey, null)
         if (!encrypted.isNullOrBlank()) {
-            return runCatching { parse(String(decrypt(Base64.decode(encrypted, Base64.NO_WRAP)), Charsets.UTF_8)) }.getOrDefault(emptyList())
+            return parse(String(decrypt(Base64.decode(encrypted, Base64.NO_WRAP)), Charsets.UTF_8))
         }
         // One-time migration of older local-only plaintext queue data into encrypted storage.
         val legacy = prefs.getString(legacyKey, null) ?: return emptyList()
@@ -55,7 +55,7 @@ class OfflineMessageQueue(context: Context, userId: String) {
     }
 
     private fun parse(raw: String): List<PendingZiruliMessage> {
-        val rows = runCatching { JSONArray(raw) }.getOrElse { JSONArray() }
+        val rows = JSONArray(raw)
         return (0 until rows.length()).mapNotNull { index ->
             val row = rows.optJSONObject(index) ?: return@mapNotNull null
             val id = row.optString("id")
