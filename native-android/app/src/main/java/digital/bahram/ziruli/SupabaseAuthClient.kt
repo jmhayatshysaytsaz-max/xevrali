@@ -21,11 +21,13 @@ class SupabaseAuthClient(context: Context) {
         authenticate("token?grant_type=password", email, password)
 
     fun signUp(email: String, password: String): AuthResult {
-        val json = requestAuth("signup", JSONObject().put("email", email.trim()).put("password", password))
+        require(email.trim().contains("@")) { "ایمیل معتبر وارد کن." }
+        require(password.length >= 8) { "رمز ثبت‌نام باید حداقل ۸ نویسه باشد." }
+        val json = requestAuth("signup", JSONObject().put("email", email.trim().lowercase()).put("password", password))
         if (json.optString("access_token").isBlank()) {
             throw IllegalStateException("حساب ساخته شد، اما سرور هنوز تأیید ایمیل را اجباری کرده است. در تنظیمات Supabase بخش Authentication → Providers → Email، گزینه Confirm email را خاموش کن؛ سپس با همین ایمیل و رمز وارد شو.")
         }
-        return saveSession(json, email.trim())
+        return saveSession(json, email.trim().lowercase())
     }
 
     fun sendPasswordRecovery(email: String) {
