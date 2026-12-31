@@ -59,7 +59,12 @@ class WebRtcCallCoordinator(
         callId = id
         flushQueuedCandidates(id)
         onState("در حال تماس با مخاطب…")
+        val deadline = System.currentTimeMillis() + 45_000L
         while (!stopped.get()) {
+            if (System.currentTimeMillis() >= deadline) {
+                runCatching { signaling.setCallStatus(id, "ended") }
+                throw IllegalStateException("مخاطب به تماس پاسخ نداد.")
+            }
             val call = signaling.getCall(id)
             when (call.status) {
                 "accepted" -> {
