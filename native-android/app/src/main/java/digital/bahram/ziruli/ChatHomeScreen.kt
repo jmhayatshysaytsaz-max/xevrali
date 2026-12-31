@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -247,7 +248,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
             }
             LazyColumn(Modifier.weight(1f, fill = true)) {
                 items(messages, key = { it.id }) { message ->
-                    Column(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 5.dp).background(if (message.senderId == userId) Color(0xFF123A2B) else Color(0xFF18211D), RoundedCornerShape(16.dp)).padding(12.dp)) {
                         Text(
                             (if (message.senderId == userId) "من: " else "مخاطب: ") +
                                 (if (message.deletedAt != null) "این پیام حذف شده است" else
@@ -265,6 +266,17 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                                 } else Modifier
                             )
                         )
+                        if (message.attachmentPath != null && message.attachmentMimeType?.startsWith("image/") == true && message.deletedAt == null) {
+                            MessageImagePreview(
+                                client = client,
+                                objectPath = message.attachmentPath,
+                                onOpen = { url -> context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                            )
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            Text(message.createdAt.substringAfter('T').take(5), color = Color(0xFF9AAEA4), style = MaterialTheme.typography.labelSmall)
+                            if (message.senderId == userId) Text("  ✓ ارسال شد", color = Color(0xFF9AAEA4), style = MaterialTheme.typography.labelSmall)
+                        }
                         if (message.deletedAt == null) {
                             Button(onClick = {
                                 scope.launch {
