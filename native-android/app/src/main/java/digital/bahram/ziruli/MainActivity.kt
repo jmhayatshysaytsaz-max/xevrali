@@ -49,38 +49,42 @@ class MainActivity : ComponentActivity() {
                 if (results.values.any { !it }) authError = "بعضی مجوزها داده نشدند؛ می‌توانی بعداً از تنظیمات گوشی فعالشان کنی."
             }
 
-            LaunchedEffect(Unit) {
-                val cached = authClient.cachedSession()
-                if (cached != null) {
-                    accessToken = cached.accessToken
-                    userId = cached.userId
-                }
-                try {
-                    val session = withContext(Dispatchers.IO) { authClient.refreshSession() }
-                    if (session != null) {
+            // Process OAuth callback before session refresh. Running both effects concurrently
+            // can erase the one-time PKCE verifier when an older cached refresh token is invalid.
+            LaunchedEffect(pendingOAuthUrl) {
+                val callback = pendingOAuthUrl
+                if (callback != null) {
+                    pendingOAuthUrl = null
+                    try {
+                        val session = withContext(Dispatchers.IO) { authClient.completeGoogleOAuth(callback) }
                         accessToken = session.accessToken
                         userId = session.userId
-                    } else if (cached != null) {
-                        accessToken = ""
-                        userId = ""
+                        authError = ""
+                    } catch (error: Exception) {
+                        authError = error.message ?: "ورود با گوگل ناموفق بود."
+                    } finally {
+                        restoring = false
                     }
-                } catch (error: Exception) {
-                    if (cached == null) authError = error.message ?: "اتصال به سرور برقرار نشد."
-                } finally {
-                    restoring = false
-                }
-            }
-
-            LaunchedEffect(pendingOAuthUrl) {
-                val callback = pendingOAuthUrl ?: return@LaunchedEffect
-                pendingOAuthUrl = null
-                try {
-                    val session = withContext(Dispatchers.IO) { authClient.completeGoogleOAuth(callback) }
-                    accessToken = session.accessToken
-                    userId = session.userId
-                    authError = ""
-                } catch (error: Exception) {
-                    authError = error.message ?: "ورود با گوگل ناموفق بود."
+                } else {
+                    val cached = authClient.cachedSession()
+                    if (cached != null) {
+                        accessToken = cached.accessToken
+                        userId = cached.userId
+                    }
+                    try {
+                        val session = withContext(Dispatchers.IO) { authClient.refreshSession() }
+                        if (session != null) {
+                            accessToken = session.accessToken
+                            userId = session.userId
+                        } else if (cached != null) {
+                            accessToken = ""
+                            userId = ""
+                        }
+                    } catch (error: Exception) {
+                        if (cached == null) authError = error.message ?: "اتصال به سرور برقرار نشد."
+                    } finally {
+                        restoring = false
+                    }
                 }
             }
 
