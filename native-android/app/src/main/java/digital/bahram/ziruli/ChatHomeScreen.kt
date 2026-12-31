@@ -2,7 +2,11 @@ package digital.bahram.ziruli
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.provider.OpenableColumns
-import android.Manifest\nimport android.content.pm.PackageManager\nimport android.os.Handler\nimport android.os.Looper\nimport android.content.Context
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Handler
+import android.os.Looper
+import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.content.Intent
@@ -38,7 +42,8 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext\nimport org.webrtc.VideoTrack
+import kotlinx.coroutines.withContext
+import org.webrtc.VideoTrack
 
 @Composable
 fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, onChangePassword: suspend (String) -> Unit) {
@@ -86,7 +91,13 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
     var adminReports by remember { mutableStateOf<List<PrivacyAndReportsClient.AdminReport>>(emptyList()) }
     var pendingDeleteDownload by remember { mutableStateOf<DownloadedZiruliAttachment?>(null) }
     var confirmClearAllDownloads by remember { mutableStateOf(false) }
-    var isRecordingVoice by remember { mutableStateOf(false) }\n    val callSignaling = remember(accessToken) { CallSignalingClient(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, accessToken) }\n    var incomingCall by remember { mutableStateOf<CallSignalingClient.Call?>(null) }\n    var activeCallCoordinator by remember { mutableStateOf<WebRtcCallCoordinator?>(null) }\n    var activeCallType by remember { mutableStateOf("audio") }\n    var callStatus by remember { mutableStateOf("") }\n    var remoteVideoTrack by remember { mutableStateOf<VideoTrack?>(null) }
+    var isRecordingVoice by remember { mutableStateOf(false) }
+    val callSignaling = remember(accessToken) { CallSignalingClient(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, accessToken) }
+    var incomingCall by remember { mutableStateOf<CallSignalingClient.Call?>(null) }
+    var activeCallCoordinator by remember { mutableStateOf<WebRtcCallCoordinator?>(null) }
+    var activeCallType by remember { mutableStateOf("audio") }
+    var callStatus by remember { mutableStateOf("") }
+    var remoteVideoTrack by remember { mutableStateOf<VideoTrack?>(null) }
     DisposableEffect(voiceRecorder) { onDispose { voiceRecorder.cancel() } }
     val offlineQueue = remember(userId) { OfflineMessageQueue(context, userId) }
     var pendingMessages by remember(userId) { mutableStateOf(offlineQueue.load()) }
@@ -453,7 +464,11 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
             }
         } else {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(selected!!.title, color = Color.White, modifier = Modifier.weight(1f))\n                if (selected!!.kind == "direct") {\n                    Button(onClick = { beginOutgoingCall("audio") }, enabled = activeCallCoordinator == null) { Text("تماس صوتی") }\n                    Button(onClick = { beginOutgoingCall("video") }, enabled = activeCallCoordinator == null) { Text("تماس تصویری") }\n                }
+                Text(selected!!.title, color = Color.White, modifier = Modifier.weight(1f))
+                if (selected!!.kind == "direct") {
+                    Button(onClick = { beginOutgoingCall("audio") }, enabled = activeCallCoordinator == null) { Text("تماس صوتی") }
+                    Button(onClick = { beginOutgoingCall("video") }, enabled = activeCallCoordinator == null) { Text("تماس تصویری") }
+                }
                 Box {
                     Button(onClick = { showChatMenu = true }) { Text("⋮") }
                     ConversationActionMenu(
