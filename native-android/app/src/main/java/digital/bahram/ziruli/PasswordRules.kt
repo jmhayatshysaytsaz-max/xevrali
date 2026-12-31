@@ -5,4 +5,4 @@ package digital.bahram.ziruli
  * Supabase Auth remains the authority; this is not a substitute for server-side password policy.
  */
 fun isZiruliPasswordStrong(password: String): Boolean =
-    password.length >= 8 && password.any(Char::isLetter) && password.any(Char::isDigit)
+    password.length >= 8 && password.any { it.isLetter() } && password.any { it.isDigit() }
