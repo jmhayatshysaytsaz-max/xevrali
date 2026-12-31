@@ -289,7 +289,8 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                     Button(onClick = onSignOut) { Text("خروج از حساب") }
                 }
             }
-        } else {\n            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        } else {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(selected!!.title, color = Color.White)
                 Button(onClick = { selected = null; messages = emptyList(); refreshConversations() }) { Text("بازگشت") }
             }
