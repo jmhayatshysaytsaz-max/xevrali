@@ -64,7 +64,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
     }
 
     fun loadMyProfile(userId: String): JSONObject {
-        val url = baseUrl.trimEnd('/') + "/rest/v1/profiles?select=full_name,handle,public_code,avatar_path&id=eq.$userId"
+        val url = baseUrl.trimEnd('/') + "/rest/v1/profiles?select=full_name,handle,public_code,public_code_confirmed,avatar_path&id=eq.$userId"
         val req = auth(Request.Builder().url(url)).get().build()
         http.newCall(req).execute().use { response ->
             val raw = response.body?.string().orEmpty()
@@ -147,6 +147,11 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
 
     fun createDirectConversation(otherUserId: String): String =
         rpc("create_direct_conversation", JSONObject().put("p_other_user", otherUserId.trim()))
+
+    fun setMyPublicCode(code: String) {
+        require(code.matches(Regex("[0-9]{8}"))) { "کد کاربری باید دقیقاً ۸ رقم باشد." }
+        rpc("set_my_public_code", JSONObject().put("p_code", code))
+    }
 
     fun findUserByPublicCode(code: String): String {
         require(code.matches(Regex("[0-9]{8}"))) { "کد کاربر باید دقیقاً ۸ رقم باشد." }
