@@ -6,9 +6,6 @@ concurrency:
 
 
 on:
-  push:
-    branches:
-      - feature/ziruli-complete-v1
   workflow_dispatch:
 
 jobs:
