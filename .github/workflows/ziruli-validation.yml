@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   android-validation:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -38,6 +38,20 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.13"
+      - name: Compile debug Android app
+        working-directory: native-android
+        env:
+          FIREBASE_APP_ID: ${{ secrets.FIREBASE_APP_ID }}
+          FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
+          FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
+          FIREBASE_SENDER_ID: ${{ secrets.FIREBASE_SENDER_ID }}
+        run: |
+          gradle :app:assembleDebug --no-daemon \
+            -PFIREBASE_APP_ID="$FIREBASE_APP_ID" \
+            -PFIREBASE_API_KEY="$FIREBASE_API_KEY" \
+            -PFIREBASE_PROJECT_ID="$FIREBASE_PROJECT_ID" \
+            -PFIREBASE_SENDER_ID="$FIREBASE_SENDER_ID"
+
       - name: Run Android Keystore and offline queue tests
         uses: reactivecircus/android-emulator-runner@v2
         env:
@@ -56,16 +70,3 @@ jobs:
               -PFIREBASE_API_KEY="$FIREBASE_API_KEY" \
               -PFIREBASE_PROJECT_ID="$FIREBASE_PROJECT_ID" \
               -PFIREBASE_SENDER_ID="$FIREBASE_SENDER_ID"
-      - name: Compile debug Android app
-        working-directory: native-android
-        env:
-          FIREBASE_APP_ID: ${{ secrets.FIREBASE_APP_ID }}
-          FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
-          FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
-          FIREBASE_SENDER_ID: ${{ secrets.FIREBASE_SENDER_ID }}
-        run: |
-          gradle :app:assembleDebug --no-daemon \
-            -PFIREBASE_APP_ID="$FIREBASE_APP_ID" \
-            -PFIREBASE_API_KEY="$FIREBASE_API_KEY" \
-            -PFIREBASE_PROJECT_ID="$FIREBASE_PROJECT_ID" \
-            -PFIREBASE_SENDER_ID="$FIREBASE_SENDER_ID"
