@@ -2,6 +2,8 @@ package digital.bahram.ziruli
 
 import android.content.Context
 import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
 import org.webrtc.Camera2Enumerator
 import org.webrtc.DefaultVideoDecoderFactory
 import org.webrtc.DefaultVideoEncoderFactory
@@ -208,6 +210,6 @@ class WebRtcCallEngine(
         runCatching { factory.dispose() }
         runCatching { audioModule.release() }
         runCatching { audioManager.isSpeakerphoneOn = false; audioManager.mode = previousAudioMode }
-        runCatching { eglBase.release() }
+        Handler(Looper.getMainLooper()).postDelayed({ runCatching { eglBase.release() } }, 500L)
     }
 }
