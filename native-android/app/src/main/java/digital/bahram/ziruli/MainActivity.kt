@@ -33,6 +33,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val privacyPrefs = getSharedPreferences("ziruli_privacy_settings", MODE_PRIVATE)
+        if (privacyPrefs.getBoolean("hide_screen_in_recents", true)) {
+            window.setFlags(
+                android.view.WindowManager.LayoutParams.FLAG_SECURE,
+                android.view.WindowManager.LayoutParams.FLAG_SECURE
+            )
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = getSystemService(NotificationManager::class.java)
             val previewChannel = NotificationChannel(
@@ -125,6 +132,16 @@ class MainActivity : ComponentActivity() {
                         accessToken.isNotBlank() && userId.isNotBlank() -> ChatHomeScreen(
                             userId = userId,
                             accessToken = accessToken,
+                            onScreenPrivacyChanged = { enabled ->
+                                if (enabled) {
+                                    window.setFlags(
+                                        android.view.WindowManager.LayoutParams.FLAG_SECURE,
+                                        android.view.WindowManager.LayoutParams.FLAG_SECURE
+                                    )
+                                } else {
+                                    window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                                }
+                            },
                             onSignOut = {
                                 val tokenToRevoke = accessToken
                                 scope.launch {
