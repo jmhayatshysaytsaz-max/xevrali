@@ -70,6 +70,11 @@ class CallSignalingClient(
         for (index in 0 until staleRows.length()) {
             setCallStatus(staleRows.getJSONObject(index).getString("id"), "ended")
         }
+        val staleAcceptedUrl = "$root/rest/v1/ziruli_calls?select=id&status=eq.accepted&created_at=lt.${nowIsoUtc(-6 * 60 * 60 * 1000L)}&$pairFilter"
+        val staleAcceptedRows = JSONArray(execute(request(staleAcceptedUrl).get().build()))
+        for (index in 0 until staleAcceptedRows.length()) {
+            setCallStatus(staleAcceptedRows.getJSONObject(index).getString("id"), "ended")
+        }
         val activeUrl = "$root/rest/v1/ziruli_calls?select=id,status&status=in.(ringing,accepted)&$pairFilter&limit=5"
         val activeRows = JSONArray(execute(request(activeUrl).get().build()))
         if (activeRows.length() > 0) {
