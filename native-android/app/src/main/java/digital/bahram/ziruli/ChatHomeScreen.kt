@@ -682,12 +682,12 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
                     val groupId = selected!!.id
                     scope.launch {
                         try {
-                            inviteResult = withContext(Dispatchers.IO) { client.createConversationInvite(groupId) }
+                            inviteResult = withContext(Dispatchers.IO) { client.createConversationInvite(groupId, 168) }
                             status = "کد دعوت ساخته شد."
                         } catch (e: Exception) { status = e.message ?: "ساخت کد دعوت ناموفق بود" }
                     }
                 }) { Text("ساخت کد دعوت") }
-                if (inviteResult.isNotBlank()) Text("کد دعوت: $inviteResult", color = Color(0xFF9FE3C8))
+                if (inviteResult.isNotBlank()) Text("کد دعوت (اعتبار ۷ روز): $inviteResult", color = Color(0xFF9FE3C8))
                 if (inviteResult.isNotBlank()) Button(onClick = { val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "کد دعوت گروه زیورالی: $inviteResult"); context.startActivity(Intent.createChooser(share, "اشتراک‌گذاری دعوت گروه")) }) { Text("اشتراک‌گذاری دعوت") }
                 Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.revokeConversationInvites(selected!!.id) }; inviteResult = ""; status = "دعوت‌های فعال گروه لغو شدند." } catch (e: Exception) { status = e.message ?: "لغو دعوت‌ها ناموفق بود." } } }) { Text("لغو دعوت‌های فعال") }
             }
