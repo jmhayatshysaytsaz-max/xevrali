@@ -7,8 +7,10 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
-import java.time.Instant
-import java.time.temporal.ChronoUnit
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 
 /**
  * Authenticated Supabase signaling transport for 1:1 WebRTC calls.
@@ -40,6 +42,7 @@ class CallSignalingClient(
         .callTimeout(20, TimeUnit.SECONDS)
         .build()
     private val root get() = baseUrl.trimEnd('/')
+    private fun nowIsoUtc(offsetMillis: Long = 0L): String = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(System.currentTimeMillis() + offsetMillis))
     private fun request(url: String) = Request.Builder()
         .url(url)
         .header("apikey", publishableKey)
@@ -77,7 +80,7 @@ class CallSignalingClient(
     }
 
     fun incomingCalls(userId: String): List<Call> {
-        val cutoff = Instant.now().minus(60, ChronoUnit.SECONDS).toString()
+        val cutoff = nowIsoUtc(-60_000L)
         val url = "$root/rest/v1/ziruli_calls?select=id,conversation_id,caller_id,callee_id,call_type,status,offer,answer&callee_id=eq.$userId&status=eq.ringing&created_at=gte.$cutoff&order=created_at.desc&limit=10"
         val rows = JSONArray(execute(request(url).get().build()))
         return (0 until rows.length()).map { parse(rows.getJSONObject(it)) }
@@ -91,7 +94,7 @@ class CallSignalingClient(
     }
 
     fun acceptCall(callId: String, answer: JSONObject) {
-        patchCall(callId, JSONObject().put("answer", answer).put("status", "accepted").put("accepted_at", Instant.now().toString()))
+        patchCall(callId, JSONObject().put("answer", answer).put("status", "accepted").put("accepted_at", nowIsoUtc()))
     }
 
     fun setCallStatus(callId: String, status: String) {
