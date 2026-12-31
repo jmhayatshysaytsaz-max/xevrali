@@ -41,7 +41,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
+fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, onChangePassword: suspend (String) -> Unit) {
     val client = remember(accessToken) { SupabaseMessagingClient(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, accessToken) }
     var conversations by remember { mutableStateOf<List<ZiruliConversation>>(emptyList()) }
     var conversationAvatarUrls by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -80,6 +80,8 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     var savingConversationId by remember { mutableStateOf<String?>(null) }
     var showStorageManager by remember { mutableStateOf(false) }
     var showAdminReports by remember { mutableStateOf(false) }
+    var showPasswordDialog by remember { mutableStateOf(false) }
+    var passwordDraft by remember { mutableStateOf("") }
     var isAdminUser by remember { mutableStateOf(false) }
     var adminReports by remember { mutableStateOf<List<PrivacyAndReportsClient.AdminReport>>(emptyList()) }
     var pendingDeleteDownload by remember { mutableStateOf<DownloadedZiruliAttachment?>(null) }
@@ -287,6 +289,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                         }
                     }
                 }
+                Button(onClick = { showPasswordDialog = true }) { Text("تغییر رمز عبور") }
                 Button(onClick = { showAbout = true }) { Text("درباره زیورالی") }
                 Button(onClick = { showStorageManager = true; downloadedAttachments = downloadRegistry.load() }) { Text("مدیریت حافظه") }
                 Button(onClick = { showMore = false }) { Text("بستن") }
@@ -578,6 +581,24 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
         if (confirmClearAllDownloads) AlertDialog(onDismissRequest = { confirmClearAllDownloads = false }, title = { Text("پاک‌سازی همه دانلودها؟") }, text = { Text("فقط نسخه‌های ذخیره‌شده در فهرست زیورالی حذف می‌شوند؛ پیام‌ها و فایل‌های اصلی سرور حذف نمی‌شوند.") }, confirmButton = { TextButton(onClick = { confirmClearAllDownloads = false; downloadedAttachments.toList().forEach { item -> runCatching { context.contentResolver.delete(Uri.parse(item.uri), null, null) }; downloadRegistry.remove(item.uri) }; downloadedAttachments = downloadRegistry.load(); status = "پاک‌سازی نسخه‌های محلی انجام شد." }) { Text("پاک‌سازی") } }, dismissButton = { TextButton(onClick = { confirmClearAllDownloads = false }) { Text("انصراف") } })
         if (showAbout) AlertDialog(onDismissRequest = { showAbout = false }, title = { Text("ZIRULI") }, text = { Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) { Text("Z", color = Color(0xFF00B887), style = MaterialTheme.typography.displayLarge); Text("زیورالی", color = Color.White); Text("ساخته‌شده توسط BAHRAM DIGITAL", color = Color(0xFF9FE3C8)); Text("توسعه‌دهنده: بهرام اصلانی", color = Color.LightGray) } }, confirmButton = { TextButton(onClick = { showAbout = false }) { Text("بستن") } })
 
+
+        if (showPasswordDialog) AlertDialog(
+            onDismissRequest = { showPasswordDialog = false; passwordDraft = "" },
+            title = { Text("تغییر رمز عبور") },
+            text = { OutlinedTextField(value = passwordDraft, onValueChange = { passwordDraft = it }, label = { Text("رمز عبور جدید · حداقل ۸ نویسه") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)) },
+            confirmButton = { TextButton(enabled = passwordDraft.length >= 8, onClick = {
+                val newPassword = passwordDraft
+                scope.launch {
+                    try {
+                        onChangePassword(newPassword)
+                        passwordDraft = ""
+                        showPasswordDialog = false
+                        status = "رمز عبور تغییر کرد."
+                    } catch (e: Exception) { status = e.message ?: "تغییر رمز عبور ناموفق بود." }
+                }
+            }) { Text("ذخیره رمز جدید") } },
+            dismissButton = { TextButton(onClick = { showPasswordDialog = false; passwordDraft = "" }) { Text("انصراف") } }
+        )
         if (showAdminReports) AlertDialog(
             onDismissRequest = { showAdminReports = false },
             title = { Text("صف بررسی گزارش‌ها") },
