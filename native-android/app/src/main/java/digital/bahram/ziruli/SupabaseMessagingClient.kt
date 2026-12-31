@@ -13,7 +13,7 @@ import java.util.Locale
 import java.util.TimeZone
 
 data class ZiruliConversation(val id: String, val title: String, val kind: String)
-data class ZiruliMessage(val id: String, val senderId: String, val body: String, val createdAt: String, val attachmentPath: String? = null, val editedAt: String? = null, val deletedAt: String? = null, val attachmentMimeType: String? = null, val messageType: String = "text")
+data class ZiruliMessage(val id: String, val senderId: String, val body: String, val createdAt: String, val attachmentPath: String? = null, val editedAt: String? = null, val deletedAt: String? = null, val attachmentMimeType: String? = null, val messageType: String = "text", val replyToId: String? = null, val forwardedFromId: String? = null)
 data class ZiruliProfile(val id: String, val handle: String, val fullName: String, val avatarPath: String?, val bio: String, val role: String = "member")
 
 class SupabaseMessagingClient(private val baseUrl: String, private val publishableKey: String, private val accessToken: String) {
@@ -56,7 +56,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
     }
 
     fun loadMessages(conversationId: String): List<ZiruliMessage> {
-        val url = baseUrl.trimEnd('/') + "/rest/v1/messages?select=id,sender_id,body,created_at,metadata,edited_at,deleted_at&conversation_id=eq.$conversationId&order=created_at.desc&limit=100"
+        val url = baseUrl.trimEnd('/') + "/rest/v1/messages?select=id,sender_id,body,created_at,metadata,edited_at,deleted_at,reply_to_id,forwarded_from_id&conversation_id=eq.$conversationId&order=created_at.desc&limit=100"
         val req = auth(Request.Builder().url(url)).get().build()
         http.newCall(req).execute().use { response ->
             val raw = response.body?.string().orEmpty()
@@ -64,7 +64,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             val rows = JSONArray(raw)
             return (0 until rows.length()).mapNotNull { i ->
                 val row = rows.optJSONObject(i) ?: return@mapNotNull null
-                ZiruliMessage(row.optString("id"), row.optString("sender_id"), row.optString("body"), row.optString("created_at"), row.optJSONObject("metadata")?.optString("path")?.takeIf { it.isNotBlank() }, row.optString("edited_at").takeIf { it.isNotBlank() && it != "null" }, row.optString("deleted_at").takeIf { it.isNotBlank() && it != "null" }, row.optJSONObject("metadata")?.optString("mime_type")?.takeIf { it.isNotBlank() }, row.optString("message_type", "text"))
+                ZiruliMessage(row.optString("id"), row.optString("sender_id"), row.optString("body"), row.optString("created_at"), row.optJSONObject("metadata")?.optString("path")?.takeIf { it.isNotBlank() }, row.optString("edited_at").takeIf { it.isNotBlank() && it != "null" }, row.optString("deleted_at").takeIf { it.isNotBlank() && it != "null" }, row.optJSONObject("metadata")?.optString("mime_type")?.takeIf { it.isNotBlank() }, row.optString("message_type", "text"), row.optString("reply_to_id").takeIf { it.isNotBlank() && it != "null" }, row.optString("forwarded_from_id").takeIf { it.isNotBlank() && it != "null" })
             }.reversed()
         }
     }
@@ -278,9 +278,9 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         }
     }
 
-    fun sendText(conversationId: String, userId: String, text: String) {
+    fun sendText(conversationId: String, userId: String, text: String, replyToId: String? = null) {
         val payload = JSONObject().put("conversation_id", conversationId).put("sender_id", userId)
-            .put("body", text).put("message_type", "text").put("metadata", JSONObject()).toString()
+            .put("body", text).put("message_type", "text").put("metadata", JSONObject()).apply { if (!replyToId.isNullOrBlank()) put("reply_to_id", replyToId) }.toString()
         val body = payload.toRequestBody("application/json; charset=utf-8".toMediaType())
         val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/messages"))
             .header("Content-Type", "application/json").header("Prefer", "return=minimal").post(body).build()
