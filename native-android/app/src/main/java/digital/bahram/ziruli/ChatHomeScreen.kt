@@ -872,7 +872,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
                                 scope.launch {
                                     try {
                                         val bytes = withContext(Dispatchers.IO) { offlineAttachmentQueue.read(pending) }
-                                        withContext(Dispatchers.IO) { client.sendAttachment(pending.conversationId, userId, pending.fileName, pending.mimeType, bytes, pending.messageType) }
+                                        withContext(Dispatchers.IO) { client.sendAttachment(pending.conversationId, userId, pending.fileName, pending.mimeType, bytes, pending.messageType, pending.id) }
                                         withContext(Dispatchers.IO) { offlineAttachmentQueue.remove(pending.id) }
                                         pendingAttachments = offlineAttachmentQueue.load()
                                         refreshMessages(selected!!)
