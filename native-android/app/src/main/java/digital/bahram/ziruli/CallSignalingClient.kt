@@ -6,7 +6,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeUnit\nimport java.time.Instant
 
 /**
  * Authenticated Supabase signaling transport for 1:1 WebRTC calls.
@@ -88,12 +88,12 @@ class CallSignalingClient(
     }
 
     fun acceptCall(callId: String, answer: JSONObject) {
-        patchCall(callId, JSONObject().put("answer", answer).put("status", "accepted").put("accepted_at", "now()"))
+        patchCall(callId, JSONObject().put("answer", answer).put("status", "accepted").put("accepted_at", Instant.now().toString()))
     }
 
     fun setCallStatus(callId: String, status: String) {
         require(status in setOf("rejected", "ended", "missed"))
-        patchCall(callId, JSONObject().put("status", status).put("ended_at", "now()"))
+        patchCall(callId, JSONObject().put("status", status).put("ended_at", Instant.now().toString()))
     }
 
     private fun patchCall(callId: String, payload: JSONObject) {
