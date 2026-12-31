@@ -37,7 +37,7 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(Unit) {
                 try {
-                    val session = withContext(Dispatchers.IO) { authClient.refreshSession() }
+                    val session = withContext(Dispatchers.IO) { authClient.restoreSession() }
                     if (session != null) {
                         accessToken = session.accessToken
                         userId = session.userId
