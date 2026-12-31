@@ -174,7 +174,6 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
     val offlineAttachmentQueue = remember(userId) { OfflineAttachmentQueue(context, userId) }
     var pendingAttachments by remember(userId) { mutableStateOf(offlineAttachmentQueue.load()) }
     var internetAvailable by remember { mutableStateOf(false) }
-    var syncedFcmToken by remember(userId) { mutableStateOf("") }
     var privacySettings by remember { mutableStateOf(ZiruliPrivacySettings()) }
     var profileFullName by remember { mutableStateOf("") }
     var profileBio by remember { mutableStateOf("") }
