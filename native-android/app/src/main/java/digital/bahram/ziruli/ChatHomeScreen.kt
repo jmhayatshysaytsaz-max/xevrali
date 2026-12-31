@@ -515,12 +515,22 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
                 globalSearchResults.forEach { result ->
                     Row(
                         Modifier.fillMaxWidth().clickable {
-                            val target = conversations.firstOrNull { it.id == result.conversationId }
-                            if (target != null) {
-                                selected = target
-                                conversationPage = ""
-                                messageSearch = ""
-                                refreshMessages(target)
+                            scope.launch {
+                                try {
+                                    val targetId = if (result.conversationId.isNotBlank()) result.conversationId
+                                        else result.profileId?.let { profileId -> withContext(Dispatchers.IO) { client.createDirectConversation(profileId) } }
+                                            ?: throw IllegalStateException("گفت‌وگوی مقصد پیدا نشد.")
+                                    val refreshed = withContext(Dispatchers.IO) { client.loadConversations(userId) }
+                                    conversations = refreshed
+                                    val target = refreshed.firstOrNull { it.id == targetId }
+                                        ?: throw IllegalStateException("گفت‌وگو در فهرست حساب پیدا نشد.")
+                                    selected = target
+                                    conversationPage = ""
+                                    messageSearch = ""
+                                    refreshMessages(target)
+                                } catch (e: Exception) {
+                                    status = e.message ?: "بازکردن نتیجه جست‌وجو ناموفق بود."
+                                }
                             }
                         }.padding(vertical = 7.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
