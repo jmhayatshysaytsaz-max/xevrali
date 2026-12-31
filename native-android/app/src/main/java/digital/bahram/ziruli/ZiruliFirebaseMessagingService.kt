@@ -36,6 +36,8 @@ class ZiruliFirebaseMessagingService : FirebaseMessagingService() {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra("ziruli_conversation_id", conversationId)
             putExtra("ziruli_message_id", messageId)
+            putExtra("ziruli_call_id", data["call_id"].orEmpty())
+            putExtra("ziruli_call_type", data["call_type"].orEmpty())
         }
         val pending = PendingIntent.getActivity(this, (conversationId + messageId).hashCode(), open,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
