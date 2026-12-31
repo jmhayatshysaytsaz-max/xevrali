@@ -8,8 +8,11 @@ import okhttp3.WebSocketListener
 import org.json.JSONObject
 import java.net.URLEncoder
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 class SupabaseRealtimeSubscription(
     baseUrl: String,
@@ -19,18 +22,32 @@ class SupabaseRealtimeSubscription(
     private val onChange: () -> Unit
 ) {
     private val http = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).build()
-    private val heartbeat = Executors.newSingleThreadScheduledExecutor()
+    private val scheduler = Executors.newSingleThreadScheduledExecutor()
     private val refs = AtomicInteger(1)
-    private var socket: WebSocket? = null
+    private val closed = AtomicBoolean(false)
+    private val retryCount = AtomicInteger(0)
+    private val currentSocket = AtomicReference<WebSocket?>(null)
+    private val heartbeatTask = AtomicReference<ScheduledFuture<*>?>(null)
     private val endpoint = baseUrl.trimEnd('/')
         .replaceFirst("https://", "wss://")
         .replaceFirst("http://", "ws://") +
         "/realtime/v1/websocket?apikey=" + URLEncoder.encode(publishableKey, "UTF-8") + "&vsn=1.0.0"
 
     fun connect() {
+        if (!closed.get()) openSocket()
+    }
+
+    private fun openSocket() {
+        if (closed.get()) return
         val request = Request.Builder().url(endpoint).build()
-        socket = http.newWebSocket(request, object : WebSocketListener() {
+        val created = http.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
+                if (closed.get()) {
+                    webSocket.close(1000, "conversation closed")
+                    return
+                }
+                currentSocket.set(webSocket)
+                retryCount.set(0)
                 val join = JSONObject()
                     .put("topic", "realtime:public:messages")
                     .put("event", "phx_join")
@@ -50,14 +67,16 @@ class SupabaseRealtimeSubscription(
                         )
                     )
                 webSocket.send(join.toString())
-                heartbeat.scheduleAtFixedRate({
-                    val frame = JSONObject()
-                        .put("topic", "phoenix")
-                        .put("event", "heartbeat")
-                        .put("payload", JSONObject())
-                        .put("ref", refs.getAndIncrement().toString())
-                    webSocket.send(frame.toString())
-                }, 25, 25, TimeUnit.SECONDS)
+                heartbeatTask.getAndSet(scheduler.scheduleAtFixedRate({
+                    if (!closed.get()) {
+                        val frame = JSONObject()
+                            .put("topic", "phoenix")
+                            .put("event", "heartbeat")
+                            .put("payload", JSONObject())
+                            .put("ref", refs.getAndIncrement().toString())
+                        currentSocket.get()?.send(frame.toString())
+                    }
+                }, 25, 25, TimeUnit.SECONDS))?.cancel(true)
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -69,14 +88,32 @@ class SupabaseRealtimeSubscription(
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 onChange()
+                scheduleReconnect(webSocket)
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                scheduleReconnect(webSocket)
             }
         })
+        currentSocket.set(created)
+    }
+
+    private fun scheduleReconnect(failedSocket: WebSocket) {
+        if (closed.get()) return
+        currentSocket.compareAndSet(failedSocket, null)
+        heartbeatTask.getAndSet(null)?.cancel(true)
+        val attempt = retryCount.incrementAndGet().coerceAtMost(5)
+        val waitSeconds = (1L shl (attempt - 1)).coerceAtMost(30L)
+        scheduler.schedule({
+            if (!closed.get() && currentSocket.get() == null) openSocket()
+        }, waitSeconds, TimeUnit.SECONDS)
     }
 
     fun close() {
-        heartbeat.shutdownNow()
-        socket?.close(1000, "conversation closed")
-        socket = null
+        if (!closed.compareAndSet(false, true)) return
+        heartbeatTask.getAndSet(null)?.cancel(true)
+        currentSocket.getAndSet(null)?.close(1000, "conversation closed")
+        scheduler.shutdownNow()
         http.dispatcher.executorService.shutdown()
     }
 }
