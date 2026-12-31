@@ -348,6 +348,10 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             "application/zip", "application/octet-stream"
         )
         require(mimeType in allowedMimeTypes) { "این نوع فایل فعلاً پشتیبانی نمی‌شود: $mimeType" }
+        require(messageType in setOf("file", "image", "video", "audio", "voice")) { "نوع پیام پیوست معتبر نیست." }
+        require(messageType != "image" || mimeType.startsWith("image/")) { "نوع فایل با پیام تصویری هماهنگ نیست." }
+        require(messageType != "video" || mimeType.startsWith("video/")) { "نوع فایل با پیام ویدئویی هماهنگ نیست." }
+        require(messageType !in setOf("audio", "voice") || mimeType.startsWith("audio/")) { "نوع فایل با پیام صوتی هماهنگ نیست." }
         val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(100).ifBlank { "attachment" }
         val effectiveMessageType = if (messageType != "file") messageType else when {
             mimeType.startsWith("image/") -> "image"
