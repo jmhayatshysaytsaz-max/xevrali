@@ -172,7 +172,8 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         userId: String,
         fileName: String,
         mimeType: String,
-        bytes: ByteArray
+        bytes: ByteArray,
+        messageType: String = "file"
     ) {
         require(bytes.isNotEmpty()) { "فایل خالی است." }
         require(bytes.size <= 20 * 1024 * 1024) { "حداکثر حجم فایل ۲۰ مگابایت است." }
@@ -199,7 +200,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             .put("conversation_id", conversationId)
             .put("sender_id", userId)
             .put("body", safeName)
-            .put("message_type", "file")
+            .put("message_type", messageType)
             .put("metadata", JSONObject().put("bucket", "ziruli-media").put("path", objectPath)
                 .put("mime_type", mimeType).put("size", bytes.size))
             .toString()
