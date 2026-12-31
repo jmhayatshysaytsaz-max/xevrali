@@ -315,6 +315,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
                 callStatus = ""
             } catch (e: Exception) {
                 activeCallCoordinator?.close()
+                ZiruliCallForegroundService.stop(context)
                 activeCallCoordinator = null
                 remoteVideoTrack = null
                 callStatus = ""
