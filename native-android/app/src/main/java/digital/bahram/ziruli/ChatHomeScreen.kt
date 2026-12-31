@@ -147,16 +147,21 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
         try { privacySettings = withContext(Dispatchers.IO) { privacyClient.loadPrivacy(userId) } }
         catch (e: Exception) { status = e.message ?: "دریافت تنظیمات حریم خصوصی ناموفق بود" }
     }
-    LaunchedEffect(selected?.id) {
+    LaunchedEffect(selected?.id, accessToken) {
         val current = selected
         if (current != null) {
             try { chatTheme = withContext(Dispatchers.IO) { client.loadConversationTheme(current.id, userId) } }
             catch (_: Exception) { chatTheme = "default" }
-        }
-        while (selected != null) {
-            delay(6000)
             internetAvailable = hasValidatedInternet()
-            selected?.let { refreshMessages(it) }
+            val realtime = SupabaseRealtimeSubscription(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, accessToken, current.id) { refreshMessages(current) }
+            realtime.connect()
+            try {
+                while (selected?.id == current.id) {
+                    delay(30000)
+                    internetAvailable = hasValidatedInternet()
+                    if (internetAvailable) refreshMessages(current)
+                }
+            } finally { realtime.close() }
         }
     }
 
