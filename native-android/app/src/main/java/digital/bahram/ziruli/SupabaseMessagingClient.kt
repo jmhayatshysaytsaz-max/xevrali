@@ -101,6 +101,18 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
     fun createDirectConversation(otherUserId: String): String =
         rpc("create_direct_conversation", JSONObject().put("p_other_user", otherUserId.trim()))
 
+    fun findUserByPublicCode(code: String): String {
+        require(code.matches(Regex("[0-9]{8}"))) { "کد کاربر باید دقیقاً ۸ رقم باشد." }
+        return rpc("find_user_by_public_code", JSONObject().put("p_code", code))
+            .takeIf { it.isNotBlank() && it != "null" }
+            ?: throw IllegalStateException("کاربری با این کد پیدا نشد.")
+    }
+
+    fun createDirectConversationByPublicCode(code: String): String {
+        val targetUserId = findUserByPublicCode(code)
+        return createDirectConversation(targetUserId)
+    }
+
     fun createGroupConversation(title: String): String =
         rpc("create_group_conversation", JSONObject().put("p_title", title.trim())
             .put("p_kind", "group").put("p_description", ""))
