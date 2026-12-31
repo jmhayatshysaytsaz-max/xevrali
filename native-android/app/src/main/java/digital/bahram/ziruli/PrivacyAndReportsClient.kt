@@ -176,7 +176,7 @@ class PrivacyAndReportsClient(
     }
 
     fun reviewAdminReport(reportId: String, status: String, note: String? = null) {
-        require(status in setOf("open", "reviewed", "actioned", "dismissed"))
+        require(status in setOf("open", "reviewing", "closed"))
         val payload = JSONObject().put("p_report_id", reportId).put("p_status", status)
         note?.let { payload.put("p_admin_note", it.take(1000)) }
         val req = request(baseUrl.trimEnd('/') + "/rest/v1/rpc/ziruli_admin_review_report")
