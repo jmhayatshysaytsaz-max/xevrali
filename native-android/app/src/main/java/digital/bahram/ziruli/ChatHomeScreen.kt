@@ -319,6 +319,11 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
                 activeCallCoordinator = null
                 remoteVideoTrack = null
                 callStatus = ""
+                incomingCall = try {
+                    withContext(Dispatchers.IO) {
+                        callSignaling.getCall(call.id).takeIf { it.status == "ringing" }
+                    }
+                } catch (_: Exception) { null }
                 status = e.message ?: "پاسخ به تماس ناموفق بود."
             }
         }
