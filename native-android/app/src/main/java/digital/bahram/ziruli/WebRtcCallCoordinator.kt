@@ -27,6 +27,9 @@ class WebRtcCallCoordinator(
 ) {
     private val stopped = AtomicBoolean(false)
     private var callId: String? = null
+    private val networkMonitor = CallNetworkMonitor(context) { message ->
+        if (!stopped.get()) onState(message)
+    }
     private val queuedLocalCandidates = mutableListOf<RtcIceCandidate>()
     private val seenRemoteCandidateIds = mutableSetOf<String>()
     private val engine = WebRtcCallEngine(
@@ -205,6 +208,7 @@ class WebRtcCallCoordinator(
         if (!stopped.compareAndSet(false, true)) return
         val id = callId
         if (id != null) thread(name = "ZiruliCallEnd", isDaemon = true) { runCatching { signaling.setCallStatus(id, "ended") } }
+        networkMonitor.close()
         engine.close()
         onState("تماس پایان یافت")
     }
