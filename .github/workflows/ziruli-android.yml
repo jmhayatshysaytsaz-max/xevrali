@@ -10,6 +10,7 @@ on:
   push:
     branches:
       - feature/ziruli-supabase-online
+      - main
     paths:
       - "native-android/**"
       - ".github/workflows/ziruli-android.yml"
