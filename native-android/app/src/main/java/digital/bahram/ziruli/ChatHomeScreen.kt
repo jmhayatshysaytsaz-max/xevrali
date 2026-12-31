@@ -339,6 +339,8 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                     }
                 }) { Text("ساخت کد دعوت") }
                 if (inviteResult.isNotBlank()) Text("کد دعوت: $inviteResult", color = Color(0xFF9FE3C8))
+                if (inviteResult.isNotBlank()) Button(onClick = { val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "کد دعوت گروه زیورالی: $inviteResult"); context.startActivity(Intent.createChooser(share, "اشتراک‌گذاری دعوت گروه")) }) { Text("اشتراک‌گذاری دعوت") }
+                Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.revokeConversationInvites(selected!!.id) }; inviteResult = ""; status = "دعوت‌های فعال گروه لغو شدند." } catch (e: Exception) { status = e.message ?: "لغو دعوت‌ها ناموفق بود." } } }) { Text("لغو دعوت‌های فعال") }
             }
             LazyColumn(Modifier.weight(1f, fill = true)) {
                 items(messages.filter { messageSearch.isBlank() || (it.deletedAt == null && it.body.contains(messageSearch.trim(), ignoreCase = true)) }, key = { it.id }) { message ->
