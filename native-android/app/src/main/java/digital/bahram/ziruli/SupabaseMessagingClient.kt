@@ -278,6 +278,31 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         }
     }
 
+    fun forwardMessage(messageId: String, targetConversationId: String, userId: String) {
+        val sourceUrl = baseUrl.trimEnd('/') + "/rest/v1/messages?select=body,message_type,metadata&id=eq.$messageId&limit=1"
+        val sourceRequest = auth(Request.Builder().url(sourceUrl)).get().build()
+        val source = http.newCall(sourceRequest).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "دریافت پیام برای فوروارد ناموفق بود (${response.code}). $raw" }
+            JSONArray(raw).optJSONObject(0) ?: throw IllegalStateException("پیام اصلی پیدا نشد.")
+        }
+        val payload = JSONObject()
+            .put("conversation_id", targetConversationId)
+            .put("sender_id", userId)
+            .put("body", source.optString("body"))
+            .put("message_type", source.optString("message_type", "text"))
+            .put("metadata", source.optJSONObject("metadata") ?: JSONObject())
+            .put("forwarded_from_id", messageId)
+        val request = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/messages"))
+            .header("Content-Type", "application/json")
+            .header("Prefer", "return=minimal")
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        http.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "فوروارد پیام ناموفق بود (${response.code}). $raw" }
+        }
+    }
     fun sendText(conversationId: String, userId: String, text: String, replyToId: String? = null) {
         val payload = JSONObject().put("conversation_id", conversationId).put("sender_id", userId)
             .put("body", text).put("message_type", "text").put("metadata", JSONObject()).apply { if (!replyToId.isNullOrBlank()) put("reply_to_id", replyToId) }.toString()
