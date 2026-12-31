@@ -10,6 +10,7 @@ on:
   push:
     branches:
       - feature/ziruli-supabase-online
+      - feature/ziruli-chat-actions
       - main
     paths:
       - "native-android/**"
