@@ -80,7 +80,13 @@ class WebRtcCallCoordinator(
                 withContext(Dispatchers.IO) { runCatching { signaling.setCallStatus(id, "ended") } }
                 throw IllegalStateException("مخاطب به تماس پاسخ نداد.")
             }
-            val call = withContext(Dispatchers.IO) { signaling.getCall(id) }
+            val call = try {
+                withContext(Dispatchers.IO) { signaling.getCall(id) }
+            } catch (error: Exception) {
+                onState("ارتباط با سرور تماس قطع شد؛ در حال تلاش مجدد…")
+                delay(1_500)
+                continue
+            }
             when (call.status) {
                 "accepted" -> {
                     val answer = call.answer ?: throw IllegalStateException("پاسخ تماس دریافت نشد.")
@@ -137,9 +143,21 @@ class WebRtcCallCoordinator(
 
     private suspend fun exchangeRemoteCandidates(id: String) {
         while (!stopped.get()) {
-            val call = withContext(Dispatchers.IO) { signaling.getCall(id) }
+            val call = try {
+                withContext(Dispatchers.IO) { signaling.getCall(id) }
+            } catch (error: Exception) {
+                onState("ارتباط سیگنال تماس قطع شد؛ در حال بازیابی…")
+                delay(1_800)
+                continue
+            }
             if (call.status in setOf("ended", "rejected", "missed")) break
-            val candidates = withContext(Dispatchers.IO) { signaling.loadIceCandidates(id) }
+            val candidates = try {
+                withContext(Dispatchers.IO) { signaling.loadIceCandidates(id) }
+            } catch (error: Exception) {
+                onState("دریافت اطلاعات شبکه تماس ناموفق شد؛ دوباره تلاش می‌کنم…")
+                delay(1_800)
+                continue
+            }
             candidates.filter { it.senderId != userId && seenRemoteCandidateIds.add(it.id) }
                 .forEach { item ->
                     val json = item.candidate
