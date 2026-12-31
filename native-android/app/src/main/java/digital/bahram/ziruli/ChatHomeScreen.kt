@@ -48,6 +48,9 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     var inviteResult by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("در حال دریافت گفتگوها…") }
     var showMore by remember { mutableStateOf(false) }
+    var showChatMenu by remember { mutableStateOf(false) }
+    var conversationPage by remember { mutableStateOf("") }
+    var clearChatConfirm by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -194,9 +197,41 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
             }
         } else {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(selected!!.title, color = Color.White)
-                Button(onClick = { selected = null; messages = emptyList(); refreshConversations() }) { Text("بازگشت") }
+                Text(selected!!.title, color = Color.White, modifier = Modifier.weight(1f))
+                Box {
+                    Button(onClick = { showChatMenu = true }) { Text("⋮") }
+                    ConversationActionMenu(
+                        conversation = selected!!,
+                        expanded = showChatMenu,
+                        onDismiss = { showChatMenu = false },
+                        onPage = { conversationPage = it },
+                        onFavorite = { scope.launch { try { withContext(Dispatchers.IO) { client.setConversationPreference(selected!!.id, userId, favorite = true) }; status = "گروه به فهرست اضافه شد." } catch (e: Exception) { status = e.message ?: "عملیات ناموفق بود" } } },
+                        onMute = { scope.launch { try { withContext(Dispatchers.IO) { client.setConversationPreference(selected!!.id, userId, muted = true) }; status = "اعلان‌های گروه بی‌صدا شد." } catch (e: Exception) { status = e.message ?: "عملیات ناموفق بود" } } },
+                        onClear = { clearChatConfirm = true },
+                        onLeave = { scope.launch { try { withContext(Dispatchers.IO) { client.leaveGroup(selected!!.id) }; selected = null; messages = emptyList(); conversationPage = ""; refreshConversations(); status = "از گروه خارج شدی." } catch (e: Exception) { status = e.message ?: "خروج از گروه ناموفق بود" } } },
+                        onBlock = { scope.launch { try { val members = withContext(Dispatchers.IO) { client.loadConversationMembers(selected!!.id) }; val peer = members.firstOrNull { it.id != userId } ?: throw IllegalStateException("اطلاعات مخاطب پیدا نشد."); withContext(Dispatchers.IO) { client.blockUser(peer.id, userId) }; status = "کاربر مسدود شد." } catch (e: Exception) { status = e.message ?: "مسدودکردن ناموفق بود" } } }
+                    )
+                }
+                Button(onClick = { conversationPage = ""; selected = null; messages = emptyList(); refreshConversations() }) { Text("بازگشت") }
             }
+            ClearConversationDialog(
+                visible = clearChatConfirm,
+                onDismiss = { clearChatConfirm = false },
+                onConfirm = {
+                    clearChatConfirm = false
+                    scope.launch { try { withContext(Dispatchers.IO) { client.setConversationPreference(selected!!.id, userId, hidden = true) }; selected = null; messages = emptyList(); conversationPage = ""; refreshConversations(); status = "گفت‌وگو از فهرست تو پاک شد." } catch (e: Exception) { status = e.message ?: "پاک‌کردن گفت‌وگو ناموفق بود" } }
+                }
+            )
+            if (conversationPage.isNotBlank()) {
+                ConversationDetailsPage(
+                    conversation = selected!!,
+                    page = conversationPage,
+                    client = client,
+                    userId = userId,
+                    onBack = { conversationPage = "" },
+                    onStatus = { status = it }
+                )
+            } else {
             Button(onClick = { refreshMessages(selected!!) }) { Text("تازه‌سازی پیام‌ها") }
             if (selected!!.kind == "group" || selected!!.kind == "channel") {
                 Button(onClick = {
@@ -296,6 +331,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                         } catch (e: Exception) { status = e.message ?: "ارسال ناموفق بود" }
                     }
                 }, enabled = draft.isNotBlank()) { Text("ارسال") }
+            }
             }
         }
         if (status.isNotBlank()) Text(status, color = Color(0xFFB9E8D6), modifier = Modifier.padding(top = 8.dp))
