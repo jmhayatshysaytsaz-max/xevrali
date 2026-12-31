@@ -147,6 +147,19 @@ class PrivacyAndReportsClient(
     }
 
 
+
+    fun isAdmin(): Boolean {
+        val req = request(baseUrl.trimEnd('/') + "/rest/v1/rpc/ziruli_is_admin")
+            .header("Content-Type", "application/json")
+            .post("{}".toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        http.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "بررسی دسترسی مدیریتی ناموفق بود (${response.code}). $raw" }
+            return raw.trim().equals("true", ignoreCase = true)
+        }
+    }
+
     data class AdminReport(
         val id: String, val reporterId: String, val reportedUserId: String?,
         val conversationId: String?, val messageId: String?, val reason: String,
