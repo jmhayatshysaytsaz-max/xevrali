@@ -42,7 +42,7 @@ class WebRtcCallCoordinator(
         engine.localVideoTrack()?.let(onLocalVideo)
     }
 
-    suspend fun startOutgoing(calleeId: String): String {
+    fun localVideoTrack(): VideoTrack? = engine.localVideoTrack()\n    fun setMicrophoneEnabled(enabled: Boolean) = engine.setMicrophoneEnabled(enabled)\n    fun setCameraEnabled(enabled: Boolean) = engine.setCameraEnabled(enabled)\n\n    suspend fun startOutgoing(calleeId: String): String {
         onState("در حال آماده‌سازی تماس…")
         val offer = engine.createOffer()
         val id = signaling.startCall(
