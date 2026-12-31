@@ -92,6 +92,7 @@ fun AuthScreen(
         ) {
             if (busy) CircularProgressIndicator() else Text(if (isSignUp) "ثبت‌نام و ورود" else "ورود با ایمیل")
         }
+        if (!isSignUp) TextButton(enabled = !busy && email.contains("@"), onClick = { busy = true; message = ""; scope.launch { try { withContext(Dispatchers.IO) { client.sendPasswordRecovery(email) }; message = "اگر این ایمیل در زیورالی ثبت شده باشد، پیوند بازیابی برایش ارسال می‌شود." } catch (error: Exception) { message = error.message ?: "ارسال پیوند بازیابی ناموفق بود." } finally { busy = false } } }) { Text("فراموشی رمز عبور") }
         TextButton(onClick = { isSignUp = !isSignUp; message = "" }, enabled = !busy) {
             Text(if (isSignUp) "قبلاً حساب داری؟ ورود" else "حساب نداری؟ ثبت‌نام")
         }
@@ -99,5 +100,22 @@ fun AuthScreen(
         if (visibleMessage.isNotBlank()) {
             Text(visibleMessage, color = Color(0xFFB9E8D6), modifier = Modifier.padding(top = 12.dp))
         }
+    }
+}
+
+@Composable
+fun PasswordResetScreen(client: SupabaseAuthClient, accessToken: String, onComplete: () -> Unit, onCancel: () -> Unit) {
+    var password by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    Column(Modifier.fillMaxSize().background(Color(0xFF080B0A)).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Text("تعیین رمز جدید", color = Color(0xFF00A878), style = MaterialTheme.typography.headlineSmall)
+        OutlinedTextField(value = password, onValueChange = { password = it }, modifier = Modifier.fillMaxWidth().padding(top = 16.dp), label = { Text("رمز جدید") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+        OutlinedTextField(value = confirm, onValueChange = { confirm = it }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp), label = { Text("تکرار رمز جدید") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+        Button(enabled = !busy && password.length >= 8 && password == confirm, onClick = { busy = true; scope.launch { try { withContext(Dispatchers.IO) { client.updatePassword(accessToken, password) }; onComplete() } catch (error: Exception) { message = error.message ?: "تغییر رمز ناموفق بود." } finally { busy = false } } }, modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) { Text(if (busy) "در حال ذخیره…" else "ذخیره رمز جدید") }
+        TextButton(onClick = onCancel, enabled = !busy) { Text("بازگشت") }
+        if (message.isNotBlank()) Text(message, color = Color(0xFFB9E8D6))
     }
 }
