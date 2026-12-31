@@ -57,3 +57,11 @@ The first five baseline migrations were applied before their SQL files were adde
 - Never put a Supabase secret/service-role key or Firebase service credential in the APK or public repository.
 - Private Realtime channels are authorized against conversation membership.
 - Local text cache/outbox uses AES-GCM with an Android Keystore key. Media files are held in app-private storage.
+
+## Voice and video calling (in progress)
+
+- Added the native WebRTC Android SDK and a first one-to-one media engine for microphone/video tracks, offer/answer creation, ICE candidate exchange, mute, camera toggle, and camera switching.
+- Added an allow-listed ephemeral signaling relay over the authenticated private conversation Realtime channel. Signaling events are not written to the messages table.
+- The call engine and relay are foundations only: the incoming-call UI, call controls in the conversation screen, event-to-engine wiring, call timeout/busy handling, Android audio routing, and foreground-call lifecycle are not yet integrated.
+- The current default ICE configuration uses public STUN for development. Production reliability requires authenticated TURN credentials supplied by a backend function; never embed TURN secrets in the APK.
+- Do not describe calls as working until the UI/signaling integration is complete, a TURN path is configured, CI passes, and two physical Android devices complete audio/video tests.
