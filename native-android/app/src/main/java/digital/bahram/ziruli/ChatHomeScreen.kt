@@ -133,6 +133,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
         try {
             val profile = withContext(Dispatchers.IO) { client.loadMyProfile(userId) }
             myHandle = profile.optString("handle").takeIf { it.isNotBlank() && it != "null" }
+            newHandle = myHandle.orEmpty()
             profileName = profile.optString("full_name").takeIf { it.isNotBlank() && it != "null" }.orEmpty()
             publicCode = profile.optString("public_code").takeIf { it.isNotBlank() && it != "null" }.orEmpty()
             publicCodeConfirmed = profile.optBoolean("public_code_confirmed", false)
@@ -258,7 +259,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                             try {
                                 withContext(Dispatchers.IO) { client.changeMyHandle(handle) }
                                 myHandle = handle
-                                newHandle = ""
+                                newHandle = handle
                                 status = "نام کاربری با موفقیت ذخیره شد."
                             } catch (e: Exception) { status = e.message ?: "تغییر نام کاربری ناموفق بود." }
                         }
