@@ -40,6 +40,7 @@ class ZiruliCallForegroundService : Service() {
                 .setSmallIcon(android.R.drawable.sym_call_outgoing)
                 .setContentTitle(if (video) "تماس تصویری زیورالی" else "تماس صوتی زیورالی")
                 .setContentText("تماس در حال اجراست")
+                .setContentIntent(openAppPendingIntent)
                 .setOngoing(true)
                 .build()
         } else {
@@ -48,6 +49,7 @@ class ZiruliCallForegroundService : Service() {
                 .setSmallIcon(android.R.drawable.sym_call_outgoing)
                 .setContentTitle(if (video) "تماس تصویری زیورالی" else "تماس صوتی زیورالی")
                 .setContentText("تماس در حال اجراست")
+                .setContentIntent(openAppPendingIntent)
                 .setOngoing(true)
                 .build()
         }
