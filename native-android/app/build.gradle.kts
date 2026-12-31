@@ -46,6 +46,6 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:5.3.2")
     implementation("com.google.firebase:firebase-messaging:24.1.1")
     implementation("io.coil-kt:coil-compose:2.7.0")
-    implementation("org.webrtc:google-webrtc:1.0.32006")
+    implementation("io.github.webrtc-sdk:android:150.7871.10")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
