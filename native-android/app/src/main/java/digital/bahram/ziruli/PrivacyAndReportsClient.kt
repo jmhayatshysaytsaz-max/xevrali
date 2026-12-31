@@ -26,6 +26,7 @@ data class ZiruliPrivacySettings(
     fun toJson(): JSONObject = JSONObject()
         .put("profile_photo", profilePhoto)
         .put("last_seen", lastSeen)
+        .put("show_last_seen", lastSeen != "nobody")
         .put("online_status", onlineStatus)
         .put("notifications", notifications)
         .put("read_receipts", readReceipts)
