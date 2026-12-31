@@ -73,6 +73,53 @@ class PrivacyAndReportsClient(
         }
     }
 
+
+    fun loadOwnProfile(userId: String): Pair<String, String> {
+        val url = baseUrl.trimEnd('/') + "/rest/v1/profiles?select=full_name,bio&id=eq.${URLEncoder.encode(userId, "UTF-8")}"
+        val req = request(url).get().build()
+        http.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "دریافت اطلاعات حساب ناموفق بود (${response.code}). $raw" }
+            val row = JSONArray(raw).optJSONObject(0) ?: JSONObject()
+            return row.optString("full_name") to row.optString("bio")
+        }
+    }
+
+    fun updateOwnProfile(userId: String, fullName: String, bio: String) {
+        require(fullName.trim().length in 2..80) { "نام نمایشی باید بین ۲ تا ۸۰ نویسه باشد." }
+        require(bio.length <= 300) { "معرفی کوتاه حداکثر ۳۰۰ نویسه است." }
+        val payload = JSONObject().put("full_name", fullName.trim()).put("bio", bio.trim())
+        val req = request(baseUrl.trimEnd('/') + "/rest/v1/profiles?id=eq.${URLEncoder.encode(userId, "UTF-8")}")
+            .header("Content-Type", "application/json").header("Prefer", "return=minimal")
+            .patch(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+        http.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "ذخیره اطلاعات حساب ناموفق بود (${response.code}). $raw" }
+        }
+    }
+
+    fun uploadOwnAvatar(userId: String, mimeType: String, bytes: ByteArray) {
+        require(mimeType in setOf("image/jpeg", "image/png", "image/webp")) { "تصویر پروفایل باید JPG، PNG یا WebP باشد." }
+        require(bytes.isNotEmpty() && bytes.size <= 5 * 1024 * 1024) { "حجم تصویر پروفایل باید حداکثر ۵ مگابایت باشد." }
+        val extension = when (mimeType) { "image/png" -> "png"; "image/webp" -> "webp"; else -> "jpg" }
+        val objectPath = "profiles/$userId/avatar_${System.currentTimeMillis()}.$extension"
+        val upload = request(baseUrl.trimEnd('/') + "/storage/v1/object/ziruli-media/$objectPath")
+            .header("Content-Type", mimeType).header("x-upsert", "false")
+            .post(bytes.toRequestBody(mimeType.toMediaType())).build()
+        http.newCall(upload).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "بارگذاری تصویر پروفایل ناموفق بود (${response.code}). $raw" }
+        }
+        val payload = JSONObject().put("avatar_path", objectPath)
+        val update = request(baseUrl.trimEnd('/') + "/rest/v1/profiles?id=eq.${URLEncoder.encode(userId, "UTF-8")}")
+            .header("Content-Type", "application/json").header("Prefer", "return=minimal")
+            .patch(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+        http.newCall(update).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "ثبت تصویر پروفایل ناموفق بود (${response.code}). $raw" }
+        }
+    }
+
     fun submitReport(
         reporterId: String,
         reportedUserId: String?,
