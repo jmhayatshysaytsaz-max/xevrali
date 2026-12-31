@@ -2,6 +2,7 @@ package digital.bahram.ziruli
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Handler
@@ -135,6 +136,22 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
             runCatching { withContext(Dispatchers.IO) { client.updatePresence(userId, false) } }
         }
     }
+    LaunchedEffect(appInForeground, userId, accessToken) {
+        if (appInForeground) {
+            while (true) {
+                val token = context.getSharedPreferences("ziruli_push", Context.MODE_PRIVATE).getString("fcm_token", null).orEmpty()
+                if (token.isNotBlank() && token != syncedFcmToken) {
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            PushNotificationClient(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, accessToken)
+                                .registerToken(userId, token, Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID).orEmpty())
+                        }
+                    }.onSuccess { syncedFcmToken = token }
+                }
+                delay(60_000)
+            }
+        }
+    }
     LaunchedEffect(appInForeground, userId, accessToken, conversations, selected?.id) {
         if (appInForeground) {
             while (true) {
@@ -156,6 +173,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
     val offlineAttachmentQueue = remember(userId) { OfflineAttachmentQueue(context, userId) }
     var pendingAttachments by remember(userId) { mutableStateOf(offlineAttachmentQueue.load()) }
     var internetAvailable by remember { mutableStateOf(false) }
+    var syncedFcmToken by remember(userId) { mutableStateOf("") }
     var privacySettings by remember { mutableStateOf(ZiruliPrivacySettings()) }
     var profileFullName by remember { mutableStateOf("") }
     var profileBio by remember { mutableStateOf("") }
@@ -478,6 +496,26 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
                         } catch (e: Exception) { status = e.message ?: "ذخیره تنظیم اعلان ناموفق بود." }
                     }
                 }) { Text(if (privacySettings.notifications) "اعلان پیام‌ها: روشن" else "اعلان پیام‌ها: خاموش") }
+                Button(onClick = {
+                    val changed = privacySettings.copy(showMessagePreview = !privacySettings.showMessagePreview)
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) { privacyClient.savePrivacy(userId, changed) }
+                            privacySettings = changed
+                            status = if (changed.showMessagePreview) "پیش‌نمایش متن پیام در اعلان فعال شد." else "پیش‌نمایش متن پیام مخفی شد."
+                        } catch (e: Exception) { status = e.message ?: "ذخیره تنظیم پیش‌نمایش ناموفق بود." }
+                    }
+                }) { Text(if (privacySettings.showMessagePreview) "متن پیام در اعلان: نمایش داده شود" else "متن پیام در اعلان: مخفی") }
+                Button(onClick = {
+                    val changed = privacySettings.copy(lockScreenNotifications = !privacySettings.lockScreenNotifications)
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) { privacyClient.savePrivacy(userId, changed) }
+                            privacySettings = changed
+                            status = if (changed.lockScreenNotifications) "اعلان‌ها روی صفحه قفل با محتوای خصوصی نمایش داده می‌شوند." else "محتوای اعلان‌ها روی صفحه قفل پنهان شد."
+                        } catch (e: Exception) { status = e.message ?: "ذخیره حریم خصوصی اعلان ناموفق بود." }
+                    }
+                }) { Text(if (privacySettings.lockScreenNotifications) "صفحه قفل: اعلان خصوصی" else "صفحه قفل: محتوای اعلان مخفی") }
                 if (isAdminUser) {
                 Button(onClick = {
                     scope.launch {
