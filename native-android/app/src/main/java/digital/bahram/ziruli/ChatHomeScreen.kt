@@ -64,6 +64,8 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     val offlineQueue = remember(userId) { OfflineMessageQueue(context, userId) }
     var pendingMessages by remember(userId) { mutableStateOf(offlineQueue.load()) }
     var internetAvailable by remember { mutableStateOf(false) }
+    var privacySettings by remember { mutableStateOf(ZiruliPrivacySettings()) }
+    val privacyClient = remember(accessToken) { PrivacyAndReportsClient(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, accessToken) }
 
     fun hasValidatedInternet(): Boolean {
         val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -122,6 +124,8 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
         refreshConversations()
         try { myPublicCode = withContext(Dispatchers.IO) { client.ensureMyPublicCode(userId) } }
         catch (e: Exception) { status = e.message ?: "دریافت شناسه کاربری ناموفق بود" }
+        try { privacySettings = withContext(Dispatchers.IO) { privacyClient.loadPrivacy(userId) } }
+        catch (e: Exception) { status = e.message ?: "دریافت تنظیمات حریم خصوصی ناموفق بود" }
     }
     LaunchedEffect(selected?.id) {
         val current = selected
@@ -149,6 +153,31 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                 Text("شناسه کاربری من", color = Color(0xFF9FE3C8))
                 Text(if (myPublicCode.isBlank()) "در حال دریافت شناسه…" else myPublicCode, color = Color.White, style = MaterialTheme.typography.headlineSmall)
                 Text("برای شروع گفت‌وگوی خصوصی، شناسه ۸ رقمی مخاطب را وارد کن.", color = Color.LightGray)
+                Text("حریم خصوصی", color = Color(0xFF9FE3C8), modifier = Modifier.padding(top = 12.dp))
+                @Suppress("UNUSED_VARIABLE")
+                val privacyChoices = listOf("everyone", "contacts", "nobody")
+                @Suppress("UNUSED_VARIABLE")
+                val privacyLabels = mapOf("everyone" to "همه", "contacts" to "مخاطبان", "nobody" to "هیچ‌کس")
+                @Composable
+                fun privacyControl(label: String, current: String, update: (String) -> ZiruliPrivacySettings) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("$label: ${privacyLabels[current] ?: "همه"}", color = Color.White)
+                        Button(onClick = {
+                            val next = privacyChoices[(privacyChoices.indexOf(current).coerceAtLeast(0) + 1) % privacyChoices.size]
+                            val changed = update(next)
+                            scope.launch {
+                                try {
+                                    withContext(Dispatchers.IO) { privacyClient.savePrivacy(userId, changed) }
+                                    privacySettings = changed
+                                    status = "تنظیم حریم خصوصی ذخیره شد."
+                                } catch (e: Exception) { status = e.message ?: "ذخیره حریم خصوصی ناموفق بود" }
+                            }
+                        }) { Text("تغییر") }
+                    }
+                }
+                privacyControl("عکس پروفایل", privacySettings.profilePhoto) { privacySettings.copy(profilePhoto = it) }
+                privacyControl("آخرین بازدید", privacySettings.lastSeen) { privacySettings.copy(lastSeen = it) }
+                privacyControl("آنلاین بودن", privacySettings.onlineStatus) { privacySettings.copy(onlineStatus = it) }
                 Button(onClick = { showMore = false }) { Text("بستن") }
             }
         }
