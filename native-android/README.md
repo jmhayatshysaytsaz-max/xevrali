@@ -5,6 +5,7 @@ Native Android application built with Kotlin and Jetpack Compose. The Android ta
 ## Current implementation
 
 - Supabase email/password authentication and session restoration.
+- Access tokens, refresh tokens, and OAuth PKCE verifier data are encrypted at rest with AES-GCM using an Android Keystore key; existing plaintext session preferences are migrated on first startup and cleared after the encrypted copy is saved.
 - Direct conversations, groups, invite codes, and public user handles.
 - Editable profile and notification-preview settings.
 - One authenticated Supabase Realtime WebSocket subscribed to all known private conversation channels.
