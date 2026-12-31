@@ -51,14 +51,15 @@ This is the single source of truth for completing the native Android messenger. 
 
 ## 3. Media and files
 
-- [x] Private Storage upload and signed-URL creation code exists for a restricted MIME list.
-- [x] Image preview component exists.
-- [x] Add a Storage Access Framework save-to-device flow; storage accounting/cleanup remains.
-- [ ] Add video playback and document preview.
-- [ ] Add voice-note upload/playback.
-- [ ] Add upload progress, retry/cancel, size/type validation and cleanup after failed uploads.
-- [ ] Add media gallery per conversation.
-- [ ] Add attachment cleanup rules that never delete the original message when clearing local downloads.
+- [x] Private Storage upload and signed-URL creation code exists for a restricted MIME list and size cap.
+- [x] Image preview component exists; native inline video playback added.
+- [x] Storage Access Framework save-to-device flow and tracked local-download accounting/cleanup are integrated.
+- [x] Add inline native video playback for video attachments; supported document types can be opened through Android's installed document handler and saved through the Storage Access Framework (embedded PDF rendering remains partial).
+- [x] Add voice-note recording/upload and in-app playback.
+- [x] Enforce a 20 MB attachment limit and MIME allow-list; infer image/video/audio message type from MIME and remove uploaded Storage objects / message rows when later attachment registration fails.
+- [x] Add a bounded per-conversation media gallery (up to 500 most recent attachments).
+- [x] Keep local-download cleanup separate from cloud message/attachment records; clearing local copies does not delete original messages.
+- [ ] Add byte-level upload progress and resumable/cancel controls; failed-upload cleanup exists, but interrupted uploads are not resumable.
 - Acceptance: photo/video/audio/document can be sent and received between two accounts and opened/saved safely.
 
 ## 4. Groups
@@ -69,8 +70,9 @@ This is the single source of truth for completing the native Android messenger. 
 - [x] Add remove/ban/unban operations with server-side role checks.
 - [x] Add group avatar upload for owners/admins using private Storage and the existing server-side conversation-admin update policy; device visibility test remains.
 - [x] Add group name and description editing for admins.
-- [x] Add invite sharing and revoke-active-invites controls; per-invite expiry management remains.
-- [ ] Enforce restrictions for text/media/files/links in both UI and database policies.
+- [x] Add invite sharing and revoke-active-invites controls.
+- [x] Add server-validated expiring invite codes (default 7 days; supported range 1–720 hours) while retaining the legacy invite RPC for older clients.
+- [x] Enforce restrictions for text/media/files/links in UI and database triggers for both groups and channels.
 - Acceptance: owner/admin/member permissions are enforced server-side, not only hidden in UI.
 
 ## 5. Calls and notifications
