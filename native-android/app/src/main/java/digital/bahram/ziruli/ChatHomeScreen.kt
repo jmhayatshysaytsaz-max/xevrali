@@ -441,7 +441,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                             Button(onClick = {
                                 scope.launch {
                                     try {
-                                        withContext(Dispatchers.IO) { client.sendText(pending.conversationId, userId, pending.body, pending.replyToId) }
+                                        withContext(Dispatchers.IO) { client.sendText(pending.conversationId, userId, pending.body, pending.replyToId, pending.id) }
                                         offlineQueue.remove(pending.id)
                                         pendingMessages = offlineQueue.load()
                                         refreshMessages(selected!!)
