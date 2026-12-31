@@ -299,5 +299,18 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
             }
         }
         if (status.isNotBlank()) Text(status, color = Color(0xFFB9E8D6), modifier = Modifier.padding(top = 8.dp))
+        Row(
+            Modifier.fillMaxWidth().background(Color(0xFF101A16)).padding(horizontal = 6.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            Button(onClick = { selected = null; messages = emptyList(); refreshConversations() }) {
+                Text("گفتگوها")
+            }
+            Button(onClick = {
+                if (selected != null) attachmentPicker.launch(arrayOf("*/*"))
+                else status = "برای انتخاب و ارسال فایل، ابتدا وارد یک گفتگو شو."
+            }) { Text("کتابخانه") }
+            Button(onClick = { showMore = !showMore }) { Text("بیشتر") }
+        }
     }
 }
