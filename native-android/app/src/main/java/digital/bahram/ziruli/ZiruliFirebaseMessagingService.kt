@@ -22,11 +22,12 @@ class ZiruliFirebaseMessagingService : FirebaseMessagingService() {
         val conversationId = data["conversation_id"].orEmpty()
         val messageId = data["message_id"].orEmpty()
         val manager = getSystemService(NotificationManager::class.java)
-        val channelId = "ziruli_messages"
+        val showOnLockScreen = data["lock_screen_notifications"] != "false"
+        val channelId = if (showOnLockScreen) "ziruli_messages_private" else "ziruli_messages_hidden"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(channelId, "پیام‌های زیورالی", NotificationManager.IMPORTANCE_HIGH).apply {
                 description = "اعلان پیام‌های جدید"
-                lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
+                lockscreenVisibility = if (showOnLockScreen) android.app.Notification.VISIBILITY_PRIVATE else android.app.Notification.VISIBILITY_SECRET
                 enableVibration(true)
             }
             manager.createNotificationChannel(channel)
@@ -47,7 +48,7 @@ class ZiruliFirebaseMessagingService : FirebaseMessagingService() {
         val notification = builder.setSmallIcon(android.R.drawable.sym_action_chat)
             .setContentTitle(title).setContentText(body).setStyle(android.app.Notification.BigTextStyle().bigText(body))
             .setContentIntent(pending).setAutoCancel(true)
-            .setVisibility(android.app.Notification.VISIBILITY_PRIVATE)
+            .setVisibility(if (showOnLockScreen) android.app.Notification.VISIBILITY_PRIVATE else android.app.Notification.VISIBILITY_SECRET)
             .setDefaults(android.app.Notification.DEFAULT_SOUND or android.app.Notification.DEFAULT_VIBRATE)
             .build()
         manager.notify((conversationId + messageId).hashCode(), notification)
