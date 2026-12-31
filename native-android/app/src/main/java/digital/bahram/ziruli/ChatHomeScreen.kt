@@ -51,6 +51,8 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     var editDraft by remember { mutableStateOf("") }
     var replyingTo by remember { mutableStateOf<ZiruliMessage?>(null) }
     var forwardingMessage by remember { mutableStateOf<ZiruliMessage?>(null) }
+    var reportTargetId by remember { mutableStateOf<String?>(null) }
+    var reportReason by remember { mutableStateOf("") }
     var targetUserId by remember { mutableStateOf("") }
     var groupTitle by remember { mutableStateOf("") }
     var inviteCode by remember { mutableStateOf("") }
@@ -260,7 +262,8 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                         onMute = { scope.launch { try { withContext(Dispatchers.IO) { client.setConversationPreference(selected!!.id, userId, muted = true) }; status = "اعلان‌های گروه بی‌صدا شد." } catch (e: Exception) { status = e.message ?: "عملیات ناموفق بود" } } },
                         onClear = { clearChatConfirm = true },
                         onLeave = { scope.launch { try { withContext(Dispatchers.IO) { client.leaveGroup(selected!!.id) }; selected = null; messages = emptyList(); conversationPage = ""; refreshConversations(); status = "از گروه خارج شدی." } catch (e: Exception) { status = e.message ?: "خروج از گروه ناموفق بود" } } },
-                        onBlock = { scope.launch { try { val members = withContext(Dispatchers.IO) { client.loadConversationMembers(selected!!.id) }; val peer = members.firstOrNull { it.id != userId } ?: throw IllegalStateException("اطلاعات مخاطب پیدا نشد."); withContext(Dispatchers.IO) { client.blockUser(peer.id, userId) }; status = "کاربر مسدود شد." } catch (e: Exception) { status = e.message ?: "مسدودکردن ناموفق بود" } } }
+                        onBlock = { scope.launch { try { val members = withContext(Dispatchers.IO) { client.loadConversationMembers(selected!!.id) }; val peer = members.firstOrNull { it.id != userId } ?: throw IllegalStateException("اطلاعات مخاطب پیدا نشد."); withContext(Dispatchers.IO) { client.blockUser(peer.id, userId) }; status = "کاربر مسدود شد." } catch (e: Exception) { status = e.message ?: "مسدودکردن ناموفق بود" } } },
+                        onReport = { scope.launch { try { val members = withContext(Dispatchers.IO) { client.loadConversationMembers(selected!!.id) }; reportTargetId = members.firstOrNull { it.id != userId }?.id ?: throw IllegalStateException("اطلاعات مخاطب پیدا نشد."); reportReason = "" } catch (e: Exception) { status = e.message ?: "آماده‌سازی گزارش ناموفق بود." } } }
                     )
                 }
                 Button(onClick = { conversationPage = ""; selected = null; messages = emptyList(); refreshConversations() }) { Text("بازگشت") }
@@ -273,6 +276,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                     scope.launch { try { withContext(Dispatchers.IO) { client.setConversationPreference(selected!!.id, userId, hidden = true) }; selected = null; messages = emptyList(); conversationPage = ""; refreshConversations(); status = "گفت‌وگو از فهرست تو پاک شد." } catch (e: Exception) { status = e.message ?: "پاک‌کردن گفت‌وگو ناموفق بود" } }
                 }
             )
+            if (reportTargetId != null) AlertDialog(onDismissRequest = { reportTargetId = null }, title = { Text("گزارش کاربر") }, text = { OutlinedTextField(value = reportReason, onValueChange = { reportReason = it }, label = { Text("دلیل گزارش") }, minLines = 3) }, confirmButton = { TextButton(enabled = reportReason.trim().length >= 3, onClick = { val target = reportTargetId ?: return@TextButton; val reason = reportReason.trim(); reportTargetId = null; scope.launch { try { withContext(Dispatchers.IO) { privacyClient.submitReport(userId, target, selected?.id, null, reason) }; status = "گزارش ثبت شد و برای بررسی ارسال شد." } catch (e: Exception) { status = e.message ?: "ثبت گزارش ناموفق بود." } } }) { Text("ارسال گزارش") } }, dismissButton = { TextButton(onClick = { reportTargetId = null }) { Text("انصراف") } })
             if (conversationPage.isNotBlank()) {
                 ConversationDetailsPage(
                     conversation = selected!!,
