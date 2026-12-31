@@ -80,22 +80,23 @@ This is the single source of truth for completing the native Android messenger. 
 - [x] Implement native 1:1 audio calls with Supabase SDP/ICE signaling, WebRTC audio track, incoming-call prompt, accept/reject, microphone mute, hang-up, unanswered-call timeout, stale-call recovery and active-call deduplication. Build and two-device network acceptance remain external.
 - [x] Implement native 1:1 video calls with Camera2 capture, local/remote video rendering, camera toggle and speaker routing. Build, TURN relay credentials and two-device acceptance remain external.
 - [x] Add an Android microphone/camera foreground service with an ongoing call notification to keep an already-started call alive while the app is backgrounded; background incoming-call ringing still requires FCM.
-- [ ] Firebase Cloud Messaging integration and notification token lifecycle.
-- [ ] Background/terminated-app notification delivery.
-- [x] Per-conversation mute setting and global notification preference stored in profile privacy JSON; real delivery still requires FCM.
-- [ ] Samsung lock-screen notification privacy controls.
-- External setup/test: Firebase project, Android app registration, FCM credentials, notification channel and two-device testing. TURN URL/username/password are optional Gradle properties; without a TURN relay, some carrier/NAT combinations may fail.
+- [x] Add Firebase Messaging SDK integration, optional Firebase app initialization, FCM token refresh persistence, authenticated token registration, and sign-out token removal.
+- [x] Add a deployed JWT-protected Supabase Edge Function for message and incoming-call FCM data pushes; Android handles foreground/background notification rendering and notification taps.
+- [x] Per-conversation mute and global notification preference are enforced by the push function before sending.
+- [x] Add message-preview and lock-screen visibility controls; Android channels use private/secret lock-screen visibility.
+- External setup/test: FCM is not yet operational until Firebase Android app values are added as GitHub secrets and the FCM service-account JSON is added as the Supabase Edge Function secret `FCM_SERVICE_ACCOUNT_JSON`. The Edge Function currently returns 503 when that secret is absent. Two-device foreground/background/terminated acceptance is still required. Android force-stop may suppress delivery until the app is opened again. TURN URL/username/password are optional Gradle properties; without a TURN relay, some carrier/NAT combinations may fail.
 - Acceptance: notifications arrive when app is backgrounded/closed; calls connect between two devices and handle permissions/network loss.
 
 ## 6. Offline behavior and security
 
 - [x] Local text pending queue exists; queued messages are not uploaded until user taps retry.
 - [x] Persist queue changes synchronously and use stable client message IDs plus a unique database index to prevent duplicate text-message retries after process interruption.
-- [ ] Add explicit retry/cancel UI for queued attachments and voice notes.
-- [x] Verify connectivity before retry, preserve queue after app restart, and never auto-send queued text content.
-- [ ] Add end-to-end encryption design and implementation or clearly document transport/server-side protection limits; do not claim E2EE until verified.
-- [ ] Audit RLS for every table and RPC; enforce block/restriction rules server-side.
-- Acceptance: offline messages remain only on sender device until explicit retry; retry exactly once; cancel removes only local pending item.
+- [x] Add an encrypted app-private AES-GCM queue for offline attachments and voice notes, with explicit retry/cancel controls; bytes are not uploaded until the user taps retry.
+- [x] Encrypt pending text-message queue contents at rest with an Android Keystore AES-GCM key; preserve/migrate older local queue entries.
+- [x] Verify connectivity before retry, persist queues across app restarts, and never auto-send queued text or attachments.
+- [ ] End-to-end encryption is not implemented. Transport uses TLS and server-side access is constrained by Supabase Auth/RLS, but the server can access message content; do not claim E2EE.
+- [ ] Complete a full table/RPC RLS audit. Existing block and group-restriction rules are enforced server-side, but a full audit and independent security test remain.
+- Acceptance: offline text and attachment/voice content remains encrypted only on sender device until explicit retry; text and media retries use stable client IDs to avoid duplicates; cancel removes only local pending item.
 
 ## 7. Appearance and settings
 
@@ -255,3 +256,14 @@ Do not mark a checkbox complete without code evidence and a corresponding test o
 - No APK was built. Build and device tests remain deferred until the implementation pass is complete, as requested.
 
 - Follow-up in the same pass: delivery receipts are now recorded separately from read receipts for recent messages in other accessible conversations while the app is foregrounded; opening a conversation records read receipts. This is foreground polling, not an FCM/background delivery guarantee.
+
+
+## Implementation log — calls, notifications and offline security (2026-12-31)
+
+- Added Firebase Messaging SDK support with optional FirebaseOptions initialization from Gradle properties, an Android FCM receive service, private/secret lock-screen notification channels, and notification tap intents.
+- Added the `ziruli_push_tokens` table with authenticated owner-only RLS, native token registration and sign-out cleanup.
+- Deployed Supabase Edge Function `ziruli-send-push` (JWT required). It supports message and incoming-call push payloads, recipient block/mute/global-notification filtering, preview privacy and lock-screen privacy. It requires the Firebase service-account JSON in Supabase secret `FCM_SERVICE_ACCOUNT_JSON`; without it, the function returns HTTP 503. Firebase app identifiers must also be supplied as GitHub Actions secrets for the Android build. No credentials were available in this environment, so live FCM delivery has not been activated or verified.
+- Incoming-call push opens the app; the existing foreground call-signaling poll then displays the native incoming-call prompt. A force-stopped Android app may not receive FCM until manually opened.
+- Added AES-GCM Android Keystore encryption for local pending text and attachment/voice queues. Added explicit manual retry/cancel UI for queued attachments and voice notes. Pending media uses stable client message IDs and deterministic Storage paths for idempotent retry.
+- End-to-end encryption is still not implemented. Supabase TLS/RLS and encrypted local pending queues are not E2EE; server-side message content remains readable to the service/database.
+- Latest code changes still require a successful Android compile, tests, and two-device acceptance. No APK is being delivered before those checks.
