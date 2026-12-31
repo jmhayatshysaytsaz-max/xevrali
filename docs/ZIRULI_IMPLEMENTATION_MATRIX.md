@@ -196,3 +196,11 @@ Do not mark a checkbox complete without code evidence and a corresponding test o
 - Added password-change UI and wired it to the existing Supabase Auth update-password endpoint.
 - Added missing foreign-key indexes and removed a redundant profile UPDATE policy. The latest Supabase performance advisor no longer reports unindexed foreign keys or auth RLS initialization-plan warnings; unused-index notices are expected until usage grows.
 - Attempted to start a fresh Android compile from the current branch, but the available environment could not resolve github.com and the GitHub connection exposed read/write file operations but no workflow-dispatch action. Therefore no compile result exists for the latest HEAD. The existing CI success is from an earlier commit and must not be treated as verification of these changes.
+
+
+## Database migration and security caveats — 2026-12-31
+
+- Hosted Supabase reports 35 applied migrations. The current repository branch contains 27 SQL migration files. Eight older hosted migrations are not present as replayable SQL files in either the current feature branch or main. The live database is updated, but a clean fresh-project migration replay is still not reproducible from this repository alone; do not claim otherwise.
+- Admin report RPCs now run as SECURITY INVOKER and rely on explicit RLS admin policies plus the JWT app_metadata.role=admin claim. The admin list RPC was exercised with a simulated admin claim and returned successfully; the same RPC rejected a non-admin claim with SQLSTATE 42501. The admin-role probe returned true/false for the respective simulated claims.
+- Supabase security advisor still reports nine pre-existing SECURITY DEFINER RPC warnings, authenticated-role/anonymous-access lint notices, and leaked-password protection disabled. These were not silently dismissed. Review each legacy RPC's authorization before changing its execution mode; enable leaked-password protection in the Supabase Auth dashboard when acceptable.
+- No production user account was assigned an admin claim. The report-review UI stays hidden unless a trusted admin claim is supplied server-side.
