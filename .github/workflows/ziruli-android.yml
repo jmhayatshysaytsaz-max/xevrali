@@ -31,7 +31,19 @@ jobs:
           gradle-version: "8.13"
       - name: Build debug APK
         working-directory: native-android
-        run: gradle :app:assembleDebug --no-daemon
+        env:
+          TURN_URL: ${{ secrets.TURN_URL }}
+          TURN_URLS: ${{ secrets.TURN_URLS }}
+          TURN_USERNAME: ${{ secrets.TURN_USERNAME }}
+          TURN_PASSWORD: ${{ secrets.TURN_PASSWORD }}
+          TURN_ONLY: ${{ vars.TURN_ONLY }}
+        run: |
+          gradle :app:assembleDebug --no-daemon \
+            -PTURN_URL="$TURN_URL" \
+            -PTURN_URLS="$TURN_URLS" \
+            -PTURN_USERNAME="$TURN_USERNAME" \
+            -PTURN_PASSWORD="$TURN_PASSWORD" \
+            -PTURN_ONLY="${TURN_ONLY:-false}"
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
