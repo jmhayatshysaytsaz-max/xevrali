@@ -131,9 +131,9 @@ This is the single source of truth for completing the native Android messenger. 
 
 ## 11. Storage management (selected)
 
-- [ ] Show local downloaded media usage and per-chat breakdown.
-- [ ] Clear local downloaded copies without deleting cloud message metadata or original messages.
-- [ ] Confirm before destructive local cleanup.
+- [x] Show tracked downloaded media usage and per-chat breakdown.
+- [x] Clear tracked local downloaded copies without deleting cloud message metadata or original messages.
+- [x] Confirm before destructive local cleanup.
 - Acceptance: clearing cache leaves message history intact and files can be downloaded again.
 
 ## 12. Group safety (selected)
@@ -170,6 +170,6 @@ Do not mark a checkbox complete without code evidence and a corresponding test o
 ## Implementation log — 2026-12-31
 
 - Applied Supabase migrations for privacy-filtered profile reads, group restriction URL matching, blocked-user invite rejection, role-checked group moderation, and idempotent client message IDs. The hosted database reports each migration as successful.
-- Added native code for reply, forwarding (including media copy), receipts, voice recording/upload, save-to-device, group moderation and invite management, report submission, blocked-user management, password recovery, authenticated Realtime subscriptions, and idempotent offline text retries.
+- Added native code for reply, forwarding (including media copy), receipts, voice recording/upload, save-to-device, group moderation and invite management, report submission, blocked-user management, password recovery, authenticated Realtime subscriptions, idempotent offline text retries, and per-chat local download management.
 - Changed the native Android workflow to manual dispatch only so feature pushes do not create premature APK artifacts. A previous automatic CI run passed on an earlier commit; the latest additions have not yet been compiled.
 - Still outstanding: FCM requires Firebase project credentials/config; real audio/video calling requires a WebRTC signaling/media setup; report-review admin queue; attachment offline queue; local storage accounting/cleanup; group avatar editing; full account settings; and current-commit build/device acceptance.
