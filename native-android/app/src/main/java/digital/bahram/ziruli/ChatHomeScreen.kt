@@ -76,6 +76,8 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     var downloadedAttachments by remember(userId) { mutableStateOf(downloadRegistry.load()) }
     var savingConversationId by remember { mutableStateOf<String?>(null) }
     var showStorageManager by remember { mutableStateOf(false) }
+    var showAdminReports by remember { mutableStateOf(false) }
+    var adminReports by remember { mutableStateOf<List<PrivacyAndReportsClient.AdminReport>>(emptyList()) }
     var pendingDeleteDownload by remember { mutableStateOf<DownloadedZiruliAttachment?>(null) }
     var confirmClearAllDownloads by remember { mutableStateOf(false) }
     var isRecordingVoice by remember { mutableStateOf(false) }
@@ -216,6 +218,27 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                 privacyControl("عکس پروفایل", privacySettings.profilePhoto) { privacySettings.copy(profilePhoto = it) }
                 privacyControl("آخرین بازدید", privacySettings.lastSeen) { privacySettings.copy(lastSeen = it) }
                 privacyControl("آنلاین بودن", privacySettings.onlineStatus) { privacySettings.copy(onlineStatus = it) }
+
+                Button(onClick = {
+                    val changed = privacySettings.copy(notifications = !privacySettings.notifications)
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) { privacyClient.savePrivacy(userId, changed) }
+                            privacySettings = changed
+                            status = if (changed.notifications) "اعلان‌ها فعال شدند." else "اعلان‌ها غیرفعال شدند."
+                        } catch (e: Exception) { status = e.message ?: "ذخیره تنظیم اعلان ناموفق بود." }
+                    }
+                }) { Text(if (privacySettings.notifications) "اعلان پیام‌ها: روشن" else "اعلان پیام‌ها: خاموش") }
+                Button(onClick = {
+                    scope.launch {
+                        try {
+                            adminReports = withContext(Dispatchers.IO) { privacyClient.loadAdminReports("open", 100) }
+                            showAdminReports = true
+                        } catch (e: Exception) {
+                            status = e.message ?: "دسترسی به صف گزارش‌های مدیریتی ممکن نیست."
+                        }
+                    }
+                }) { Text("صف بررسی گزارش‌ها · فقط مدیر") }
                 Button(onClick = { showBlockedUsers = !showBlockedUsers; if (!showBlockedUsers) scope.launch { try { blockedProfiles = withContext(Dispatchers.IO) { client.loadBlockedUsers(userId) } } catch (e: Exception) { status = e.message ?: "دریافت کاربران مسدود ناموفق بود." } } }) { Text("مدیریت کاربران مسدود") }
                 if (showBlockedUsers) {
                     if (blockedProfiles.isEmpty()) Text("فهرست کاربران مسدود خالی است.", color = Color.LightGray)
@@ -510,6 +533,25 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
         if (pendingDeleteDownload != null) AlertDialog(onDismissRequest = { pendingDeleteDownload = null }, title = { Text("حذف نسخه ذخیره‌شده؟") }, text = { Text("فقط فایل ذخیره‌شده روی گوشی حذف می‌شود؛ پیام و فایل اصلی گفت‌وگو در سرور باقی می‌ماند.") }, confirmButton = { TextButton(onClick = { val item = pendingDeleteDownload ?: return@TextButton; pendingDeleteDownload = null; try { context.contentResolver.delete(Uri.parse(item.uri), null, null); downloadRegistry.remove(item.uri); downloadedAttachments = downloadRegistry.load(); status = "نسخه محلی فایل حذف شد." } catch (e: Exception) { status = e.message ?: "حذف فایل محلی ناموفق بود." } }) { Text("حذف نسخه محلی") } }, dismissButton = { TextButton(onClick = { pendingDeleteDownload = null }) { Text("انصراف") } })
         if (confirmClearAllDownloads) AlertDialog(onDismissRequest = { confirmClearAllDownloads = false }, title = { Text("پاک‌سازی همه دانلودها؟") }, text = { Text("فقط نسخه‌های ذخیره‌شده در فهرست زیورالی حذف می‌شوند؛ پیام‌ها و فایل‌های اصلی سرور حذف نمی‌شوند.") }, confirmButton = { TextButton(onClick = { confirmClearAllDownloads = false; downloadedAttachments.toList().forEach { item -> runCatching { context.contentResolver.delete(Uri.parse(item.uri), null, null) }; downloadRegistry.remove(item.uri) }; downloadedAttachments = downloadRegistry.load(); status = "پاک‌سازی نسخه‌های محلی انجام شد." }) { Text("پاک‌سازی") } }, dismissButton = { TextButton(onClick = { confirmClearAllDownloads = false }) { Text("انصراف") } })
         if (showAbout) AlertDialog(onDismissRequest = { showAbout = false }, title = { Text("ZIRULI") }, text = { Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) { Text("Z", color = Color(0xFF00B887), style = MaterialTheme.typography.displayLarge); Text("زیورالی", color = Color.White); Text("ساخته‌شده توسط BAHRAM DIGITAL", color = Color(0xFF9FE3C8)); Text("توسعه‌دهنده: بهرام اصلانی", color = Color.LightGray) } }, confirmButton = { TextButton(onClick = { showAbout = false }) { Text("بستن") } })
+
+        if (showAdminReports) AlertDialog(
+            onDismissRequest = { showAdminReports = false },
+            title = { Text("صف بررسی گزارش‌ها") },
+            text = { Column {
+                if (adminReports.isEmpty()) Text("گزارش بازی برای بررسی وجود ندارد.", color = Color.LightGray)
+                adminReports.forEach { report ->
+                    Text(report.reason, color = Color.White)
+                    Text("وضعیت: ${report.status} · ${report.createdAt}", color = Color.LightGray)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = { scope.launch { try { withContext(Dispatchers.IO) { privacyClient.reviewAdminReport(report.id, "reviewed") }; adminReports = adminReports.filterNot { it.id == report.id }; status = "گزارش بررسی شد." } catch (e: Exception) { status = e.message ?: "تغییر وضعیت گزارش ناموفق بود." } } }) { Text("بررسی شد") }
+                        TextButton(onClick = { scope.launch { try { withContext(Dispatchers.IO) { privacyClient.reviewAdminReport(report.id, "actioned") }; adminReports = adminReports.filterNot { it.id == report.id }; status = "اقدام روی گزارش ثبت شد." } catch (e: Exception) { status = e.message ?: "ثبت اقدام ناموفق بود." } } }) { Text("اقدام شد") }
+                        TextButton(onClick = { scope.launch { try { withContext(Dispatchers.IO) { privacyClient.reviewAdminReport(report.id, "dismissed") }; adminReports = adminReports.filterNot { it.id == report.id }; status = "گزارش رد شد." } catch (e: Exception) { status = e.message ?: "رد گزارش ناموفق بود." } } }) { Text("رد") }
+                    }
+                    Divider(color = Color.DarkGray)
+                }
+            } },
+            confirmButton = { TextButton(onClick = { showAdminReports = false }) { Text("بستن") } }
+        )
         if (forwardingMessage != null) AlertDialog(onDismissRequest = { forwardingMessage = null }, title = { Text("انتخاب گفت‌وگو برای فوروارد") }, text = { Column { conversations.filter { it.id != selected?.id }.forEach { destination -> TextButton(onClick = { val original = forwardingMessage ?: return@TextButton; forwardingMessage = null; scope.launch { try { withContext(Dispatchers.IO) { client.forwardMessage(original.id, destination.id, userId) }; status = "پیام فوروارد شد."; if (selected?.id == destination.id) refreshMessages(destination) } catch (e: Exception) { status = e.message ?: "فوروارد ناموفق بود." } } }) { Text(destination.title) } } } }, confirmButton = { TextButton(onClick = { forwardingMessage = null }) { Text("بستن") } })
         if (status.isNotBlank()) Text(status, color = Color(0xFFB9E8D6), modifier = Modifier.padding(top = 8.dp))
         Row(
