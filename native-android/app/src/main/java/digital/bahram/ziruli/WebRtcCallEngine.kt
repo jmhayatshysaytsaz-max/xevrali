@@ -73,7 +73,7 @@ class WebRtcCallEngine(
             PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer()
         )
         val configuredTurnUrls = (BuildConfig.TURN_URLS.ifBlank { BuildConfig.TURN_URL })
-            .split(',', ';', '\\n')
+            .split(',', ';')
             .map { it.trim() }
             .filter { it.startsWith("turn:", true) || it.startsWith("turns:", true) }
         if (configuredTurnUrls.isNotEmpty()) {
