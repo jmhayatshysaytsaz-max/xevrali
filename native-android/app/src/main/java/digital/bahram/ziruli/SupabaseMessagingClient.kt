@@ -30,7 +30,10 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/functions/v1/ziruli-send-push"))
                 .header("Content-Type", "application/json")
                 .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
-            http.newCall(req).execute().use { /* Message delivery succeeds independently of push-provider availability. */ }
+            http.newCall(req).enqueue(object : okhttp3.Callback {
+                override fun onFailure(call: okhttp3.Call, error: java.io.IOException) = Unit
+                override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) { response.close() }
+            })
         }
     }
 
