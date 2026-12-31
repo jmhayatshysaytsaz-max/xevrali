@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -85,6 +86,10 @@ fun AuthScreen(
                         // onAuthenticated switches to ChatHomeScreen and removes this screen.
                         busy = false
                         onAuthenticated(result)
+                    } catch (cancelled: CancellationException) {
+                        // Navigation removes this composable and cancels its scope.
+                        // Never turn that normal cancellation into a visible login error.
+                        throw cancelled
                     } catch (error: Exception) {
                         message = error.message ?: "درخواست ناموفق بود."
                         busy = false
