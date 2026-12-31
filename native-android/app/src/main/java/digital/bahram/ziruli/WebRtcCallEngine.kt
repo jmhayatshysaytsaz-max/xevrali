@@ -63,9 +63,16 @@ class WebRtcCallEngine(
             .createPeerConnectionFactory()
         audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
         audioManager.isSpeakerphoneOn = videoEnabled
-        val config = PeerConnection.RTCConfiguration(
-            listOf(PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer())
-        ).apply {
+        val iceServers = mutableListOf(
+            PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer()
+        )
+        if (BuildConfig.TURN_URL.isNotBlank()) {
+            val turnBuilder = PeerConnection.IceServer.builder(BuildConfig.TURN_URL)
+            if (BuildConfig.TURN_USERNAME.isNotBlank()) turnBuilder.setUsername(BuildConfig.TURN_USERNAME)
+            if (BuildConfig.TURN_PASSWORD.isNotBlank()) turnBuilder.setPassword(BuildConfig.TURN_PASSWORD)
+            iceServers.add(turnBuilder.createIceServer())
+        }
+        val config = PeerConnection.RTCConfiguration(iceServers).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
             continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
         }
