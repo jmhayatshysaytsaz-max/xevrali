@@ -3,6 +3,7 @@ package digital.bahram.ziruli
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -30,12 +31,69 @@ class OfflineAttachmentQueue(context: Context, userId: String) {
     private val prefs = app.getSharedPreferences("ziruli_pending_attachments_${userId}", Context.MODE_PRIVATE)
     private val directory = File(app.filesDir, "ziruli_pending_attachments").apply { mkdirs() }
     private val keyAlias = "ziruli_offline_${userId.hashCode().toUInt().toString(16)}"
-    private val metadataKey = "pending"
+    private val metadataKey = "pending_encrypted"
+    private val legacyMetadataKey = "pending"
 
     @Synchronized
     fun load(): List<PendingZiruliAttachment> {
-        val raw = prefs.getString(metadataKey, "[]") ?: "[]"
-        val rows = runCatching { JSONArray(raw) }.getOrElse { JSONArray() }
+        val encrypted = prefs.getString(metadataKey, null)
+        if (!encrypted.isNullOrBlank()) {
+            val decoded = decrypt(Base64.decode(encrypted, Base64.NO_WRAP))
+            return parseMetadata(String(decoded, Charsets.UTF_8))
+        }
+
+        // Migrate older plaintext metadata to encrypted storage before returning it.
+        val legacy = prefs.getString(legacyMetadataKey, null) ?: return emptyList()
+        val migrated = parseMetadata(legacy)
+        persistMetadata(migrated)
+        check(prefs.edit().remove(legacyMetadataKey).commit()) {
+            "پاک‌سازی فراداده قدیمی صف آفلاین ناموفق بود."
+        }
+        return migrated
+    }
+
+    @Synchronized
+    fun add(conversationId: String, fileName: String, mimeType: String, messageType: String, bytes: ByteArray): PendingZiruliAttachment {
+        require(conversationId.isNotBlank()) { "شناسه گفت‌وگو نامعتبر است." }
+        require(bytes.isNotEmpty()) { "فایل خالی است." }
+        require(bytes.size <= 20 * 1024 * 1024) { "حداکثر حجم فایل آفلاین ۲۰ مگابایت است." }
+        val id = UUID.randomUUID().toString()
+        val encryptedName = "$id.bin"
+        val target = File(directory, encryptedName)
+        val temporary = File(directory, "$id.tmp")
+        try {
+            temporary.writeBytes(encrypt(bytes))
+            check(temporary.renameTo(target)) { "ذخیره امن فایل آفلاین ناموفق بود." }
+            val item = PendingZiruliAttachment(
+                id, conversationId, fileName, mimeType, messageType,
+                encryptedName, bytes.size.toLong(), System.currentTimeMillis()
+            )
+            persistMetadata(load() + item)
+            return item
+        } catch (error: Throwable) {
+            temporary.delete()
+            target.delete()
+            throw error
+        }
+    }
+
+    @Synchronized
+    fun read(item: PendingZiruliAttachment): ByteArray {
+        val file = File(directory, item.encryptedFileName)
+        require(file.isFile) { "فایل رمزگذاری‌شده صف آفلاین پیدا نشد." }
+        return decrypt(file.readBytes())
+    }
+
+    @Synchronized
+    fun remove(id: String) {
+        val current = load()
+        val removed = current.firstOrNull { it.id == id }
+        persistMetadata(current.filterNot { it.id == id })
+        removed?.let { File(directory, it.encryptedFileName).delete() }
+    }
+
+    private fun parseMetadata(raw: String): List<PendingZiruliAttachment> {
+        val rows = JSONArray(raw)
         return (0 until rows.length()).mapNotNull { i ->
             val row = rows.optJSONObject(i) ?: return@mapNotNull null
             runCatching {
@@ -53,52 +111,39 @@ class OfflineAttachmentQueue(context: Context, userId: String) {
         }.filter { File(directory, it.encryptedFileName).isFile }
     }
 
-    @Synchronized
-    fun add(conversationId: String, fileName: String, mimeType: String, messageType: String, bytes: ByteArray): PendingZiruliAttachment {
-        require(bytes.isNotEmpty()) { "فایل خالی است." }
-        require(bytes.size <= 20 * 1024 * 1024) { "حداکثر حجم فایل آفلاین ۲۰ مگابایت است." }
-        val id = UUID.randomUUID().toString()
-        val encryptedName = "$id.bin"
-        val encrypted = encrypt(bytes)
-        File(directory, encryptedName).writeBytes(encrypted)
-        val item = PendingZiruliAttachment(id, conversationId, fileName, mimeType, messageType, encryptedName, bytes.size.toLong(), System.currentTimeMillis())
+    private fun persistMetadata(items: List<PendingZiruliAttachment>) {
         val rows = JSONArray()
-        load().forEach { rows.put(toJson(it)) }
-        rows.put(toJson(item))
-        if (!prefs.edit().putString(metadataKey, rows.toString()).commit()) {
-            File(directory, encryptedName).delete()
-            throw IllegalStateException("ذخیره فایل در صف آفلاین ناموفق بود.")
+        items.forEach { item ->
+            rows.put(
+                JSONObject()
+                    .put("id", item.id)
+                    .put("conversation_id", item.conversationId)
+                    .put("file_name", item.fileName)
+                    .put("mime_type", item.mimeType)
+                    .put("message_type", item.messageType)
+                    .put("encrypted_file_name", item.encryptedFileName)
+                    .put("byte_size", item.byteSize)
+                    .put("created_at", item.createdAt)
+            )
         }
-        return item
+        val encoded = Base64.encodeToString(encrypt(rows.toString().toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
+        check(prefs.edit().putString(metadataKey, encoded).remove(legacyMetadataKey).commit()) {
+            "ذخیره رمزگذاری‌شده اطلاعات صف آفلاین ناموفق بود."
+        }
     }
-
-    @Synchronized
-    fun read(item: PendingZiruliAttachment): ByteArray =
-        decrypt(File(directory, item.encryptedFileName).readBytes())
-
-    @Synchronized
-    fun remove(id: String) {
-        val current = load()
-        val removed = current.firstOrNull { it.id == id }
-        val rows = JSONArray()
-        current.filterNot { it.id == id }.forEach { rows.put(toJson(it)) }
-        check(prefs.edit().putString(metadataKey, rows.toString()).commit()) { "حذف مورد از صف آفلاین ناموفق بود." }
-        removed?.let { File(directory, it.encryptedFileName).delete() }
-    }
-
-    private fun toJson(item: PendingZiruliAttachment) = JSONObject()
-        .put("id", item.id).put("conversation_id", item.conversationId)
-        .put("file_name", item.fileName).put("mime_type", item.mimeType)
-        .put("message_type", item.messageType).put("encrypted_file_name", item.encryptedFileName)
-        .put("byte_size", item.byteSize).put("created_at", item.createdAt)
 
     private fun secretKey(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (store.getKey(keyAlias, null) as? SecretKey)?.let { return it }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-        generator.init(KeyGenParameterSpec.Builder(keyAlias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-            .setKeySize(256).setRandomizedEncryptionRequired(true).build())
+        generator.init(
+            KeyGenParameterSpec.Builder(keyAlias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .setRandomizedEncryptionRequired(true)
+                .build()
+        )
         return generator.generateKey()
     }
 
