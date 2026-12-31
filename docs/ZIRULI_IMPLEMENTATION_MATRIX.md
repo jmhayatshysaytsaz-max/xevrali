@@ -210,7 +210,7 @@ Do not mark a checkbox complete without code evidence and a corresponding test o
 
 ## Implementation log — native WebRTC calls (2026-12-31)
 
-- Applied and recorded Supabase call signaling tables, participant-only RLS policies, a trigger that prevents participants from changing call identity/offer fields or making unauthorized status transitions, and a partial unique index preventing duplicate active calls between the same pair.
+- Applied and recorded Supabase call signaling tables, participant-only RLS policies, a trigger that prevents participants from changing call identity/offer fields or making unauthorized status transitions, a partial unique index preventing duplicate active calls between the same pair, and RLS checks that prevent blocked users from creating calls or adding new ICE signaling candidates.
 - Added Kotlin call signaling client for SDP offers/answers and ICE candidate exchange; added native WebRTC audio/video engine, Camera2 capture, local/remote video renderers and a coordinator for outgoing/incoming calls.
 - Integrated audio/video call buttons into private conversation headers. Added incoming call prompt with caller profile name, accept/reject, microphone mute, camera toggle, hang-up, speaker routing, unanswered-call timeout, stale ringing/abandoned call recovery, and call-state feedback.
 - Optional TURN relay values can be supplied as Gradle properties: TURN_URL, TURN_USERNAME and TURN_PASSWORD. No TURN service or credentials have been provisioned; STUN-only calls may fail on restrictive carrier NATs.
