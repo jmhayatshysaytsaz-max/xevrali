@@ -45,7 +45,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
+fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, onScreenPrivacyChanged: (Boolean) -> Unit) {
     val client = remember(accessToken) { SupabaseMessagingClient(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, accessToken) }
     var conversations by remember { mutableStateOf<List<ZiruliConversation>>(emptyList()) }
     var messages by remember { mutableStateOf<List<ZiruliMessage>>(emptyList()) }
@@ -87,6 +87,13 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     var showMessagePreview by remember {
         mutableStateOf(context.getSharedPreferences("ziruli_notification_settings", android.content.Context.MODE_PRIVATE)
             .getBoolean("show_preview", true))
+    }
+    var hideScreenInRecents by remember {
+        mutableStateOf(context.getSharedPreferences("ziruli_privacy_settings", Context.MODE_PRIVATE)
+            .getBoolean("hide_screen_in_recents", true))
+    }
+    LaunchedEffect(hideScreenInRecents) {
+        onScreenPrivacyChanged(hideScreenInRecents)
     }
     val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val target = selected
@@ -345,6 +352,21 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             Text("تنظیمات و بیشتر", color = Color.White, style = MaterialTheme.typography.titleMedium)
             Text("اعلان‌ها", color = Color.White, modifier = Modifier.padding(top = 12.dp))
+            Text("حریم خصوصی صفحه", color = Color.White, modifier = Modifier.padding(top = 12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text("پنهان‌کردن برنامه در صفحه برنامه‌های اخیر", color = Color(0xFFB9E8D6))
+                    Text("از نمایش محتوای زیورالی در تصویر برنامه‌های اخیر و اسکرین‌شات جلوگیری می‌کند.", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(
+                    checked = hideScreenInRecents,
+                    onCheckedChange = { enabled ->
+                        hideScreenInRecents = enabled
+                        context.getSharedPreferences("ziruli_privacy_settings", Context.MODE_PRIVATE)
+                            .edit().putBoolean("hide_screen_in_recents", enabled).apply()
+                    }
+                )
+            }
             Text("مجوزهای اعلان، دوربین و میکروفون در اولین اجرای برنامه درخواست می‌شوند.", color = Color(0xFFB9E8D6))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("نمایش متن پیام روی صفحه قفل", color = Color(0xFFB9E8D6))
