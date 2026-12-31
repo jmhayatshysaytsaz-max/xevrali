@@ -2,7 +2,7 @@ package digital.bahram.ziruli
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.provider.OpenableColumns
-import android.content.Context
+import android.Manifest\nimport android.content.pm.PackageManager\nimport android.os.Handler\nimport android.os.Looper\nimport android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.content.Intent
@@ -38,7 +38,7 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withContext\nimport org.webrtc.VideoTrack
 
 @Composable
 fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, onChangePassword: suspend (String) -> Unit) {
@@ -86,7 +86,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
     var adminReports by remember { mutableStateOf<List<PrivacyAndReportsClient.AdminReport>>(emptyList()) }
     var pendingDeleteDownload by remember { mutableStateOf<DownloadedZiruliAttachment?>(null) }
     var confirmClearAllDownloads by remember { mutableStateOf(false) }
-    var isRecordingVoice by remember { mutableStateOf(false) }
+    var isRecordingVoice by remember { mutableStateOf(false) }\n    val callSignaling = remember(accessToken) { CallSignalingClient(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, accessToken) }\n    var incomingCall by remember { mutableStateOf<CallSignalingClient.Call?>(null) }\n    var activeCallCoordinator by remember { mutableStateOf<WebRtcCallCoordinator?>(null) }\n    var activeCallType by remember { mutableStateOf("audio") }\n    var callStatus by remember { mutableStateOf("") }\n    var remoteVideoTrack by remember { mutableStateOf<VideoTrack?>(null) }
     DisposableEffect(voiceRecorder) { onDispose { voiceRecorder.cancel() } }
     val offlineQueue = remember(userId) { OfflineMessageQueue(context, userId) }
     var pendingMessages by remember(userId) { mutableStateOf(offlineQueue.load()) }
@@ -183,6 +183,95 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
         catch (e: Exception) { status = e.message ?: "دریافت اطلاعات حساب ناموفق بود" }
         try { isAdminUser = withContext(Dispatchers.IO) { privacyClient.isAdmin() } }
         catch (_: Exception) { isAdminUser = false }
+    }
+
+    LaunchedEffect(userId, accessToken) {
+        while (true) {
+            if (activeCallCoordinator == null && incomingCall == null) {
+                try {
+                    val calls = withContext(Dispatchers.IO) { callSignaling.incomingCalls(userId) }
+                    incomingCall = calls.firstOrNull()
+                } catch (_: Exception) { }
+            }
+            delay(2200)
+        }
+    }
+
+    DisposableEffect(activeCallCoordinator) {
+        onDispose { activeCallCoordinator?.close() }
+    }
+
+    fun beginOutgoingCall(type: String) {
+        val required = if (type == "video") arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+            else arrayOf(Manifest.permission.RECORD_AUDIO)
+        if (required.any { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }) {
+            status = "برای تماس، مجوز میکروفون${if (type == "video") " و دوربین" else ""} را از تنظیمات مجوزهای برنامه فعال کن و دوباره تماس بگیر."
+            return
+        }
+        val conversation = selected
+        if (conversation == null || conversation.kind != "direct") {
+            status = "تماس فقط در گفت‌وگوی خصوصی دونفره فعال است."
+            return
+        }
+        scope.launch {
+            try {
+                val peerId = withContext(Dispatchers.IO) { callSignaling.otherParticipant(conversation.id, userId) }
+                activeCallType = type
+                callStatus = "در حال آماده‌سازی تماس…"
+                remoteVideoTrack = null
+                val coordinator = WebRtcCallCoordinator(
+                    context = context,
+                    signaling = callSignaling,
+                    userId = userId,
+                    conversationId = conversation.id,
+                    callType = type,
+                    onRemoteVideo = { track -> Handler(Looper.getMainLooper()).post { remoteVideoTrack = track } },
+                    onState = { value -> Handler(Looper.getMainLooper()).post { callStatus = value } }
+                )
+                activeCallCoordinator = coordinator
+                coordinator.startOutgoing(peerId)
+            } catch (e: Exception) {
+                activeCallCoordinator?.close()
+                activeCallCoordinator = null
+                remoteVideoTrack = null
+                callStatus = ""
+                status = e.message ?: "شروع تماس ناموفق بود."
+            }
+        }
+    }
+
+    fun acceptIncomingCall(call: CallSignalingClient.Call) {
+        val required = if (call.type == "video") arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+            else arrayOf(Manifest.permission.RECORD_AUDIO)
+        if (required.any { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }) {
+            status = "برای پاسخ به تماس، مجوز میکروفون${if (call.type == "video") " و دوربین" else ""} را فعال کن."
+            return
+        }
+        scope.launch {
+            try {
+                incomingCall = null
+                activeCallType = call.type
+                callStatus = "در حال اتصال…"
+                remoteVideoTrack = null
+                val coordinator = WebRtcCallCoordinator(
+                    context = context,
+                    signaling = callSignaling,
+                    userId = userId,
+                    conversationId = call.conversationId,
+                    callType = call.type,
+                    onRemoteVideo = { track -> Handler(Looper.getMainLooper()).post { remoteVideoTrack = track } },
+                    onState = { value -> Handler(Looper.getMainLooper()).post { callStatus = value } }
+                )
+                activeCallCoordinator = coordinator
+                coordinator.acceptIncoming(call)
+            } catch (e: Exception) {
+                activeCallCoordinator?.close()
+                activeCallCoordinator = null
+                remoteVideoTrack = null
+                callStatus = ""
+                status = e.message ?: "پاسخ به تماس ناموفق بود."
+            }
+        }
     }
 
     LaunchedEffect(conversations, accessToken) {
@@ -364,7 +453,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
             }
         } else {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(selected!!.title, color = Color.White, modifier = Modifier.weight(1f))
+                Text(selected!!.title, color = Color.White, modifier = Modifier.weight(1f))\n                if (selected!!.kind == "direct") {\n                    Button(onClick = { beginOutgoingCall("audio") }, enabled = activeCallCoordinator == null) { Text("تماس صوتی") }\n                    Button(onClick = { beginOutgoingCall("video") }, enabled = activeCallCoordinator == null) { Text("تماس تصویری") }\n                }
                 Box {
                     Button(onClick = { showChatMenu = true }) { Text("⋮") }
                     ConversationActionMenu(
@@ -618,6 +707,35 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
             confirmButton = { TextButton(onClick = { showAdminReports = false }) { Text("بستن") } }
         )
         if (forwardingMessage != null) AlertDialog(onDismissRequest = { forwardingMessage = null }, title = { Text("انتخاب گفت‌وگو برای فوروارد") }, text = { Column { conversations.filter { it.id != selected?.id }.forEach { destination -> TextButton(onClick = { val original = forwardingMessage ?: return@TextButton; forwardingMessage = null; scope.launch { try { withContext(Dispatchers.IO) { client.forwardMessage(original.id, destination.id, userId) }; status = "پیام فوروارد شد."; if (selected?.id == destination.id) refreshMessages(destination) } catch (e: Exception) { status = e.message ?: "فوروارد ناموفق بود." } } }) { Text(destination.title) } } } }, confirmButton = { TextButton(onClick = { forwardingMessage = null }) { Text("بستن") } })
+        if (incomingCall != null && activeCallCoordinator == null) {
+            val call = incomingCall!!
+            ZiruliIncomingCallDialog(
+                callerName = conversations.firstOrNull { it.id == call.conversationId }?.title ?: "کاربر زیورالی",
+                callType = call.type,
+                onAccept = { acceptIncomingCall(call) },
+                onReject = {
+                    scope.launch {
+                        try { withContext(Dispatchers.IO) { callSignaling.setCallStatus(call.id, "rejected") } }
+                        catch (e: Exception) { status = e.message ?: "رد تماس ناموفق بود." }
+                        incomingCall = null
+                    }
+                }
+            )
+        }
+        if (activeCallCoordinator != null) {
+            ZiruliActiveCallDialog(
+                callType = activeCallType,
+                callStatus = callStatus,
+                coordinator = activeCallCoordinator!!,
+                remoteVideoTrack = remoteVideoTrack,
+                onHangUp = {
+                    activeCallCoordinator?.close()
+                    activeCallCoordinator = null
+                    remoteVideoTrack = null
+                    callStatus = ""
+                }
+            )
+        }
         if (status.isNotBlank()) Text(status, color = Color(0xFFB9E8D6), modifier = Modifier.padding(top = 8.dp))
         Row(
             Modifier.fillMaxWidth().background(Color(0xFF101A16)).padding(horizontal = 6.dp, vertical = 8.dp),
