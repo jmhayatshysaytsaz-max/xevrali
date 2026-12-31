@@ -24,6 +24,16 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
     private fun nowIsoUtc(): String = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
         .apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
 
+    private fun requestMessagePush(messageId: String) {
+        runCatching {
+            val payload = JSONObject().put("message_id", messageId).toString()
+            val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/functions/v1/ziruli-send-push"))
+                .header("Content-Type", "application/json")
+                .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+            http.newCall(req).execute().use { /* Message delivery succeeds independently of push-provider availability. */ }
+        }
+    }
+
     fun loadConversations(userId: String): List<ZiruliConversation> {
         val url = baseUrl.trimEnd('/') + "/rest/v1/conversation_members?select=conversation_id,conversations(id,kind,title,description,avatar_path,last_message_at)&user_id=eq.$userId"
         val req = auth(Request.Builder().url(url)).get().build()
@@ -411,6 +421,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
                 val raw = response.body?.string().orEmpty()
                 check(response.isSuccessful) { "ثبت مشخصات فایل ناموفق بود (${response.code}). $raw" }
             }
+            messageId?.let { requestMessagePush(it) }
         } catch (error: Exception) {
             messageId?.let { id ->
                 runCatching {
@@ -549,6 +560,13 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             val raw = response.body?.string().orEmpty()
             check(response.isSuccessful) { "ارسال پیام ناموفق بود (${response.code}). $raw" }
         }
+        val idUrl = baseUrl.trimEnd('/') + "/rest/v1/messages?select=id&sender_id=eq.$userId&client_message_id=eq.$clientMessageId&limit=1"
+        val messageId = runCatching {
+            http.newCall(auth(Request.Builder().url(idUrl)).get().build()).execute().use { response ->
+                if (!response.isSuccessful) null else JSONArray(response.body?.string().orEmpty()).optJSONObject(0)?.optString("id")
+            }
+        }.getOrNull()
+        if (!messageId.isNullOrBlank()) requestMessagePush(messageId)
     }
 
     fun loadConversationMembers(conversationId: String): List<ZiruliProfile> {
