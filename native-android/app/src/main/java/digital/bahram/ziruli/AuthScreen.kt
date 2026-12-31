@@ -85,8 +85,8 @@ fun AuthScreen(
         Button(
             onClick = {
                 message = ""
-                if (isSignUp && password.length < 8) {
-                    message = "رمز ثبت‌نام باید حداقل ۸ نویسه باشد."
+                if (isSignUp && !isZiruliPasswordStrong(password)) {
+                    message = "رمز باید حداقل ۸ نویسه و شامل دست‌کم یک حرف و یک عدد باشد."
                     return@Button
                 }
                 if (isSignUp && password != confirmPassword) {
@@ -105,7 +105,7 @@ fun AuthScreen(
                     } finally { busy = false }
                 }
             },
-            enabled = !busy && email.trim().contains("@") && password.length >= (if (isSignUp) 8 else 6) && (!isSignUp || confirmPassword.isNotBlank()),
+            enabled = !busy && email.trim().contains("@") && (if (isSignUp) isZiruliPasswordStrong(password) else password.length >= 6) && (!isSignUp || confirmPassword.isNotBlank()),
             modifier = Modifier.fillMaxWidth().padding(top = 16.dp)
         ) {
             if (busy) CircularProgressIndicator() else Text(if (isSignUp) "ثبت‌نام و ورود" else "ورود با ایمیل")
@@ -132,7 +132,7 @@ fun PasswordResetScreen(client: SupabaseAuthClient, accessToken: String, onCompl
         Text("تعیین رمز جدید", color = Color(0xFF00A878), style = MaterialTheme.typography.headlineSmall)
         OutlinedTextField(value = password, onValueChange = { password = it }, modifier = Modifier.fillMaxWidth().padding(top = 16.dp), label = { Text("رمز جدید") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
         OutlinedTextField(value = confirm, onValueChange = { confirm = it }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp), label = { Text("تکرار رمز جدید") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
-        Button(enabled = !busy && password.length >= 8 && password == confirm, onClick = { busy = true; scope.launch { try { withContext(Dispatchers.IO) { client.updatePassword(accessToken, password) }; onComplete() } catch (error: Exception) { message = error.message ?: "تغییر رمز ناموفق بود." } finally { busy = false } } }, modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) { Text(if (busy) "در حال ذخیره…" else "ذخیره رمز جدید") }
+        Button(enabled = !busy && isZiruliPasswordStrong(password) && password == confirm, onClick = { busy = true; scope.launch { try { withContext(Dispatchers.IO) { client.updatePassword(accessToken, password) }; onComplete() } catch (error: Exception) { message = error.message ?: "تغییر رمز ناموفق بود." } finally { busy = false } } }, modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) { Text(if (busy) "در حال ذخیره…" else "ذخیره رمز جدید") }
         TextButton(onClick = onCancel, enabled = !busy) { Text("بازگشت") }
         if (message.isNotBlank()) Text(message, color = Color(0xFFB9E8D6))
     }
