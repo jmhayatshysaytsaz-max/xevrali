@@ -337,7 +337,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                     }
                 }
             }
-            items(pendingMessages.filter { it.conversationId == selected!!.id }, key = { "pending-${it.id}" }) { pending ->
+            pendingMessages.filter { it.conversationId == selected!!.id }.forEach { pending ->
                 Column(
                     Modifier.fillMaxWidth().padding(vertical = 5.dp)
                         .background(Color(0xFF351719), RoundedCornerShape(16.dp)).padding(12.dp)
