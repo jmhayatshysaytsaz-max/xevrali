@@ -40,6 +40,21 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         }
     }
 
+    fun searchMessages(conversationId: String, query: String): List<ZiruliMessage> {
+        val term = query.trim()
+        if (term.isBlank()) return emptyList()
+        return loadMessages(conversationId).filter {
+            it.deletedAt == null && (it.body.contains(term, ignoreCase = true) ||
+                it.attachmentPath?.contains(term, ignoreCase = true) == true)
+        }
+    }
+
+    fun searchConversations(userId: String, query: String): List<ZiruliConversation> {
+        val term = query.trim()
+        if (term.isBlank()) return emptyList()
+        return loadConversations(userId).filter { it.title.contains(term, ignoreCase = true) }
+    }
+
     fun loadMessages(conversationId: String): List<ZiruliMessage> {
         val url = baseUrl.trimEnd('/') + "/rest/v1/messages?select=id,sender_id,body,created_at,metadata,edited_at,deleted_at&conversation_id=eq.$conversationId&order=created_at.desc&limit=100"
         val req = auth(Request.Builder().url(url)).get().build()
