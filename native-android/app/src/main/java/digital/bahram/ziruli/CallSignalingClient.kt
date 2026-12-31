@@ -75,7 +75,8 @@ class CallSignalingClient(
                     .apply { timeZone = TimeZone.getTimeZone("UTC") }
                     .parse(createdAt)?.time
             }.getOrNull() ?: System.currentTimeMillis()
-            if ((state == "ringing" && System.currentTimeMillis() - createdMillis > 60_000L) ||\n                (state == "accepted" && System.currentTimeMillis() - createdMillis > 6 * 60 * 60 * 1000L)) {
+            if ((state == "ringing" && System.currentTimeMillis() - createdMillis > 60_000L) ||
+                (state == "accepted" && System.currentTimeMillis() - createdMillis > 6 * 60 * 60 * 1000L)) {
                 setCallStatus(row.getString("id"), "ended")
             } else {
                 throw IllegalStateException("بین این دو حساب یک تماس فعال یا در انتظار پاسخ وجود دارد.")
