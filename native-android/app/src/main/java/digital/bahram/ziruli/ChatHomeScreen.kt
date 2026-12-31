@@ -88,6 +88,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var appInForeground by remember { mutableStateOf(false) }
+    var syncedFcmToken by remember(userId) { mutableStateOf("") }
     var pendingCallPermissionAction by remember { mutableStateOf<String?>(null) }
     var callPermissionGranted by remember { mutableStateOf<Boolean?>(null) }
     val callPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
