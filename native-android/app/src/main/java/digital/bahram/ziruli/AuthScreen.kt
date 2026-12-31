@@ -35,6 +35,7 @@ fun AuthScreen(
 ) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
     var isSignUp by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
@@ -72,14 +73,31 @@ fun AuthScreen(
             singleLine = true,
             visualTransformation = PasswordVisualTransformation()
         )
+        if (isSignUp) {
+            OutlinedTextField(
+                value = confirmPassword, onValueChange = { confirmPassword = it },
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                label = { Text("تکرار رمز عبور") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation()
+            )
+        }
         Button(
             onClick = {
                 message = ""
+                if (isSignUp && password.length < 8) {
+                    message = "رمز ثبت‌نام باید حداقل ۸ نویسه باشد."
+                    return@Button
+                }
+                if (isSignUp && password != confirmPassword) {
+                    message = "رمز عبور و تکرار آن یکسان نیستند."
+                    return@Button
+                }
                 busy = true
                 scope.launch {
                     try {
                         val result = withContext(Dispatchers.IO) {
-                            if (isSignUp) client.signUp(email, password) else client.signIn(email, password)
+                            if (isSignUp) client.signUp(email.trim(), password) else client.signIn(email.trim(), password)
                         }
                         onAuthenticated(result)
                     } catch (error: Exception) {
@@ -87,13 +105,13 @@ fun AuthScreen(
                     } finally { busy = false }
                 }
             },
-            enabled = !busy && email.contains("@") && password.length >= 6,
+            enabled = !busy && email.trim().contains("@") && password.length >= if (isSignUp) 8 else 6 && (!isSignUp || confirmPassword.isNotBlank()),
             modifier = Modifier.fillMaxWidth().padding(top = 16.dp)
         ) {
             if (busy) CircularProgressIndicator() else Text(if (isSignUp) "ثبت‌نام و ورود" else "ورود با ایمیل")
         }
         if (!isSignUp) TextButton(enabled = !busy && email.contains("@"), onClick = { busy = true; message = ""; scope.launch { try { withContext(Dispatchers.IO) { client.sendPasswordRecovery(email) }; message = "اگر این ایمیل در زیورالی ثبت شده باشد، پیوند بازیابی برایش ارسال می‌شود." } catch (error: Exception) { message = error.message ?: "ارسال پیوند بازیابی ناموفق بود." } finally { busy = false } } }) { Text("فراموشی رمز عبور") }
-        TextButton(onClick = { isSignUp = !isSignUp; message = "" }, enabled = !busy) {
+        TextButton(onClick = { isSignUp = !isSignUp; confirmPassword = ""; message = "" }, enabled = !busy) {
             Text(if (isSignUp) "قبلاً حساب داری؟ ورود" else "حساب نداری؟ ثبت‌نام")
         }
         val visibleMessage = message.ifBlank { externalMessage }
