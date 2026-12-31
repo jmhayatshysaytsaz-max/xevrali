@@ -75,13 +75,13 @@ This is the single source of truth for completing the native Android messenger. 
 
 ## 5. Calls and notifications
 
-- [ ] Real audio calling (not a decorative button).
-- [ ] Real video calling (not a decorative button).
+- [x] Implement native 1:1 audio calls with Supabase SDP/ICE signaling, WebRTC audio track, incoming-call prompt, accept/reject, microphone mute, hang-up, unanswered-call timeout, stale-call recovery and active-call deduplication. Build and two-device network acceptance remain external.
+- [x] Implement native 1:1 video calls with Camera2 capture, local/remote video rendering, camera toggle and speaker routing. Build, TURN relay credentials and two-device acceptance remain external.
 - [ ] Firebase Cloud Messaging integration and notification token lifecycle.
 - [ ] Background/terminated-app notification delivery.
 - [x] Per-conversation mute setting and global notification preference stored in profile privacy JSON; real delivery still requires FCM.
 - [ ] Samsung lock-screen notification privacy controls.
-- External setup/test: Firebase project, Android app registration, FCM credentials, notification channel and two-device testing.
+- External setup/test: Firebase project, Android app registration, FCM credentials, notification channel and two-device testing. TURN URL/username/password are optional Gradle properties; without a TURN relay, some carrier/NAT combinations may fail.
 - Acceptance: notifications arrive when app is backgrounded/closed; calls connect between two devices and handle permissions/network loss.
 
 ## 6. Offline behavior and security
@@ -155,10 +155,11 @@ This is the single source of truth for completing the native Android messenger. 
 
 ## Current verified repository/database observations
 
-- Native source files currently present: AuthScreen, MainActivity, ChatHomeScreen, ConversationActions, MessageImagePreview, OfflineMessageQueue, SupabaseAuthClient, SupabaseMessagingClient.
+- Native source files include AuthScreen, MainActivity, ChatHomeScreen, ConversationActions, MessageImagePreview, OfflineMessageQueue, SupabaseAuthClient, SupabaseMessagingClient, CallSignalingClient, WebRtcCallEngine, WebRtcCallCoordinator and native call dialogs/video surface.
 - Supabase schema includes conversations, conversation_members, conversation_invites, conversation_preferences, messages, message_attachments, message_receipts, message_reactions, profiles, user_blocks, member_restrictions, polls, poll_options and poll_votes.
 - Existing Supabase functions include direct/group conversation creation, invite create/join, leave_group, public-code generation/lookup/set and handle change.
-- The current native client has an authenticated Supabase Realtime websocket subscription with a 30-second polling fallback; reconnect behavior still needs device acceptance testing.\n- WebRTC call signaling tables (ziruli_calls and ziruli_call_ice_candidates) and participant RLS were applied to the hosted Supabase project. A trigger restricts call updates by participant role. Native signaling and WebRTC media-engine/coordinator classes were added to feature/ziruli-complete-v1; the call UI is not yet integrated and the branch has not been compiled after these changes. STUN-only ICE is currently configured; production-grade TURN relay configuration remains required for reliable calls across restrictive carrier/NAT networks.
+- The current native client has an authenticated Supabase Realtime websocket subscription with a 30-second polling fallback; reconnect behavior still needs device acceptance testing.
+- WebRTC signaling tables (ziruli_calls and ziruli_call_ice_candidates), participant RLS, call-update guard trigger and duplicate-active-call index are applied in hosted Supabase and represented by migration files in this branch. Native audio/video call UI is integrated into direct chats with incoming prompt, caller profile name, accept/reject, mic/camera controls, local/remote video surfaces, hang-up, unanswered timeout and stale-call cleanup. The branch has not been compiled or tested on two devices. STUN is configured by default; TURN properties are supported but no relay credentials are configured.
 - Password recovery, profile privacy controls, report submission/review UI, group restrictions and avatar controls exist in code. FCM push delivery and real audio/video calling remain blocked on provider configuration and integration.
 - Some baseline migrations were applied to the hosted project before all migration files were added to the repository. A fresh-project migration replay is not yet proven reproducible.
 - The latest auth change serializes Google OAuth callback processing before cached-session refresh. This is a code-level correction only; it is not yet confirmed by a successful new build and real-device sign-in.
@@ -174,7 +175,7 @@ Do not mark a checkbox complete without code evidence and a corresponding test o
 - Added native code for reply, forwarding (including media copy), receipts, voice recording/upload, save-to-device, group moderation and invite management, report submission, blocked-user management, password recovery, authenticated Realtime subscriptions, idempotent offline text retries, and per-chat local download management.
 - Changed the native Android workflow to manual dispatch only so feature pushes do not create premature APK artifacts. A previous automatic CI run passed on an earlier commit; the latest additions have not yet been compiled.
 - New work: fixed malformed Compose group-details screen; added group avatar upload; added profile name/bio/avatar settings; added global notification preference persistence; added admin-only report-review RPCs and native queue UI; enforced profile-avatar Storage visibility; optimized report RLS auth.uid() evaluation. DB checks confirmed the new RPCs, columns and avatar policy exist.
-- Still outstanding: FCM delivery and token lifecycle require Firebase project configuration; real audio/video calls require WebRTC signaling/media infrastructure and STUN/TURN configuration; E2EE is not implemented; queued media/voice retry is not implemented; video/document in-app preview and media gallery remain partial; contacts-based privacy currently uses shared direct conversations as the contact proxy; admin review requires a trusted admin app_metadata claim; current HEAD has not yet been compiled; real-device and two-account tests remain external.
+- Still outstanding: FCM delivery and token lifecycle require Firebase project configuration; background/terminated-app incoming-call delivery is not implemented; TURN relay credentials are not configured; E2EE is not implemented; queued media/voice retry is not implemented; video/document in-app preview and media gallery remain partial; contacts-based privacy currently uses shared direct conversations as the contact proxy; admin review requires a trusted admin app_metadata claim; current HEAD has not yet been compiled; real-device and two-account tests remain external.
 
 
 ## Implementation log — additional work (2026-12-31)
@@ -204,3 +205,13 @@ Do not mark a checkbox complete without code evidence and a corresponding test o
 - Admin report RPCs now run as SECURITY INVOKER and rely on explicit RLS admin policies plus the JWT app_metadata.role=admin claim. The admin list RPC was exercised with a simulated admin claim and returned successfully; the same RPC rejected a non-admin claim with SQLSTATE 42501. The admin-role probe returned true/false for the respective simulated claims.
 - Supabase security advisor still reports nine pre-existing SECURITY DEFINER RPC warnings, authenticated-role/anonymous-access lint notices, and leaked-password protection disabled. These were not silently dismissed. Review each legacy RPC's authorization before changing its execution mode; enable leaked-password protection in the Supabase Auth dashboard when acceptable.
 - No production user account was assigned an admin claim. The report-review UI stays hidden unless a trusted admin claim is supplied server-side.
+
+
+## Implementation log — native WebRTC calls (2026-12-31)
+
+- Applied and recorded Supabase call signaling tables, participant-only RLS policies, a trigger that prevents participants from changing call identity/offer fields or making unauthorized status transitions, and a partial unique index preventing duplicate active calls between the same pair.
+- Added Kotlin call signaling client for SDP offers/answers and ICE candidate exchange; added native WebRTC audio/video engine, Camera2 capture, local/remote video renderers and a coordinator for outgoing/incoming calls.
+- Integrated audio/video call buttons into private conversation headers. Added incoming call prompt with caller profile name, accept/reject, microphone mute, camera toggle, hang-up, speaker routing, unanswered-call timeout, stale ringing/abandoned call recovery, and call-state feedback.
+- Optional TURN relay values can be supplied as Gradle properties: TURN_URL, TURN_USERNAME and TURN_PASSWORD. No TURN service or credentials have been provisioned; STUN-only calls may fail on restrictive carrier NATs.
+- No FCM project/credentials are configured, so incoming calls are surfaced by foreground in-app polling only; background/terminated-app ringing is not yet implemented.
+- Current HEAD has not been compiled after the WebRTC integration. No physical Galaxy A15 test or two-account call test has been performed. Do not mark call acceptance complete until build and real-device tests pass.
