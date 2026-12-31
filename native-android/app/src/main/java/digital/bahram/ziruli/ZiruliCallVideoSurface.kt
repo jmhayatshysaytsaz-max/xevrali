@@ -1,9 +1,11 @@
 package digital.bahram.ziruli
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import org.webrtc.EglBase
@@ -17,7 +19,7 @@ fun ZiruliCallVideoSurface(
     modifier: Modifier = Modifier,
     mirror: Boolean = false
 ) {
-    var renderer: SurfaceViewRenderer? = null
+    var renderer by remember { mutableStateOf<SurfaceViewRenderer?>(null) }
     AndroidView(
         modifier = modifier,
         factory = { context ->
@@ -26,17 +28,22 @@ fun ZiruliCallVideoSurface(
                 it.setEnableHardwareScaler(true)
                 it.setMirror(mirror)
                 renderer = it
-                track?.addSink(it)
             }
         },
         update = { view ->
-            if (renderer !== view) renderer = view
-            track?.addSink(view)
+            view.setMirror(mirror)
+            renderer = view
         },
         onRelease = { view ->
-            runCatching { track?.removeSink(view) }
+            renderer = null
             view.release()
-            if (renderer === view) renderer = null
         }
     )
+    DisposableEffect(track, renderer) {
+        val target = renderer
+        if (target != null) track?.addSink(target)
+        onDispose {
+            if (target != null) track?.removeSink(target)
+        }
+    }
 }
