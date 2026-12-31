@@ -29,10 +29,11 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             val raw = response.body?.string().orEmpty()
             check(response.isSuccessful) { "دریافت گفتگوها ناموفق بود (${response.code}). $raw" }
             val rows = JSONArray(raw)
+            val hiddenIds = loadHiddenConversationIds(userId)
             return (0 until rows.length()).mapNotNull { i ->
                 val conversation = rows.optJSONObject(i)?.optJSONObject("conversations") ?: return@mapNotNull null
                 val id = conversation.optString("id")
-                if (id.isBlank()) return@mapNotNull null
+                if (id.isBlank() || id in hiddenIds) return@mapNotNull null
                 ZiruliConversation(id, conversation.optString("title").ifBlank { "گفتگوی خصوصی" }, conversation.optString("kind"))
             }
         }
@@ -337,12 +338,8 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         rpc("leave_group", JSONObject().put("p_conversation_id", conversationId))
     }
 
-    fun blockUser(otherUserId: String) {
-        val payload = JSONObject().put("blocker_id", "00000000-0000-0000-0000-000000000000")
-            .put("blocked_id", otherUserId)
-        // The database policy verifies the authenticated blocker. The client replaces
-        // the placeholder with auth.uid() before sending.
-        payload.put("blocker_id", loadCurrentUserId())
+    fun blockUser(otherUserId: String, currentUserId: String) {
+        val payload = JSONObject().put("blocker_id", currentUserId).put("blocked_id", otherUserId)
         val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/user_blocks"))
             .header("Content-Type", "application/json")
             .header("Prefer", "resolution=ignore-duplicates,return=minimal")
