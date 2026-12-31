@@ -11,6 +11,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.UUID
 
 data class ZiruliConversation(val id: String, val title: String, val kind: String, val description: String = "")
 data class ZiruliMessage(val id: String, val senderId: String, val body: String, val createdAt: String, val attachmentPath: String? = null, val editedAt: String? = null, val deletedAt: String? = null, val attachmentMimeType: String? = null, val messageType: String = "text", val replyToId: String? = null, val forwardedFromId: String? = null, val deliveredByOthers: Boolean = false, val readByOthers: Boolean = false)
@@ -399,12 +400,12 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             }
         }
     }
-    fun sendText(conversationId: String, userId: String, text: String, replyToId: String? = null) {
+    fun sendText(conversationId: String, userId: String, text: String, replyToId: String? = null, clientMessageId: String = UUID.randomUUID().toString()) {
         val payload = JSONObject().put("conversation_id", conversationId).put("sender_id", userId)
-            .put("body", text).put("message_type", "text").put("metadata", JSONObject()).apply { if (!replyToId.isNullOrBlank()) put("reply_to_id", replyToId) }.toString()
+            .put("body", text).put("message_type", "text").put("metadata", JSONObject()).put("client_message_id", clientMessageId).apply { if (!replyToId.isNullOrBlank()) put("reply_to_id", replyToId) }.toString()
         val body = payload.toRequestBody("application/json; charset=utf-8".toMediaType())
-        val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/messages"))
-            .header("Content-Type", "application/json").header("Prefer", "return=minimal").post(body).build()
+        val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/messages?on_conflict=sender_id,client_message_id"))
+            .header("Content-Type", "application/json").header("Prefer", "resolution=ignore-duplicates,return=minimal").post(body).build()
         http.newCall(req).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             check(response.isSuccessful) { "ارسال پیام ناموفق بود (${response.code}). $raw" }
