@@ -108,12 +108,23 @@ class WebRtcCallCoordinator(
         callId = call.id
         engine.setRemoteDescription(SessionDescription.Type.OFFER, call.offer.getString("sdp"))
         val answer = engine.createAnswer()
-        withContext(Dispatchers.IO) {
-            signaling.acceptCall(
-                call.id,
-                JSONObject().put("type", answer.type.canonicalForm()).put("sdp", answer.description)
-            )
+        var acceptError: Exception? = null
+        for (attempt in 1..3) {
+            try {
+                withContext(Dispatchers.IO) {
+                    signaling.acceptCall(
+                        call.id,
+                        JSONObject().put("type", answer.type.canonicalForm()).put("sdp", answer.description)
+                    )
+                }
+                acceptError = null
+                break
+            } catch (error: Exception) {
+                acceptError = error
+                if (attempt < 3) delay(900)
+            }
         }
+        acceptError?.let { throw it }
         flushQueuedCandidates(call.id)
         onState("در حال اتصال رسانه…")
         exchangeRemoteCandidates(call.id)
@@ -128,16 +139,25 @@ class WebRtcCallCoordinator(
 
     private fun publishCandidate(id: String, candidate: RtcIceCandidate) {
         thread(name = "ZiruliIceUpload", isDaemon = true) {
-            runCatching {
-                signaling.addIceCandidate(
-                    id,
-                    userId,
-                    JSONObject()
-                        .put("sdp_mid", candidate.sdpMid)
-                        .put("sdp_mline_index", candidate.sdpMLineIndex)
-                        .put("candidate", candidate.sdp)
-                )
-            }.onFailure { onState("ارسال اطلاعات شبکه تماس ناموفق بود: ${it.message ?: "خطای شبکه"}") }
+            var lastError: Throwable? = null
+            repeat(3) { attempt ->
+                try {
+                    signaling.addIceCandidate(
+                        id,
+                        userId,
+                        JSONObject()
+                            .put("sdp_mid", candidate.sdpMid)
+                            .put("sdp_mline_index", candidate.sdpMLineIndex)
+                            .put("candidate", candidate.sdp)
+                    )
+                    lastError = null
+                    return@thread
+                } catch (error: Throwable) {
+                    lastError = error
+                    if (attempt < 2) Thread.sleep(800)
+                }
+            }
+            lastError?.let { onState("ارسال اطلاعات شبکه تماس ناموفق بود: ${it.message ?: "خطای شبکه"}") }
         }
     }
 
