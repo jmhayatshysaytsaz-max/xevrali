@@ -96,8 +96,9 @@ class WebRtcCallEngine(
             }
         }) ?: error("ساخت اتصال WebRTC ممکن نشد.")
         val constraints = MediaConstraints()
-        audioSource = factory.createAudioSource(constraints)
-        val audioTrack = factory.createAudioTrack("ziruli-audio", audioSource)
+        val createdAudioSource = factory.createAudioSource(constraints)
+        audioSource = createdAudioSource
+        val audioTrack = factory.createAudioTrack("ziruli-audio", createdAudioSource)
         localAudioTrack = audioTrack
         peer.addTrack(audioTrack, listOf("ziruli-call"))
         if (videoEnabled) createCameraTrack()
@@ -108,14 +109,18 @@ class WebRtcCallEngine(
         val deviceName = enumerator.deviceNames.firstOrNull { enumerator.isFrontFacing(it) }
             ?: enumerator.deviceNames.firstOrNull()
             ?: throw IllegalStateException("دوربینی برای تماس تصویری پیدا نشد.")
-        cameraCapturer = enumerator.createCapturer(deviceName, null)
+        val capturer = enumerator.createCapturer(deviceName, null)
             ?: throw IllegalStateException("بازکردن دوربین ناموفق بود.")
-        surfaceTextureHelper = SurfaceTextureHelper.create("ZiruliCamera", eglBase.eglBaseContext)
-        videoSource = factory.createVideoSource(false)
-        cameraCapturer?.initialize(surfaceTextureHelper, appContext, videoSource?.capturerObserver)
-        cameraCapturer?.startCapture(640, 480, 24)
-        localVideoTrack = factory.createVideoTrack("ziruli-video", videoSource)
-        localVideoTrack?.let { peer.addTrack(it, listOf("ziruli-call")) }
+        val helper = SurfaceTextureHelper.create("ZiruliCamera", eglBase.eglBaseContext)
+        val source = factory.createVideoSource(false)
+        cameraCapturer = capturer
+        surfaceTextureHelper = helper
+        videoSource = source
+        capturer.initialize(helper, appContext, source.capturerObserver)
+        capturer.startCapture(640, 480, 24)
+        val track = factory.createVideoTrack("ziruli-video", source)
+        localVideoTrack = track
+        peer.addTrack(track, listOf("ziruli-call"))
     }
 
     fun localVideoTrack(): VideoTrack? = localVideoTrack
