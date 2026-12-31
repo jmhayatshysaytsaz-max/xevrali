@@ -69,9 +69,5 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           disable-animations: true
           emulator-boot-timeout: 600
-          script: |
-            cd native-android && gradle :app:connectedDebugAndroidTest --no-daemon \
-              -PFIREBASE_APP_ID="$FIREBASE_APP_ID" \
-              -PFIREBASE_API_KEY="$FIREBASE_API_KEY" \
-              -PFIREBASE_PROJECT_ID="$FIREBASE_PROJECT_ID" \
-              -PFIREBASE_SENDER_ID="$FIREBASE_SENDER_ID"
+          working-directory: native-android
+          script: gradle :app:connectedDebugAndroidTest --no-daemon -PFIREBASE_APP_ID="$FIREBASE_APP_ID" -PFIREBASE_API_KEY="$FIREBASE_API_KEY" -PFIREBASE_PROJECT_ID="$FIREBASE_PROJECT_ID" -PFIREBASE_SENDER_ID="$FIREBASE_SENDER_ID"
