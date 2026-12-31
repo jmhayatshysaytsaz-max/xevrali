@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
@@ -216,6 +218,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                     }
                 }
                 else -> {
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                     Text("حساب و تنظیمات", color = Color.White, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(vertical = 12.dp))
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (avatarBitmap != null) Image(bitmap = avatarBitmap!!, contentDescription = "عکس پروفایل", modifier = Modifier.size(64.dp).clip(CircleShape))
@@ -279,6 +282,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                         }
                     }, enabled = inviteCode.isNotBlank() && !busy) { Text("پیوستن به گروه") }
                     Button(onClick = onSignOut) { Text("خروج از حساب") }
+                    }
                 }
             }
         } else {
