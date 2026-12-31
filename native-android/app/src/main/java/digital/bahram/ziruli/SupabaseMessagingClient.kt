@@ -150,7 +150,15 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
 
     fun setMyPublicCode(code: String) {
         require(code.matches(Regex("[0-9]{8}"))) { "کد کاربری باید دقیقاً ۸ رقم باشد." }
-        rpc("set_my_public_code", JSONObject().put("p_code", code))
+        val payload = JSONObject().put("p_code", code).toString()
+        val request = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/rpc/set_my_public_code"))
+            .header("Content-Type", "application/json")
+            .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        http.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "ذخیره کد کاربری ناموفق بود (${response.code}). $raw" }
+        }
     }
 
     fun findUserByPublicCode(code: String): String {
