@@ -372,6 +372,29 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         }
     }
 
+    fun loadBlockedUsers(userId: String): List<ZiruliProfile> {
+        val url = baseUrl.trimEnd('/') + "/rest/v1/user_blocks?select=blocked_id&blocker_id=eq.$userId&order=created_at.desc"
+        val request = auth(Request.Builder().url(url)).get().build()
+        val ids = http.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "دریافت فهرست کاربران مسدود ناموفق بود (${response.code}). $raw" }
+            val rows = JSONArray(raw)
+            (0 until rows.length()).mapNotNull { rows.optJSONObject(it)?.optString("blocked_id")?.takeIf { id -> id.isNotBlank() } }
+        }
+        if (ids.isEmpty()) return emptyList()
+        val payload = JSONObject().put("p_profile_ids", JSONArray().apply { ids.forEach { put(it) } })
+        val profileRequest = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/rpc/get_ziruli_profiles"))
+            .header("Content-Type", "application/json")
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        val profiles = http.newCall(profileRequest).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "دریافت مشخصات کاربران مسدود ناموفق بود (${response.code}). $raw" }
+            val rows = JSONArray(raw)
+            (0 until rows.length()).mapNotNull { index -> rows.optJSONObject(index)?.let { row -> ZiruliProfile(row.optString("id"), row.optString("handle"), row.optString("full_name"), row.optString("avatar_path").takeIf { it.isNotBlank() && it != "null" }, row.optString("bio")) } }
+        }.associateBy { it.id }
+        return ids.mapNotNull { profiles[it] }
+    }
     fun setMemberRestrictions(conversationId: String, targetUserId: String, adminUserId: String, canSendMessages: Boolean, canSendMedia: Boolean, canSendFiles: Boolean, canSendLinks: Boolean) {
         val payload = JSONObject()
             .put("conversation_id", conversationId)
