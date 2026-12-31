@@ -27,6 +27,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.Divider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -392,13 +394,22 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
             }
         }
         if (status.isNotBlank()) Text(status, color = Color(0xFFB9E8D6), modifier = Modifier.padding(top = 8.dp))
-        Row(
-            Modifier.fillMaxWidth().background(Color(0xFF101A16)).padding(horizontal = 6.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            Button(onClick = { selected = null; selectedTab = 0; messages = emptyList(); refreshConversations() }) { Text("گفتگوها") }
-            Button(onClick = { selected = null; selectedTab = 1; messages = emptyList() }) { Text("کتابخانه") }
-            Button(onClick = { selected = null; selectedTab = 2; messages = emptyList() }) { Text("بیشتر") }
+        NavigationBar(containerColor = Color(0xFF101A16), contentColor = Color(0xFF00B887)) {
+            NavigationBarItem(
+                selected = selectedTab == 0 && selected == null,
+                onClick = { selected = null; selectedTab = 0; messages = emptyList(); refreshConversations() },
+                icon = { Text("●") }, label = { Text("گفتگوها") }
+            )
+            NavigationBarItem(
+                selected = selectedTab == 1 && selected == null,
+                onClick = { selected = null; selectedTab = 1; messages = emptyList() },
+                icon = { Text("▣") }, label = { Text("کتابخانه") }
+            )
+            NavigationBarItem(
+                selected = selectedTab == 2 && selected == null,
+                onClick = { selected = null; selectedTab = 2; messages = emptyList() },
+                icon = { Text("☰") }, label = { Text("بیشتر") }
+            )
         }
     }
     if (showAddContact) {
