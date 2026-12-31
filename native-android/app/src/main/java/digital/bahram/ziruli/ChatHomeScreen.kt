@@ -59,10 +59,13 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     var newContactCode by remember { mutableStateOf("") }
     var profileName by remember { mutableStateOf("") }
     var publicCode by remember { mutableStateOf("") }
+    var newPublicCode by remember { mutableStateOf("") }
+    var publicCodeConfirmed by remember { mutableStateOf(false) }
     var avatarUrl by remember { mutableStateOf<String?>(null) }
     var avatarBitmap by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     var libraryFiles by remember { mutableStateOf<List<Pair<ZiruliConversation, ZiruliMessage>>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
+    val profileComplete = !myHandle.isNullOrBlank() && publicCodeConfirmed
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -129,6 +132,8 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
             myHandle = profile.optString("handle").takeIf { it.isNotBlank() && it != "null" }
             profileName = profile.optString("full_name").takeIf { it.isNotBlank() && it != "null" }.orEmpty()
             publicCode = profile.optString("public_code").takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+            publicCodeConfirmed = profile.optBoolean("public_code_confirmed", false)
+            newPublicCode = publicCode
             val path = profile.optString("avatar_path").takeIf { it.isNotBlank() && it != "null" }
             if (path != null) avatarUrl = withContext(Dispatchers.IO) { client.createSignedAttachmentUrl(path) }
         } catch (_: Exception) { }
@@ -191,7 +196,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                 0 -> {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Text("گفتگوهای من", color = Color.White, style = MaterialTheme.typography.titleLarge)
-                        Button(onClick = { showAddContact = true }) { Text("+ افزودن مخاطب") }
+                        Button(onClick = { if (profileComplete) showAddContact = true else { selectedTab = 2; status = "برای افزودن مخاطب، ابتدا نام کاربری و کد ۸ رقمی را در تنظیمات تکمیل کن." } }) { Text("+ افزودن مخاطب") }
                     }
                     if (conversations.isEmpty()) {
                         Text("هنوز گفتگویی نداری. از دکمه افزودن مخاطب شروع کن.", color = Color.LightGray, modifier = Modifier.padding(vertical = 24.dp))
@@ -253,7 +258,18 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                             } catch (e: Exception) { status = e.message ?: "ذخیره نام ناموفق بود." }
                         }
                     }, enabled = profileName.isNotBlank()) { Text("ذخیره نام") }
-                    Text("کد هشت‌رقمی شما: ${publicCode.ifBlank { "پس از اجرای مهاجرت سرور ساخته می‌شود" }}", color = Color(0xFF9FE3C8))
+                    Text("کد هشت‌رقمی شما: ${publicCode.ifBlank { "هنوز انتخاب نشده" }}", color = Color(0xFF9FE3C8))
+                    OutlinedTextField(value = newPublicCode, onValueChange = { newPublicCode = it.filter(Char::isDigit).take(8) }, modifier = Modifier.fillMaxWidth(), label = { Text("انتخاب کد کاربری ۸ رقمی") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    Button(onClick = {
+                        scope.launch {
+                            try {
+                                withContext(Dispatchers.IO) { client.setMyPublicCode(newPublicCode) }
+                                publicCode = newPublicCode
+                                publicCodeConfirmed = true
+                                status = "کد هشت‌رقمی ذخیره شد."
+                            } catch (e: Exception) { status = e.message ?: "ذخیره کد ناموفق بود." }
+                        }
+                    }, enabled = newPublicCode.length == 8) { Text("ذخیره کد هشت‌رقمی") }
                     OutlinedTextField(value = newHandle, onValueChange = { newHandle = it }, modifier = Modifier.fillMaxWidth(), label = { Text("نام کاربری (هر ۷ روز یک‌بار قابل تغییر)") }, singleLine = true)
                     Button(onClick = {
                         val handle = newHandle.trim()
@@ -266,6 +282,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                             } catch (e: Exception) { status = e.message ?: "تغییر نام کاربری ناموفق بود." }
                         }
                     }, enabled = newHandle.matches(Regex("[A-Za-z0-9_]{3,24}"))) { Text("ذخیره نام کاربری") }
+                    if (!profileComplete) Text("برای شروع گفتگو باید نام کاربری و کد هشت‌رقمی را تکمیل کنی.", color = Color(0xFFFFC46B))
                     OutlinedTextField(value = groupTitle, onValueChange = { groupTitle = it }, modifier = Modifier.fillMaxWidth(), label = { Text("نام گروه جدید") }, singleLine = true)
                     Button(onClick = {
                         val title = groupTitle.trim()
@@ -392,7 +409,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                             refreshMessages(target)
                         } catch (e: Exception) { status = e.message ?: "ارسال ناموفق بود" }
                     }
-                }, enabled = draft.isNotBlank()) { Text("ارسال") }
+                }, enabled = draft.isNotBlank() && profileComplete) { Text("ارسال") }
             }
         }
         if (status.isNotBlank()) Text(status, color = Color(0xFFB9E8D6), modifier = Modifier.padding(top = 8.dp))
@@ -428,7 +445,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                         } catch (e: Exception) { status = e.message ?: "افزودن مخاطب ناموفق بود." }
                         finally { busy = false }
                     }
-                }, enabled = newContactCode.length == 8 && !busy) { Text("افزودن") }
+                }, enabled = newContactCode.length == 8 && !busy && profileComplete) { Text("افزودن") }
             },
             dismissButton = { androidx.compose.material3.TextButton(onClick = { showAddContact = false }) { Text("انصراف") } }
         )
