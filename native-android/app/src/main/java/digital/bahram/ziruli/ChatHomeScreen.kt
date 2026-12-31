@@ -50,7 +50,7 @@ import kotlinx.coroutines.withContext
 import org.webrtc.VideoTrack
 
 @Composable
-fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, onChangePassword: suspend (String) -> Unit) {
+fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: String?, notificationCallAction: String?, onNotificationCallActionConsumed: () -> Unit, onSignOut: () -> Unit, onChangePassword: suspend (String) -> Unit) {
     val client = remember(accessToken) { SupabaseMessagingClient(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, accessToken) }
     var conversations by remember { mutableStateOf<List<ZiruliConversation>>(emptyList()) }
     var conversationAvatarUrls by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -411,6 +411,29 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
                 if (action == "incoming") incomingCall?.let { acceptIncomingCall(it) }
                 else if (action.startsWith("outgoing:")) beginOutgoingCall(action.substringAfter(':'))
             } else status = "مجوز لازم برای تماس داده نشد."
+        }
+    }
+
+    LaunchedEffect(notificationCallId, notificationCallAction, incomingCall?.id) {
+        val requestedId = notificationCallId
+        val action = notificationCallAction
+        val call = incomingCall
+        if (!requestedId.isNullOrBlank() && !action.isNullOrBlank() && call?.id == requestedId) {
+            when (action) {
+                "answer" -> acceptIncomingCall(call)
+                "reject" -> {
+                    incomingCall = null
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) { callSignaling.setCallStatus(call.id, "rejected") }
+                            status = "تماس رد شد."
+                        } catch (error: Exception) {
+                            status = error.message ?: "رد تماس ناموفق بود."
+                        }
+                    }
+                }
+            }
+            onNotificationCallActionConsumed()
         }
     }
 
