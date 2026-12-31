@@ -17,6 +17,8 @@ android {
         buildConfigField("String", "SUPABASE_URL", "\"\u0024{providers.gradleProperty("SUPABASE_URL").orElse("https://nbnymappdkxwtmyeheyu.supabase.co").get()}\"")
         buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"\u0024{providers.gradleProperty("SUPABASE_PUBLISHABLE_KEY").orElse("sb_publishable_MmBigStBnWH896PvwnD8TA_eZcg3ZuG").get()}\"")
         buildConfigField("String", "TURN_URL", "\"\u0024{providers.gradleProperty("TURN_URL").orElse("").get()}\"")
+        buildConfigField("String", "TURN_URLS", "\"\u0024{providers.gradleProperty("TURN_URLS").orElse("").get()}\"")
+        buildConfigField("boolean", "TURN_ONLY", "\u0024{providers.gradleProperty("TURN_ONLY").orElse("false").get()}")
         buildConfigField("String", "TURN_USERNAME", "\"\u0024{providers.gradleProperty("TURN_USERNAME").orElse("").get()}\"")
         buildConfigField("String", "TURN_PASSWORD", "\"\u0024{providers.gradleProperty("TURN_PASSWORD").orElse("").get()}\"")
     }
