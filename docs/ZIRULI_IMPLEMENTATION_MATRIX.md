@@ -228,3 +228,26 @@ Do not mark a checkbox complete without code evidence and a corresponding test o
 
 
 - Follow-up hardening: the Android manual-build workflow now accepts TURN provider values from GitHub Actions secrets (`TURN_URL`, `TURN_URLS`, `TURN_USERNAME`, `TURN_PASSWORD`) and optional repository variable `TURN_ONLY`; no secrets are present in tracked files. The workflow remains manual-only and was not dispatched. Latest call-network hardening commit before this matrix update: `c3359b3e446cef37589eda268e5abe147cd87e55`.
+
+
+## Implementation log — account and messaging completion pass (2026-12-31)
+
+### Account / authentication
+- Added separate signup password policy (minimum 8 characters) and password confirmation in the native sign-up UI; sign-in retains its existing 6-character input floor and server-side validation.
+- Added matching client-side email/password validation before the Supabase signup request.
+- Expanded password-recovery callback handling to recognize recovery token hashes, PKCE authorization codes, and access-token fragments, and route recovery callbacks separately from Google OAuth.
+- Existing Supabase Auth account/session storage remains the only account system. No replacement auth schema or duplicate account creation path was added.
+- Remaining external dependency: whether email confirmation is required is controlled by the Supabase project's Auth provider configuration, not by the Android client. The app cannot silently bypass a server-required confirmation. Google OAuth provider configuration and redirect allow-list still require real project/device verification.
+
+### Messaging and search
+- Added account-wide search entry point and result UI for public profile names/handles, joined groups/channels, message text, and attachment names/paths. Results are limited to data available to the authenticated user; profile search returns only public identity fields and does not fetch private avatar/presence fields.
+- Selecting a profile result opens an existing conversation when available or creates a direct conversation through the existing authenticated RPC. Selecting a message/group/file result opens its conversation.
+- Search currently scans the latest 500 messages per accessible conversation; older-history pagination and large-account performance testing remain open.
+- Added lifecycle-aware online presence updates while the app is in the foreground and last-seen timestamp update when it leaves the foreground. Profile updates use the existing owner-only RLS rule.
+- Added exponential-backoff reconnection for the Supabase Realtime message subscription after a socket/network failure; existing periodic refresh remains as a fallback.
+- Added native in-app voice-message playback from signed Storage URLs; voice recording/upload already existed.
+- Existing send/read receipts, edit/delete, reactions, reply, forward and offline text queue remain in the codebase; their end-to-end behavior still needs multi-account/device acceptance testing.
+
+### Verification status
+- These changes are committed to `feature/ziruli-complete-v1`; they have not yet been compiled or run on a physical Android device.
+- No APK was built. Build and device tests remain deferred until the implementation pass is complete, as requested.
