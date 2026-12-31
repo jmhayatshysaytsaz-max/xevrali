@@ -11,13 +11,15 @@ import java.net.URLEncoder
 data class ZiruliPrivacySettings(
     val profilePhoto: String = "everyone",
     val lastSeen: String = "everyone",
-    val onlineStatus: String = "everyone"
+    val onlineStatus: String = "everyone",
+    val notifications: Boolean = true,
+    val readReceipts: Boolean = true
 ) {
     companion object {
         private val allowed = setOf("everyone", "contacts", "nobody")
         fun fromJson(json: JSONObject): ZiruliPrivacySettings {
             fun read(key: String): String = json.optString(key, "everyone").takeIf { it in allowed } ?: "everyone"
-            return ZiruliPrivacySettings(read("profile_photo"), read("last_seen"), read("online_status"))
+            return ZiruliPrivacySettings(read("profile_photo"), read("last_seen"), read("online_status"), json.optBoolean("notifications", true), json.optBoolean("read_receipts", true))
         }
     }
 
@@ -25,6 +27,8 @@ data class ZiruliPrivacySettings(
         .put("profile_photo", profilePhoto)
         .put("last_seen", lastSeen)
         .put("online_status", onlineStatus)
+        .put("notifications", notifications)
+        .put("read_receipts", readReceipts)
 }
 
 class PrivacyAndReportsClient(
@@ -92,6 +96,49 @@ class PrivacyAndReportsClient(
         http.newCall(req).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             check(response.isSuccessful) { "ثبت گزارش ناموفق بود (${response.code}). $raw" }
+        }
+    }
+
+
+    data class AdminReport(
+        val id: String, val reporterId: String, val reportedUserId: String?,
+        val conversationId: String?, val messageId: String?, val reason: String,
+        val status: String, val createdAt: String, val adminNote: String?
+    )
+
+    fun loadAdminReports(status: String = "open", limit: Int = 50): List<AdminReport> {
+        require(status in setOf("open", "reviewed", "actioned", "dismissed", "all"))
+        val payload = JSONObject().put("p_status", status).put("p_limit", limit.coerceIn(1, 200))
+        val req = request(baseUrl.trimEnd('/') + "/rest/v1/rpc/ziruli_admin_list_reports")
+            .header("Content-Type", "application/json")
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+        http.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "دریافت صف بررسی گزارش‌ها ناموفق بود (${response.code}). $raw" }
+            val rows = JSONArray(raw)
+            return (0 until rows.length()).mapNotNull { i ->
+                val row = rows.optJSONObject(i) ?: return@mapNotNull null
+                AdminReport(row.optString("id"), row.optString("reporter_id"),
+                    row.optString("reported_user_id").takeIf { it.isNotBlank() && it != "null" },
+                    row.optString("conversation_id").takeIf { it.isNotBlank() && it != "null" },
+                    row.optString("message_id").takeIf { it.isNotBlank() && it != "null" },
+                    row.optString("reason"), row.optString("status"), row.optString("created_at"),
+                    row.optString("admin_note").takeIf { it.isNotBlank() && it != "null" })
+            }
+        }
+    }
+
+    fun reviewAdminReport(reportId: String, status: String, note: String? = null) {
+        require(status in setOf("open", "reviewed", "actioned", "dismissed"))
+        val payload = JSONObject().put("p_report_id", reportId).put("p_status", status)
+        note?.let { payload.put("p_admin_note", it.take(1000)) }
+        val req = request(baseUrl.trimEnd('/') + "/rest/v1/rpc/ziruli_admin_review_report")
+            .header("Content-Type", "application/json")
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+        http.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "به‌روزرسانی گزارش ناموفق بود (${response.code}). $raw" }
+            check(raw.trim() == "true") { "گزارش موردنظر پیدا نشد." }
         }
     }
 
