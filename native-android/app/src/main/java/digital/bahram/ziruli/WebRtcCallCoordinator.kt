@@ -1,7 +1,7 @@
 package digital.bahram.ziruli
 
 import android.content.Context
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.delay\nimport kotlinx.coroutines.Dispatchers\nimport kotlinx.coroutines.withContext\nimport kotlin.concurrent.thread
 import org.json.JSONObject
 import org.webrtc.IceCandidate as RtcIceCandidate
 import org.webrtc.SessionDescription
@@ -59,7 +59,7 @@ class WebRtcCallCoordinator(
     suspend fun startOutgoing(calleeId: String): String {
         onState("در حال آماده‌سازی تماس…")
         val offer = engine.createOffer()
-        val id = signaling.startCall(
+        val id = withContext(Dispatchers.IO) { signaling.startCall(
             conversationId = conversationId,
             callerId = userId,
             calleeId = calleeId,
@@ -75,7 +75,7 @@ class WebRtcCallCoordinator(
                 runCatching { signaling.setCallStatus(id, "ended") }
                 throw IllegalStateException("مخاطب به تماس پاسخ نداد.")
             }
-            val call = signaling.getCall(id)
+            val call = withContext(Dispatchers.IO) { signaling.getCall(id) }
             when (call.status) {
                 "accepted" -> {
                     val answer = call.answer ?: throw IllegalStateException("پاسخ تماس دریافت نشد.")
@@ -128,9 +128,9 @@ class WebRtcCallCoordinator(
 
     private suspend fun exchangeRemoteCandidates(id: String) {
         while (!stopped.get()) {
-            val call = signaling.getCall(id)
+            val call = withContext(Dispatchers.IO) { signaling.getCall(id) }
             if (call.status in setOf("ended", "rejected", "missed")) break
-            val candidates = signaling.loadIceCandidates(id)
+            val candidates = withContext(Dispatchers.IO) { signaling.loadIceCandidates(id) }
             candidates.filter { it.senderId != userId && seenRemoteCandidateIds.add(it.id) }
                 .forEach { item ->
                     val json = item.candidate
@@ -149,7 +149,7 @@ class WebRtcCallCoordinator(
 
     fun reject(call: CallSignalingClient.Call) {
         if (call.calleeId == userId && call.status == "ringing") {
-            signaling.setCallStatus(call.id, "rejected")
+            thread(name = "ZiruliCallReject", isDaemon = true) { runCatching { signaling.setCallStatus(call.id, "rejected") } }
         }
         close()
     }
@@ -157,7 +157,7 @@ class WebRtcCallCoordinator(
     fun close() {
         if (!stopped.compareAndSet(false, true)) return
         val id = callId
-        if (id != null) runCatching { signaling.setCallStatus(id, "ended") }
+        if (id != null) thread(name = "ZiruliCallEnd", isDaemon = true) { runCatching { signaling.setCallStatus(id, "ended") } }
         engine.close()
         onState("تماس پایان یافت")
     }
