@@ -369,6 +369,24 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         }
     }
 
+    fun setMemberRestrictions(conversationId: String, targetUserId: String, canSendMessages: Boolean, canSendMedia: Boolean, canSendFiles: Boolean, canSendLinks: Boolean) {
+        val payload = JSONObject()
+            .put("conversation_id", conversationId)
+            .put("user_id", targetUserId)
+            .put("can_send_messages", canSendMessages)
+            .put("can_send_media", canSendMedia)
+            .put("can_send_files", canSendFiles)
+            .put("can_send_links", canSendLinks)
+        val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/member_restrictions?on_conflict=conversation_id,user_id"))
+            .header("Content-Type", "application/json")
+            .header("Prefer", "resolution=merge-duplicates,return=minimal")
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        http.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "ذخیره محدودیت عضو ناموفق بود (${response.code}). $raw" }
+        }
+    }
     fun leaveGroup(conversationId: String) {
         rpc("leave_group", JSONObject().put("p_conversation_id", conversationId))
     }
