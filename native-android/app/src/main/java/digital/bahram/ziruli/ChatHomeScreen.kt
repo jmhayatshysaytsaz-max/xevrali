@@ -72,6 +72,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     val context = LocalContext.current
     val voiceRecorder = remember(context) { VoiceNoteRecorder(context) }
     var isRecordingVoice by remember { mutableStateOf(false) }
+    DisposableEffect(voiceRecorder) { onDispose { voiceRecorder.cancel() } }
     val offlineQueue = remember(userId) { OfflineMessageQueue(context, userId) }
     var pendingMessages by remember(userId) { mutableStateOf(offlineQueue.load()) }
     var internetAvailable by remember { mutableStateOf(false) }
