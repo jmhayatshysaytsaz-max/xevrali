@@ -55,6 +55,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     var reportReason by remember { mutableStateOf("") }
     var blockedProfiles by remember { mutableStateOf<List<ZiruliProfile>>(emptyList()) }
     var showBlockedUsers by remember { mutableStateOf(false) }
+    var savingAttachment by remember { mutableStateOf<ZiruliMessage?>(null) }
     var targetUserId by remember { mutableStateOf("") }
     var groupTitle by remember { mutableStateOf("") }
     var inviteCode by remember { mutableStateOf("") }
@@ -75,6 +76,17 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     var privacySettings by remember { mutableStateOf(ZiruliPrivacySettings()) }
     val privacyClient = remember(accessToken) { PrivacyAndReportsClient(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, accessToken) }
 
+    val saveAttachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+        val item = savingAttachment
+        if (uri != null && item?.attachmentPath != null) scope.launch {
+            try {
+                val bytes = withContext(Dispatchers.IO) { client.downloadAttachmentBytes(item.attachmentPath) }
+                withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: throw IllegalStateException("ذخیره فایل در حافظه ممکن نشد.") }
+                status = "فایل در محل انتخاب‌شده ذخیره شد."
+            } catch (e: Exception) { status = e.message ?: "ذخیره فایل ناموفق بود." }
+            finally { savingAttachment = null }
+        } else savingAttachment = null
+    }
     fun hasValidatedInternet(): Boolean {
         val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val network = manager.activeNetwork ?: return false
@@ -340,6 +352,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                                 } else Modifier
                             )
                         )
+                        if (message.attachmentPath != null && message.deletedAt == null) Button(onClick = { savingAttachment = message; saveAttachmentPicker.launch(message.body.ifBlank { "ziruli-file" }) }) { Text("ذخیره فایل") }
                         if (message.attachmentPath != null && message.attachmentMimeType?.startsWith("image/") == true && message.deletedAt == null) {
                             MessageImagePreview(
                                 client = client,
