@@ -53,6 +53,8 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     var forwardingMessage by remember { mutableStateOf<ZiruliMessage?>(null) }
     var reportTargetId by remember { mutableStateOf<String?>(null) }
     var reportReason by remember { mutableStateOf("") }
+    var blockedProfiles by remember { mutableStateOf<List<ZiruliProfile>>(emptyList()) }
+    var showBlockedUsers by remember { mutableStateOf(false) }
     var targetUserId by remember { mutableStateOf("") }
     var groupTitle by remember { mutableStateOf("") }
     var inviteCode by remember { mutableStateOf("") }
@@ -184,6 +186,16 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                 privacyControl("عکس پروفایل", privacySettings.profilePhoto) { privacySettings.copy(profilePhoto = it) }
                 privacyControl("آخرین بازدید", privacySettings.lastSeen) { privacySettings.copy(lastSeen = it) }
                 privacyControl("آنلاین بودن", privacySettings.onlineStatus) { privacySettings.copy(onlineStatus = it) }
+                Button(onClick = { showBlockedUsers = !showBlockedUsers; if (!showBlockedUsers) scope.launch { try { blockedProfiles = withContext(Dispatchers.IO) { client.loadBlockedUsers(userId) } } catch (e: Exception) { status = e.message ?: "دریافت کاربران مسدود ناموفق بود." } } }) { Text("مدیریت کاربران مسدود") }
+                if (showBlockedUsers) {
+                    if (blockedProfiles.isEmpty()) Text("فهرست کاربران مسدود خالی است.", color = Color.LightGray)
+                    blockedProfiles.forEach { blocked ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(blocked.fullName.ifBlank { blocked.handle.ifBlank { blocked.id.take(8) } }, color = Color.White)
+                            TextButton(onClick = { scope.launch { try { withContext(Dispatchers.IO) { privacyClient.unblockUser(userId, blocked.id) }; blockedProfiles = blockedProfiles.filterNot { it.id == blocked.id }; status = "مسدودسازی کاربر برداشته شد." } catch (e: Exception) { status = e.message ?: "رفع مسدودسازی ناموفق بود." } } }) { Text("رفع مسدودیت") }
+                        }
+                    }
+                }
                 Button(onClick = { showMore = false }) { Text("بستن") }
             }
         }
