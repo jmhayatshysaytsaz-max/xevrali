@@ -27,6 +27,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
+import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
+import com.google.firebase.messaging.FirebaseMessaging
 
 class MainActivity : ComponentActivity() {
     private var pendingOAuthUrl by mutableStateOf<String?>(null)
@@ -35,6 +38,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         pendingOAuthUrl = intent?.dataString
+        configureFirebaseMessaging()
         val prefs = getSharedPreferences("ziruli_session", MODE_PRIVATE)
         val authClient = SupabaseAuthClient(applicationContext)
         setContent {
@@ -145,6 +149,31 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+
+    private fun configureFirebaseMessaging() {
+        val appId = BuildConfig.FIREBASE_APP_ID
+        val apiKey = BuildConfig.FIREBASE_API_KEY
+        val projectId = BuildConfig.FIREBASE_PROJECT_ID
+        val senderId = BuildConfig.FIREBASE_SENDER_ID
+        if (appId.isBlank() || apiKey.isBlank() || projectId.isBlank() || senderId.isBlank()) return
+        try {
+            if (FirebaseApp.getApps(this).isEmpty()) {
+                val options = FirebaseOptions.Builder()
+                    .setApplicationId(appId)
+                    .setApiKey(apiKey)
+                    .setProjectId(projectId)
+                    .setGcmSenderId(senderId)
+                    .build()
+                FirebaseApp.initializeApp(this, options)
+            }
+            FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
+                getSharedPreferences("ziruli_push", MODE_PRIVATE).edit().putString("fcm_token", token).apply()
+            }
+        } catch (_: Exception) {
+            // The app remains usable when Firebase has not yet been configured for this build.
         }
     }
 
