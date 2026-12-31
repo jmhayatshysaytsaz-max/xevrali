@@ -1,5 +1,9 @@
 package digital.bahram.ziruli
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -29,6 +33,22 @@ class MainActivity : ComponentActivity() {
         val prefs = getSharedPreferences("ziruli_session", MODE_PRIVATE)
         val authClient = SupabaseAuthClient(applicationContext)
         setContent {
+            val permissionPrefs = remember { getSharedPreferences("ziruli_permissions", MODE_PRIVATE) }
+            val permissionLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestMultiplePermissions()
+            ) { /* Features check permissions again before accessing protected resources. */ }
+            LaunchedEffect(Unit) {
+                if (!permissionPrefs.getBoolean("first_run_requested", false)) {
+                    permissionPrefs.edit().putBoolean("first_run_requested", true).apply()
+                    val requested = mutableListOf(
+                        Manifest.permission.CAMERA,
+                        Manifest.permission.RECORD_AUDIO,
+                        Manifest.permission.READ_CONTACTS
+                    )
+                    if (Build.VERSION.SDK_INT >= 33) requested.add(Manifest.permission.POST_NOTIFICATIONS)
+                    permissionLauncher.launch(requested.toTypedArray())
+                }
+            }
             val scope = rememberCoroutineScope()
             var accessToken by remember { mutableStateOf("") }
             var userId by remember { mutableStateOf("") }
