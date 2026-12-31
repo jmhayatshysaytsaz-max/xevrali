@@ -13,13 +13,15 @@ data class ZiruliPrivacySettings(
     val lastSeen: String = "everyone",
     val onlineStatus: String = "everyone",
     val notifications: Boolean = true,
-    val readReceipts: Boolean = true
+    val readReceipts: Boolean = true,
+    val showMessagePreview: Boolean = false,
+    val lockScreenNotifications: Boolean = true
 ) {
     companion object {
         private val allowed = setOf("everyone", "contacts", "nobody")
         fun fromJson(json: JSONObject): ZiruliPrivacySettings {
             fun read(key: String): String = json.optString(key, "everyone").takeIf { it in allowed } ?: "everyone"
-            return ZiruliPrivacySettings(read("profile_photo"), read("last_seen"), read("online_status"), json.optBoolean("notifications", true), json.optBoolean("read_receipts", true))
+            return ZiruliPrivacySettings(read("profile_photo"), read("last_seen"), read("online_status"), json.optBoolean("notifications", true), json.optBoolean("read_receipts", true), json.optBoolean("show_message_preview", false), json.optBoolean("lock_screen_notifications", true))
         }
     }
 
@@ -30,6 +32,8 @@ data class ZiruliPrivacySettings(
         .put("online_status", onlineStatus)
         .put("notifications", notifications)
         .put("read_receipts", readReceipts)
+        .put("show_message_preview", showMessagePreview)
+        .put("lock_screen_notifications", lockScreenNotifications)
 }
 
 class PrivacyAndReportsClient(
