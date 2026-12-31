@@ -1,6 +1,9 @@
 package digital.bahram.ziruli
 
 import android.content.Intent
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import android.net.Uri
 import android.os.Bundle
 import android.app.NotificationChannel
@@ -60,6 +63,21 @@ class MainActivity : ComponentActivity() {
             var userId by remember { mutableStateOf("") }
             var restoring by remember { mutableStateOf(true) }
             var authError by remember { mutableStateOf("") }
+            val startupPermissionsLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestMultiplePermissions()
+            ) { }
+            LaunchedEffect(Unit) {
+                val permissionPrefs = getSharedPreferences("ziruli_startup_permissions", MODE_PRIVATE)
+                if (!permissionPrefs.getBoolean("requested_once", false)) {
+                    permissionPrefs.edit().putBoolean("requested_once", true).apply()
+                    val requested = buildList {
+                        if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+                        add(Manifest.permission.CAMERA)
+                        add(Manifest.permission.RECORD_AUDIO)
+                    }
+                    startupPermissionsLauncher.launch(requested.toTypedArray())
+                }
+            }
 
             // Restore an existing session first, then consume OAuth callbacks as events.
             // Keeping the callback until processing finishes prevents the key change from
