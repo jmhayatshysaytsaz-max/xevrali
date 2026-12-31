@@ -79,6 +79,8 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    var pendingCallPermissionAction by remember { mutableStateOf<String?>(null) }
+    var callPermissionGranted by remember { mutableStateOf<Boolean?>(null) }
     val callPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
         callPermissionGranted = results.values.all { it }
     }
@@ -102,8 +104,6 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
     var activeCallType by remember { mutableStateOf("audio") }
     var callStatus by remember { mutableStateOf("") }
     var remoteVideoTrack by remember { mutableStateOf<VideoTrack?>(null) }
-    var pendingCallPermissionAction by remember { mutableStateOf<String?>(null) }
-    var callPermissionGranted by remember { mutableStateOf<Boolean?>(null) }
     DisposableEffect(voiceRecorder) { onDispose { voiceRecorder.cancel() } }
     val offlineQueue = remember(userId) { OfflineMessageQueue(context, userId) }
     var pendingMessages by remember(userId) { mutableStateOf(offlineQueue.load()) }
