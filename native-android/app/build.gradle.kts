@@ -21,10 +21,10 @@ android {
                 buildConfigField("boolean", "TURN_ONLY", "${providers.gradleProperty("TURN_ONLY").orElse("false").get()}")
                 buildConfigField("String", "TURN_USERNAME", "\"${providers.gradleProperty("TURN_USERNAME").orElse("").get()}\"")
                 buildConfigField("String", "TURN_PASSWORD", "\"${providers.gradleProperty("TURN_PASSWORD").orElse("").get()}\"")
-                buildConfigField("String", "FIREBASE_APP_ID", "\"${providers.gradleProperty(\"FIREBASE_APP_ID\").orElse(\"\").get()}\"")
-                buildConfigField("String", "FIREBASE_API_KEY", "\"${providers.gradleProperty(\"FIREBASE_API_KEY\").orElse(\"\").get()}\"")
-                buildConfigField("String", "FIREBASE_PROJECT_ID", "\"${providers.gradleProperty(\"FIREBASE_PROJECT_ID\").orElse(\"\").get()}\"")
-                buildConfigField("String", "FIREBASE_SENDER_ID", "\"${providers.gradleProperty(\"FIREBASE_SENDER_ID\").orElse(\"\").get()}\"")
+                buildConfigField("String", "FIREBASE_APP_ID", "\"${providers.gradleProperty("FIREBASE_APP_ID").orElse("").get()}\"")
+                buildConfigField("String", "FIREBASE_API_KEY", "\"${providers.gradleProperty("FIREBASE_API_KEY").orElse("").get()}\"")
+                buildConfigField("String", "FIREBASE_PROJECT_ID", "\"${providers.gradleProperty("FIREBASE_PROJECT_ID").orElse("").get()}\"")
+                buildConfigField("String", "FIREBASE_SENDER_ID", "\"${providers.gradleProperty("FIREBASE_SENDER_ID").orElse("").get()}\"")
     }
 
     buildFeatures { compose = true; buildConfig = true }
