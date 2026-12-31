@@ -1,0 +1,208 @@
+package digital.bahram.ziruli
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+fun ConversationActionMenu(
+    conversation: ZiruliConversation,
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    onPage: (String) -> Unit,
+    onFavorite: () -> Unit,
+    onMute: () -> Unit,
+    onClear: () -> Unit,
+    onLeave: () -> Unit,
+    onBlock: () -> Unit
+) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        if (conversation.kind == "group" || conversation.kind == "channel") {
+            DropdownMenuItem(text = { Text("افزودن به فهرست") }, onClick = { onDismiss(); onFavorite() })
+            DropdownMenuItem(text = { Text("رسانه گروه") }, onClick = { onDismiss(); onPage("media") })
+            DropdownMenuItem(text = { Text("اطلاعات گروه") }, onClick = { onDismiss(); onPage("info") })
+            DropdownMenuItem(text = { Text("بی‌صدا کردن اعلان‌های این گروه") }, onClick = { onDismiss(); onMute() })
+            DropdownMenuItem(text = { Text("تغییر زمینه این گفت‌وگو") }, onClick = { onDismiss(); onPage("theme") })
+            DropdownMenuItem(text = { Text("پاک کردن گفت‌وگو") }, onClick = { onDismiss(); onClear() })
+            DropdownMenuItem(text = { Text("خروج از گروه") }, onClick = { onDismiss(); onLeave() })
+        } else {
+            DropdownMenuItem(text = { Text("اطلاعات کاربر") }, onClick = { onDismiss(); onPage("info") })
+            DropdownMenuItem(text = { Text("تغییر زمینه این گفت‌وگو") }, onClick = { onDismiss(); onPage("theme") })
+            DropdownMenuItem(text = { Text("پاک کردن گفت‌وگو") }, onClick = { onDismiss(); onClear() })
+            DropdownMenuItem(text = { Text("مسدود کردن کاربر") }, onClick = { onDismiss(); onBlock() })
+        }
+    }
+}
+
+@Composable
+fun ConversationDetailsPage(
+    conversation: ZiruliConversation,
+    page: String,
+    client: SupabaseMessagingClient,
+    userId: String,
+    onBack: () -> Unit,
+    onStatus: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var members by remember(conversation.id) { mutableStateOf<List<ZiruliProfile>>(emptyList()) }
+    var media by remember(conversation.id) { mutableStateOf<List<ZiruliMessage>>(emptyList()) }
+    var loading by remember(conversation.id, page) { mutableStateOf(true) }
+
+    LaunchedEffect(conversation.id, page) {
+        loading = true
+        try {
+            if (page == "info") members = withContext(Dispatchers.IO) { client.loadConversationMembers(conversation.id) }
+            if (page == "media") media = withContext(Dispatchers.IO) {
+                client.loadMessages(conversation.id).filter { it.attachmentPath != null }
+            }
+        } catch (error: Exception) {
+            onStatus(error.message ?: "بارگذاری اطلاعات ناموفق بود.")
+        } finally {
+            loading = false
+        }
+    }
+
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(
+                when (page) {
+                    "info" -> if (conversation.kind == "direct") "اطلاعات کاربر" else "اطلاعات گروه"
+                    "media" -> "رسانه گروه"
+                    else -> "زمینه گفت‌وگو"
+                },
+                color = Color(0xFF00B887),
+                style = MaterialTheme.typography.titleMedium
+            )
+            TextButton(onClick = onBack) { Text("بازگشت به چت") }
+        }
+        when (page) {
+            "info" -> {
+                if (loading) Text("در حال دریافت اطلاعات…", color = Color.LightGray)
+                else LazyColumn {
+                    items(members, key = { it.id }) { member ->
+                        Surface(
+                            color = Color(0xFF14201B),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                        ) {
+                            Column(Modifier.padding(14.dp)) {
+                                Text(member.fullName.ifBlank { member.handle.ifBlank { "کاربر" } }, color = Color.White, fontWeight = FontWeight.SemiBold)
+                                if (member.handle.isNotBlank()) Text("@" + member.handle, color = Color(0xFF9FE3C8))
+                                if (conversation.kind != "direct") {
+                                    Text(when (member.role) { "owner" -> "مدیر اصلی"; "admin" -> "مدیر"; else -> "عضو" }, color = Color.LightGray)
+                                }
+                                if (member.bio.isNotBlank()) Text(member.bio, color = Color.LightGray)
+                            }
+                        }
+                    }
+                }
+            }
+            "media" -> {
+                if (loading) Text("در حال دریافت رسانه‌ها…", color = Color.LightGray)
+                else if (media.isEmpty()) Text("هنوز رسانه‌ای در این گروه ارسال نشده است.", color = Color.LightGray)
+                else LazyColumn {
+                    items(media, key = { it.id }) { item ->
+                        Surface(
+                            color = Color(0xFF14201B),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable {
+                                scope.launch {
+                                    try {
+                                        val url = withContext(Dispatchers.IO) { client.createSignedAttachmentUrl(item.attachmentPath!!) }
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                    } catch (error: Exception) {
+                                        onStatus(error.message ?: "بازکردن رسانه ناموفق بود.")
+                                    }
+                                }
+                            }
+                        ) {
+                            Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(if (item.attachmentMimeType?.startsWith("image/") == true) "▧" else "📎", color = Color(0xFF00B887))
+                                Column {
+                                    Text(item.body, color = Color.White)
+                                    Text(item.createdAt, color = Color.Gray, style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            "theme" -> {
+                Text("زمینه موردنظرت را انتخاب کن:", color = Color.LightGray)
+                listOf(
+                    "default" to "پیش‌فرض",
+                    "emerald" to "زمردی",
+                    "midnight" to "نیمه‌شب",
+                    "wood" to "چوبی",
+                    "ocean" to "اقیانوسی"
+                ).forEach { (key, label) ->
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                try {
+                                    withContext(Dispatchers.IO) {
+                                        client.setConversationPreference(conversation.id, userId, theme = key)
+                                    }
+                                    onStatus("زمینه گفت‌وگو تغییر کرد.")
+                                    onBack()
+                                } catch (error: Exception) {
+                                    onStatus(error.message ?: "تغییر زمینه ناموفق بود.")
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
+                    ) { Text(label) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ClearConversationDialog(
+    visible: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    if (visible) {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("پاک کردن گفت‌وگو") },
+            text = { Text("این گفت‌وگو فقط از فهرست خودت پنهان می‌شود؛ پیام‌های دیگر اعضا حذف نمی‌شوند.") },
+            confirmButton = { TextButton(onClick = onConfirm) { Text("پاک کن") } },
+            dismissButton = { TextButton(onClick = onDismiss) { Text("انصراف") } }
+        )
+    }
+}
