@@ -492,10 +492,16 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
                         try {
                             withContext(Dispatchers.IO) { privacyClient.savePrivacy(userId, changed) }
                             privacySettings = changed
-                            status = if (changed.notifications) "اعلان‌ها فعال شدند." else "اعلان‌ها غیرفعال شدند."
+                            status = if (!changed.notifications) "اعلان‌ها غیرفعال شدند." else if (BuildConfig.FIREBASE_APP_ID.isNotBlank() && BuildConfig.FIREBASE_API_KEY.isNotBlank() && BuildConfig.FIREBASE_PROJECT_ID.isNotBlank() && BuildConfig.FIREBASE_SENDER_ID.isNotBlank()) "تنظیم اعلان ذخیره شد؛ تحویل زنده به پیکربندی کلید سرور FCM وابسته است." else "تنظیم ذخیره شد؛ اعلان بیرون برنامه تا پیکربندی Firebase فعال نمی‌شود."
                         } catch (e: Exception) { status = e.message ?: "ذخیره تنظیم اعلان ناموفق بود." }
                     }
                 }) { Text(if (privacySettings.notifications) "اعلان پیام‌ها: روشن" else "اعلان پیام‌ها: خاموش") }
+                Text(
+                    if (BuildConfig.FIREBASE_APP_ID.isNotBlank() && BuildConfig.FIREBASE_API_KEY.isNotBlank() && BuildConfig.FIREBASE_PROJECT_ID.isNotBlank() && BuildConfig.FIREBASE_SENDER_ID.isNotBlank())
+                        "پیکربندی Firebase در این نسخه موجود است؛ فعال‌بودن ارسال نهایی به کلید سرور FCM وابسته است."
+                    else "اعلان‌های بیرون برنامه هنوز فعال نیستند؛ پیکربندی Firebase این نسخه کامل نشده است.",
+                    color = Color(0xFFFFC078), modifier = Modifier.padding(vertical = 4.dp)
+                )
                 Button(onClick = {
                     val changed = privacySettings.copy(showMessagePreview = !privacySettings.showMessagePreview)
                     scope.launch {
