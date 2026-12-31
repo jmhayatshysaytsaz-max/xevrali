@@ -85,25 +85,6 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
         mutableStateOf(context.getSharedPreferences("ziruli_notification_settings", android.content.Context.MODE_PRIVATE)
             .getBoolean("show_preview", true))
     }
-    val startupPermissionsLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { results ->
-        val denied = results.filterValues { !it }.keys
-        status = if (denied.isEmpty()) "مجوزهای اولیه زیرولی بررسی و تأیید شدند."
-            else "بعضی مجوزها تأیید نشدند؛ قابلیت مربوط به آن‌ها تا زمان تأیید در دسترس نیست."
-    }
-    LaunchedEffect(userId) {
-        val permissionPrefs = context.getSharedPreferences("ziruli_startup_permissions", Context.MODE_PRIVATE)
-        if (!permissionPrefs.getBoolean("requested_once", false)) {
-            permissionPrefs.edit().putBoolean("requested_once", true).apply()
-            val requested = buildList {
-                if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
-                add(Manifest.permission.CAMERA)
-                add(Manifest.permission.RECORD_AUDIO)
-            }
-            startupPermissionsLauncher.launch(requested.toTypedArray())
-        }
-    }
     val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val target = selected
         if (uri != null && target != null) {
