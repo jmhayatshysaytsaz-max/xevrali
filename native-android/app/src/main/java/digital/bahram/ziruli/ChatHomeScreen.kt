@@ -441,7 +441,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                             Button(onClick = {
                                 scope.launch {
                                     try {
-                                        withContext(Dispatchers.IO) { client.sendText(pending.conversationId, userId, pending.body) }
+                                        withContext(Dispatchers.IO) { client.sendText(pending.conversationId, userId, pending.body, pending.replyToId) }
                                         offlineQueue.remove(pending.id)
                                         pendingMessages = offlineQueue.load()
                                         refreshMessages(selected!!)
@@ -470,9 +470,10 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                     val text = draft.trim()
                     if (text.isNotEmpty()) {
                         if (!hasValidatedInternet()) {
-                            offlineQueue.add(target.id, text)
+                            offlineQueue.add(target.id, text, replyingTo?.id)
                             pendingMessages = offlineQueue.load()
                             draft = ""
+                            replyingTo = null
                             status = "پیام فقط روی گوشی ذخیره شد؛ ارسال نشد."
                         } else scope.launch {
                             try {
