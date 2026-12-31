@@ -278,3 +278,30 @@ Do not mark a checkbox complete without code evidence and a corresponding test o
 - Reviewed the nine remaining SECURITY DEFINER RPC definitions. Each has an empty search_path, no anonymous EXECUTE privilege, and an authentication check or authenticated privacy-filtering contract. They remain SECURITY DEFINER where needed to perform controlled membership writes or expose privacy-filtered profile fields; do not convert them blindly. Supabase advisor continues to warn about authenticated execution of these nine privileged RPCs, which requires continued focused review.
 - Supabase advisor still reports leaked-password protection disabled. This is a project Auth dashboard setting and cannot be changed through the available database migration interface.
 - Still not complete: end-to-end encryption for sent messages/media; real FCM activation (requires Firebase project identifiers and a server service-account credential); TURN relay provisioning (requires a real relay provider and credentials); device acceptance tests. These are provider/key or protocol-level requirements, not tasks that can be solved by adding arbitrary code or dummy credentials.
+
+
+## Security and calling hardening update — 2026-12-31
+
+### Verified database security review
+
+- All 18 application tables in the exposed `public` schema have RLS enabled. The inspected `public`, `storage`, and `realtime` policies target the `authenticated` role; no policy in the inspected schemas targets `anon` or `PUBLIC`.
+- Direct grants to `anon` on public tables and sequences were revoked, and anonymous function execution was revoked. A follow-up check returned zero `anon` table grants and zero public-schema functions executable by `anon`. The `authenticated` table grants remain in place.
+- The nine remaining `SECURITY DEFINER` RPCs are intentional application operations that need controlled access to membership writes or privacy-filtered profile reads. They have an empty `search_path`, require a valid authenticated user or an authenticated privacy scope, and are not executable by `anon`. Supabase's security advisor still warns because authenticated users can invoke these privileged RPCs; each must remain narrowly scoped and continue to be tested. Do not blanket-convert them to `SECURITY INVOKER`, as several would stop working or lose required authorization boundaries.
+- The advisor's anonymous-policy warning conflicts with the live policy catalog and grants queried directly: policies show `{authenticated}`, and anonymous table/function grants are zero. Treat this as a linter finding requiring follow-up, not evidence that anonymous table access was proven.
+- Leaked-password protection remains disabled. The connected Supabase toolset exposes database and Edge Function operations but not the Auth password-security dashboard setting, so this cannot be enabled from this session.
+
+### Incoming-call notification actions
+
+- Incoming FCM call notifications now include explicit Answer and Reject actions.
+- Both actions open the native app with the call ID and action intent. Once the authenticated chat screen receives the matching ringing call, Answer enters the existing permission and WebRTC flow; Reject updates the call status through authenticated signaling.
+- Notification intents no longer trigger an unnecessary OAuth/session restoration when they do not contain an OAuth callback URL.
+- These actions are code-complete but still require a configured FCM project and physical-device acceptance tests.
+
+### Still open in security/calling scope
+
+- E2EE is not implemented. Offline queue AES-GCM only protects data stored locally before manual retry; sent message bodies and attachment bytes remain readable by the Supabase backend. Do not describe ZIRULI as end-to-end encrypted until an established, reviewed protocol is integrated end-to-end, including per-device identity, signed and one-time prekeys, session state, identity verification/key-change UX, encrypted attachments, multi-device recovery, group key distribution/rotation, and protocol tests.
+- The official Signal `libsignal` README says use outside Signal is unsupported and its APIs may change; its Android artifacts are AGPL-3.0. Any adoption requires a deliberate license/maintenance decision and complete protocol integration, not merely adding a dependency. No custom cryptographic protocol should be improvised.
+- FCM cannot send real notifications until a Firebase Android app is configured for package `digital.bahram.ziruli`, the four client identifiers are provided to CI, and `FCM_SERVICE_ACCOUNT_JSON` is stored as a Supabase Edge Function secret. Keep private keys out of source control and chat.
+- TURN relay service and credentials remain unavailable. STUN-only calls can fail on restrictive NAT/mobile networks; a real provider and secure credentials are required.
+- Supabase Auth leaked-password protection requires the Dashboard Auth password-security setting; it remains open until enabled and verified in the advisor.
+- No physical Samsung A15 or second-device call/push test has been performed.
