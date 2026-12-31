@@ -90,6 +90,7 @@ class WebRtcCallEngine(
         val constraints = MediaConstraints()
         audioSource = factory.createAudioSource(constraints)
         val audioTrack = factory.createAudioTrack("ziruli-audio", audioSource)
+        localAudioTrack = audioTrack
         peer.addTrack(audioTrack, listOf("ziruli-call"))
         if (videoEnabled) createCameraTrack()
     }
