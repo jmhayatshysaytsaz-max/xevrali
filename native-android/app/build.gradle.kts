@@ -21,6 +21,10 @@ android {
                 buildConfigField("boolean", "TURN_ONLY", "${providers.gradleProperty("TURN_ONLY").orElse("false").get()}")
                 buildConfigField("String", "TURN_USERNAME", "\"${providers.gradleProperty("TURN_USERNAME").orElse("").get()}\"")
                 buildConfigField("String", "TURN_PASSWORD", "\"${providers.gradleProperty("TURN_PASSWORD").orElse("").get()}\"")
+                buildConfigField("String", "FIREBASE_APP_ID", "\"${providers.gradleProperty(\"FIREBASE_APP_ID\").orElse(\"\").get()}\"")
+                buildConfigField("String", "FIREBASE_API_KEY", "\"${providers.gradleProperty(\"FIREBASE_API_KEY\").orElse(\"\").get()}\"")
+                buildConfigField("String", "FIREBASE_PROJECT_ID", "\"${providers.gradleProperty(\"FIREBASE_PROJECT_ID\").orElse(\"\").get()}\"")
+                buildConfigField("String", "FIREBASE_SENDER_ID", "\"${providers.gradleProperty(\"FIREBASE_SENDER_ID\").orElse(\"\").get()}\"")
     }
 
     buildFeatures { compose = true; buildConfig = true }
@@ -40,6 +44,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.10.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
     implementation("com.squareup.okhttp3:okhttp:5.3.2")
+    implementation("com.google.firebase:firebase-messaging:24.1.1")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("org.webrtc:google-webrtc:1.0.32006")
     debugImplementation("androidx.compose.ui:ui-tooling")
