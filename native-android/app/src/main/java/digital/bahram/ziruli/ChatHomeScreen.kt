@@ -43,6 +43,8 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     var messages by remember { mutableStateOf<List<ZiruliMessage>>(emptyList()) }
     var selected by remember { mutableStateOf<ZiruliConversation?>(null) }
     var draft by remember { mutableStateOf("") }
+    var conversationSearch by remember { mutableStateOf("") }
+    var messageSearch by remember { mutableStateOf("") }
     var editingMessageId by remember { mutableStateOf<String?>(null) }
     var editDraft by remember { mutableStateOf("") }
     var targetUserId by remember { mutableStateOf("") }
@@ -152,6 +154,13 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
         }
         if (selected == null) {
             Text("گفتگوهای من", color = Color.White, modifier = Modifier.padding(vertical = 12.dp))
+            OutlinedTextField(
+                value = conversationSearch,
+                onValueChange = { conversationSearch = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("جست‌وجوی گفتگوها") },
+                singleLine = true
+            )
             Button(onClick = { refreshConversations() }, enabled = !busy) { Text("به‌روزرسانی") }
             OutlinedTextField(value = targetUserId, onValueChange = { targetUserId = it },
                 modifier = Modifier.fillMaxWidth(), label = { Text("شناسه ۸ رقمی کاربر") }, singleLine = true)
@@ -196,7 +205,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                 }
             }, enabled = inviteCode.isNotBlank() && !busy) { Text("پیوستن به گروه") }
             LazyColumn {
-                items(conversations) { conversation ->
+                items(conversations.filter { it.title.contains(conversationSearch.trim(), ignoreCase = true) }) { conversation ->
                     Column(Modifier.fillMaxWidth().clickable { selected = conversation; refreshMessages(conversation) }.padding(vertical = 14.dp)) {
                         Text(conversation.title, color = Color.White)
                         Text(if (conversation.kind == "group") "گروه" else "گفتگو", color = Color.LightGray)
@@ -243,6 +252,13 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                 )
             } else {
             Button(onClick = { refreshMessages(selected!!) }) { Text("تازه‌سازی پیام‌ها") }
+            OutlinedTextField(
+                value = messageSearch,
+                onValueChange = { messageSearch = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("جست‌وجو در پیام‌های این گفتگو") },
+                singleLine = true
+            )
             if (selected!!.kind == "group" || selected!!.kind == "channel") {
                 Button(onClick = {
                     val groupId = selected!!.id
@@ -256,7 +272,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                 if (inviteResult.isNotBlank()) Text("کد دعوت: $inviteResult", color = Color(0xFF9FE3C8))
             }
             LazyColumn(Modifier.weight(1f, fill = true)) {
-                items(messages, key = { it.id }) { message ->
+                items(messages.filter { messageSearch.isBlank() || (it.deletedAt == null && it.body.contains(messageSearch.trim(), ignoreCase = true)) }, key = { it.id }) { message ->
                     Column(Modifier.fillMaxWidth().padding(vertical = 5.dp).background(when (chatTheme) { "emerald" -> if (message.senderId == userId) Color(0xFF0D4938) else Color(0xFF10352C); "midnight" -> if (message.senderId == userId) Color(0xFF26354A) else Color(0xFF1B2636); "wood" -> if (message.senderId == userId) Color(0xFF60452F) else Color(0xFF3C3028); "ocean" -> if (message.senderId == userId) Color(0xFF16465C) else Color(0xFF17313D); else -> if (message.senderId == userId) Color(0xFF123A2B) else Color(0xFF18211D) }, RoundedCornerShape(16.dp)).padding(12.dp)) {
                         Text(
                             (if (message.senderId == userId) "من: " else "مخاطب: ") +
