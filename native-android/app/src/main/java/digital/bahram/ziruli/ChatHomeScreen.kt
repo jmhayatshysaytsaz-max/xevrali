@@ -722,6 +722,12 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit, o
                         if (message.messageType == "voice" && !message.attachmentPath.isNullOrBlank() && message.deletedAt == null) {
                             VoiceMessagePlayer(client = client, objectPath = message.attachmentPath) { error -> status = error }
                         }
+                        if (message.messageType == "video" && !message.attachmentPath.isNullOrBlank() && message.deletedAt == null) {
+                            MessageVideoPreview(client = client, objectPath = message.attachmentPath) { error -> status = error }
+                        }
+                        if (message.messageType == "file" && !message.attachmentPath.isNullOrBlank() && message.deletedAt == null) {
+                            Text("سند پیوست: ${message.body}", color = Color(0xFF9FE3C8), modifier = Modifier.padding(vertical = 4.dp))
+                        }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                             Text(message.createdAt.substringAfter('T').take(5), color = Color(0xFF9AAEA4), style = MaterialTheme.typography.labelSmall)
                             if (message.senderId == userId) Text(if (message.readByOthers) "  ✓✓ خوانده شد" else if (message.deliveredByOthers) "  ✓✓ تحویل شد" else "  ✓ ارسال شد", color = Color(0xFF9AAEA4), style = MaterialTheme.typography.labelSmall)
