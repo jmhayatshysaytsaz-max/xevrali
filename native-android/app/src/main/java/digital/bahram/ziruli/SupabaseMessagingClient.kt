@@ -225,6 +225,20 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
     fun joinConversationByInvite(code: String): String =
         rpc("join_conversation_by_invite", JSONObject().put("p_code", code.trim()))
 
+    fun updatePresence(userId: String, online: Boolean) {
+        val payload = JSONObject().put("presence", if (online) "online" else "offline")
+        if (!online) payload.put("last_seen_at", nowIsoUtc())
+        val request = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/profiles?id=eq.$userId"))
+            .header("Content-Type", "application/json")
+            .header("Prefer", "return=minimal")
+            .patch(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        http.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "به‌روزرسانی وضعیت آنلاین ناموفق بود (${response.code}). $raw" }
+        }
+    }
+
     fun markMessagesRead(messages: List<ZiruliMessage>, userId: String) {
         val unread = messages.filter { it.senderId != userId }
         if (unread.isEmpty()) return
