@@ -1,12 +1,20 @@
 package digital.bahram.ziruli
 
+import android.Manifest
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -34,16 +42,30 @@ class MainActivity : ComponentActivity() {
             var userId by remember { mutableStateOf("") }
             var restoring by remember { mutableStateOf(true) }
             var authError by remember { mutableStateOf("") }
+            var showPermissionIntro by remember {
+                mutableStateOf(!getSharedPreferences("ziruli_first_run", MODE_PRIVATE).getBoolean("permission_intro_seen", false))
+            }
+            val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
+                if (results.values.any { !it }) authError = "بعضی مجوزها داده نشدند؛ می‌توانی بعداً از تنظیمات گوشی فعالشان کنی."
+            }
 
             LaunchedEffect(Unit) {
+                val cached = authClient.cachedSession()
+                if (cached != null) {
+                    accessToken = cached.accessToken
+                    userId = cached.userId
+                }
                 try {
                     val session = withContext(Dispatchers.IO) { authClient.refreshSession() }
                     if (session != null) {
                         accessToken = session.accessToken
                         userId = session.userId
+                    } else if (cached != null) {
+                        accessToken = ""
+                        userId = ""
                     }
-                } catch (_: Exception) {
-                    // Keep the sign-in screen available if the network is temporarily unavailable.
+                } catch (error: Exception) {
+                    if (cached == null) authError = error.message ?: "اتصال به سرور برقرار نشد."
                 } finally {
                     restoring = false
                 }
@@ -63,46 +85,54 @@ class MainActivity : ComponentActivity() {
             }
 
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                MaterialTheme(colorScheme = darkColorScheme(
-                    primary = Color(0xFF00A878),
-                    background = Color(0xFF080B0A),
-                    surface = Color(0xFF101513),
-                    onBackground = Color.White,
-                    onSurface = Color.White
-                )) {
+                MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF00A878), background = Color(0xFF080B0A), surface = Color(0xFF101513), onBackground = Color.White, onSurface = Color.White)) {
                     when {
-                        restoring -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator()
-                        }
+                        restoring -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                         accessToken.isNotBlank() && userId.isNotBlank() -> ChatHomeScreen(
-                            userId = userId,
-                            accessToken = accessToken,
+                            userId = userId, accessToken = accessToken,
                             onSignOut = {
                                 val tokenToRevoke = accessToken
                                 scope.launch {
                                     try { withContext(Dispatchers.IO) { authClient.signOut(tokenToRevoke) } }
                                     catch (_: Exception) { prefs.edit().clear().apply() }
-                                    accessToken = ""
-                                    userId = ""
+                                    accessToken = ""; userId = ""
                                 }
                             }
                         )
-                        else -> AuthScreen(
-                            client = authClient,
-                            externalMessage = authError,
-                            onGoogleSignIn = {
-                                try {
-                                    val url = authClient.createGoogleOAuthUrl()
-                                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                                } catch (error: Exception) {
-                                    authError = error.message ?: "باز کردن ورود گوگل ناموفق بود."
-                                }
-                            }
-                        ) { result ->
-                            accessToken = result.accessToken
-                            userId = result.userId
-                            authError = ""
+                        else -> AuthScreen(client = authClient, externalMessage = authError, onGoogleSignIn = {
+                            try {
+                                val url = authClient.createGoogleOAuthUrl()
+                                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            } catch (error: Exception) { authError = error.message ?: "باز کردن ورود گوگل ناموفق بود." }
+                        }) { result ->
+                            accessToken = result.accessToken; userId = result.userId; authError = ""
                         }
+                    }
+
+                    if (showPermissionIntro) {
+                        AlertDialog(
+                            onDismissRequest = {
+                                getSharedPreferences("ziruli_first_run", MODE_PRIVATE).edit().putBoolean("permission_intro_seen", true).apply()
+                                showPermissionIntro = false
+                            },
+                            title = { Text("مجوزهای اولیه زیورالی") },
+                            text = { Text("برای اعلان پیام‌ها، تماس صوتی و تصویری و ثبت عکس، زیورالی به مجوز اعلان، دوربین و میکروفون نیاز دارد. انتخابت قابل تغییر است و می‌توانی بدون دادن مجوز هم وارد برنامه شوی.") },
+                            confirmButton = {
+                                Button(onClick = {
+                                    getSharedPreferences("ziruli_first_run", MODE_PRIVATE).edit().putBoolean("permission_intro_seen", true).apply()
+                                    showPermissionIntro = false
+                                    val requested = mutableListOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
+                                    if (Build.VERSION.SDK_INT >= 33) requested.add(Manifest.permission.POST_NOTIFICATIONS)
+                                    permissionLauncher.launch(requested.toTypedArray())
+                                }) { Text("درخواست مجوزها") }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = {
+                                    getSharedPreferences("ziruli_first_run", MODE_PRIVATE).edit().putBoolean("permission_intro_seen", true).apply()
+                                    showPermissionIntro = false
+                                }) { Text("فعلاً نه") }
+                            }
+                        )
                     }
                 }
             }
