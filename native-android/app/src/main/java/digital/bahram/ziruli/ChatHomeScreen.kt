@@ -77,6 +77,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     var savingConversationId by remember { mutableStateOf<String?>(null) }
     var showStorageManager by remember { mutableStateOf(false) }
     var showAdminReports by remember { mutableStateOf(false) }
+    var isAdminUser by remember { mutableStateOf(false) }
     var adminReports by remember { mutableStateOf<List<PrivacyAndReportsClient.AdminReport>>(emptyList()) }
     var pendingDeleteDownload by remember { mutableStateOf<DownloadedZiruliAttachment?>(null) }
     var confirmClearAllDownloads by remember { mutableStateOf(false) }
@@ -175,6 +176,8 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
         catch (e: Exception) { status = e.message ?: "دریافت تنظیمات حریم خصوصی ناموفق بود" }
         try { val profile = withContext(Dispatchers.IO) { privacyClient.loadOwnProfile(userId) }; profileFullName = profile.first; profileBio = profile.second }
         catch (e: Exception) { status = e.message ?: "دریافت اطلاعات حساب ناموفق بود" }
+        try { isAdminUser = withContext(Dispatchers.IO) { privacyClient.isAdmin() } }
+        catch (_: Exception) { isAdminUser = false }
     }
     LaunchedEffect(selected?.id, accessToken) {
         val current = selected
@@ -249,6 +252,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                         } catch (e: Exception) { status = e.message ?: "ذخیره تنظیم اعلان ناموفق بود." }
                     }
                 }) { Text(if (privacySettings.notifications) "اعلان پیام‌ها: روشن" else "اعلان پیام‌ها: خاموش") }
+                if (isAdminUser) {
                 Button(onClick = {
                     scope.launch {
                         try {
@@ -259,6 +263,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                         }
                     }
                 }) { Text("صف بررسی گزارش‌ها · فقط مدیر") }
+                }
                 Button(onClick = { showBlockedUsers = !showBlockedUsers; if (!showBlockedUsers) scope.launch { try { blockedProfiles = withContext(Dispatchers.IO) { client.loadBlockedUsers(userId) } } catch (e: Exception) { status = e.message ?: "دریافت کاربران مسدود ناموفق بود." } } }) { Text("مدیریت کاربران مسدود") }
                 if (showBlockedUsers) {
                     if (blockedProfiles.isEmpty()) Text("فهرست کاربران مسدود خالی است.", color = Color.LightGray)
