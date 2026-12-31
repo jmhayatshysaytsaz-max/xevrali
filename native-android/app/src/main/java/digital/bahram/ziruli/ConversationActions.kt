@@ -106,7 +106,7 @@ fun ConversationDetailsPage(
         try {
             if (page == "info") members = withContext(Dispatchers.IO) { client.loadConversationMembers(conversation.id) }
             if (page == "media") media = withContext(Dispatchers.IO) {
-                client.loadMessages(conversation.id).filter { it.attachmentPath != null }
+                client.loadConversationMedia(conversation.id, 500)
             }
         } catch (error: Exception) {
             onStatus(error.message ?: "بارگذاری اطلاعات ناموفق بود.")
