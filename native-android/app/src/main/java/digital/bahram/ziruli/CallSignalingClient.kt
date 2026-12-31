@@ -64,23 +64,16 @@ class CallSignalingClient(
 
     fun startCall(conversationId: String, callerId: String, calleeId: String, type: String, offer: JSONObject): String {
         require(type == "audio" || type == "video")
-        val activeUrl = "$root/rest/v1/ziruli_calls?select=id,status,created_at&status=in.(ringing,accepted)&or=(and(caller_id.eq.$callerId,callee_id.eq.$calleeId),and(caller_id.eq.$calleeId,callee_id.eq.$callerId))&order=created_at.desc&limit=5"
+        val pairFilter = "or=(and(caller_id.eq.$callerId,callee_id.eq.$calleeId),and(caller_id.eq.$calleeId,callee_id.eq.$callerId))"
+        val staleUrl = "$root/rest/v1/ziruli_calls?select=id&status=eq.ringing&created_at=lt.${nowIsoUtc(-60_000L)}&$pairFilter"
+        val staleRows = JSONArray(execute(request(staleUrl).get().build()))
+        for (index in 0 until staleRows.length()) {
+            setCallStatus(staleRows.getJSONObject(index).getString("id"), "ended")
+        }
+        val activeUrl = "$root/rest/v1/ziruli_calls?select=id,status&status=in.(ringing,accepted)&$pairFilter&limit=5"
         val activeRows = JSONArray(execute(request(activeUrl).get().build()))
-        for (index in 0 until activeRows.length()) {
-            val row = activeRows.getJSONObject(index)
-            val state = row.optString("status")
-            val createdAt = row.optString("created_at")
-            val createdMillis = runCatching {
-                SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSX", Locale.US)
-                    .apply { timeZone = TimeZone.getTimeZone("UTC") }
-                    .parse(createdAt)?.time
-            }.getOrNull() ?: System.currentTimeMillis()
-            if ((state == "ringing" && System.currentTimeMillis() - createdMillis > 60_000L) ||
-                (state == "accepted" && System.currentTimeMillis() - createdMillis > 6 * 60 * 60 * 1000L)) {
-                setCallStatus(row.getString("id"), "ended")
-            } else {
-                throw IllegalStateException("بین این دو حساب یک تماس فعال یا در انتظار پاسخ وجود دارد.")
-            }
+        if (activeRows.length() > 0) {
+            throw IllegalStateException("بین این دو حساب یک تماس فعال یا در انتظار پاسخ وجود دارد.")
         }
         val payload = JSONObject()
             .put("conversation_id", conversationId)
