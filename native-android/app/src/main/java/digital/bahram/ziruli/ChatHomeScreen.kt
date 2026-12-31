@@ -2,6 +2,9 @@ package digital.bahram.ziruli
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.provider.OpenableColumns
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.platform.LocalContext
@@ -56,6 +59,18 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val offlineQueue = remember(userId) { OfflineMessageQueue(context, userId) }
+    var pendingMessages by remember(userId) { mutableStateOf(offlineQueue.load()) }
+    var internetAvailable by remember { mutableStateOf(false) }
+
+    fun hasValidatedInternet(): Boolean {
+        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val network = manager.activeNetwork ?: return false
+        val capabilities = manager.getNetworkCapabilities(network) ?: return false
+        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
+
     val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val target = selected
         if (uri != null && target != null) {
@@ -114,6 +129,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
         }
         while (selected != null) {
             delay(6000)
+            internetAvailable = hasValidatedInternet()
             selected?.let { refreshMessages(it) }
         }
     }
@@ -321,6 +337,37 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                     }
                 }
             }
+            items(pendingMessages.filter { it.conversationId == selected!!.id }, key = { "pending-${it.id}" }) { pending ->
+                Column(
+                    Modifier.fillMaxWidth().padding(vertical = 5.dp)
+                        .background(Color(0xFF351719), RoundedCornerShape(16.dp)).padding(12.dp)
+                ) {
+                    Text(pending.body, color = Color.White)
+                    Text("ارسال نشد — فقط روی این گوشی ذخیره شده", color = Color(0xFFFF7777))
+                    if (internetAvailable) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = {
+                                scope.launch {
+                                    try {
+                                        withContext(Dispatchers.IO) { client.sendText(pending.conversationId, userId, pending.body) }
+                                        offlineQueue.remove(pending.id)
+                                        pendingMessages = offlineQueue.load()
+                                        refreshMessages(selected!!)
+                                        status = "پیام با انتخاب خودت دوباره ارسال شد."
+                                    } catch (e: Exception) {
+                                        status = e.message ?: "ارسال مجدد ناموفق بود."
+                                    }
+                                }
+                            }) { Text("ارسال مجدد") }
+                            Button(onClick = {
+                                offlineQueue.remove(pending.id)
+                                pendingMessages = offlineQueue.load()
+                                status = "پیام ارسال‌نشده لغو شد."
+                            }) { Text("لغو ارسال") }
+                        }
+                    }
+                }
+            }
             Row(Modifier.fillMaxWidth()) {
                 OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f),
                     label = { Text("پیام") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text))
@@ -328,12 +375,19 @@ fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
                 Button(onClick = {
                     val target = selected ?: return@Button
                     val text = draft.trim()
-                    if (text.isNotEmpty()) scope.launch {
-                        try {
-                            withContext(Dispatchers.IO) { client.sendText(target.id, userId, text) }
+                    if (text.isNotEmpty()) {
+                        if (!hasValidatedInternet()) {
+                            offlineQueue.add(target.id, text)
+                            pendingMessages = offlineQueue.load()
                             draft = ""
-                            refreshMessages(target)
-                        } catch (e: Exception) { status = e.message ?: "ارسال ناموفق بود" }
+                            status = "پیام فقط روی گوشی ذخیره شد؛ ارسال نشد."
+                        } else scope.launch {
+                            try {
+                                withContext(Dispatchers.IO) { client.sendText(target.id, userId, text) }
+                                draft = ""
+                                refreshMessages(target)
+                            } catch (e: Exception) { status = e.message ?: "ارسال ناموفق بود" }
+                        }
                     }
                 }, enabled = draft.isNotBlank()) { Text("ارسال") }
             }
