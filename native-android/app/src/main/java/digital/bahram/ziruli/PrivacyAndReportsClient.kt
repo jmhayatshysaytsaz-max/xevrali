@@ -95,9 +95,9 @@ class PrivacyAndReportsClient(
         }
     }
 
-    fun unblockUser(blockedUserId: String) {
+    fun unblockUser(blockerUserId: String, blockedUserId: String) {
         val url = baseUrl.trimEnd('/') +
-            "/rest/v1/user_blocks?blocked_id=eq.${URLEncoder.encode(blockedUserId, "UTF-8")}"
+            "/rest/v1/user_blocks?blocker_id=eq.${URLEncoder.encode(blockerUserId, "UTF-8")}&blocked_id=eq.${URLEncoder.encode(blockedUserId, "UTF-8")}"
         val req = request(url).delete().build()
         http.newCall(req).execute().use { response ->
             val raw = response.body?.string().orEmpty()
