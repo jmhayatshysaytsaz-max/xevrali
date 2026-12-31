@@ -13,7 +13,8 @@ import java.util.Locale
 import java.util.TimeZone
 
 data class ZiruliConversation(val id: String, val title: String, val kind: String)
-data class ZiruliMessage(val id: String, val senderId: String, val body: String, val createdAt: String, val attachmentPath: String? = null, val editedAt: String? = null, val deletedAt: String? = null)
+data class ZiruliMessage(val id: String, val senderId: String, val body: String, val createdAt: String, val attachmentPath: String? = null, val editedAt: String? = null, val deletedAt: String? = null, val attachmentMimeType: String? = null, val messageType: String = "text")
+data class ZiruliProfile(val id: String, val handle: String, val fullName: String, val avatarPath: String?, val bio: String, val role: String = "member")
 
 class SupabaseMessagingClient(private val baseUrl: String, private val publishableKey: String, private val accessToken: String) {
     private val http = OkHttpClient()
@@ -46,7 +47,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             val rows = JSONArray(raw)
             return (0 until rows.length()).mapNotNull { i ->
                 val row = rows.optJSONObject(i) ?: return@mapNotNull null
-                ZiruliMessage(row.optString("id"), row.optString("sender_id"), row.optString("body"), row.optString("created_at"), row.optJSONObject("metadata")?.optString("path")?.takeIf { it.isNotBlank() }, row.optString("edited_at").takeIf { it.isNotBlank() && it != "null" }, row.optString("deleted_at").takeIf { it.isNotBlank() && it != "null" })
+                ZiruliMessage(row.optString("id"), row.optString("sender_id"), row.optString("body"), row.optString("created_at"), row.optJSONObject("metadata")?.optString("path")?.takeIf { it.isNotBlank() }, row.optString("edited_at").takeIf { it.isNotBlank() && it != "null" }, row.optString("deleted_at").takeIf { it.isNotBlank() && it != "null" }, row.optJSONObject("metadata")?.optString("mime_type")?.takeIf { it.isNotBlank() }, row.optString("message_type", "text"))
             }.reversed()
         }
     }
@@ -277,4 +278,100 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             check(response.isSuccessful) { "ارسال پیام ناموفق بود (${response.code}). $raw" }
         }
     }
+
+    fun loadConversationMembers(conversationId: String): List<ZiruliProfile> {
+        val membersUrl = baseUrl.trimEnd('/') + "/rest/v1/conversation_members?select=user_id,role&conversation_id=eq.$conversationId&order=joined_at.asc"
+        val membersReq = auth(Request.Builder().url(membersUrl)).get().build()
+        val members = http.newCall(membersReq).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "دریافت اعضای گفتگو ناموفق بود (${response.code}). $raw" }
+            val rows = JSONArray(raw)
+            (0 until rows.length()).mapNotNull { i ->
+                rows.optJSONObject(i)?.let { it.optString("user_id") to it.optString("role", "member") }
+            }
+        }
+        if (members.isEmpty()) return emptyList()
+        val ids = members.map { it.first }.joinToString(",")
+        val profilesUrl = baseUrl.trimEnd('/') + "/rest/v1/profiles?select=id,handle,full_name,avatar_path,bio&id=in.($ids)"
+        val profilesReq = auth(Request.Builder().url(profilesUrl)).get().build()
+        val profiles = http.newCall(profilesReq).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "دریافت پروفایل اعضا ناموفق بود (${response.code}). $raw" }
+            val rows = JSONArray(raw)
+            (0 until rows.length()).mapNotNull { i ->
+                rows.optJSONObject(i)?.let { row ->
+                    val id = row.optString("id")
+                    ZiruliProfile(id, row.optString("handle"), row.optString("full_name"), row.optString("avatar_path").takeIf { it.isNotBlank() && it != "null" }, row.optString("bio"))
+                }
+            }
+        }.associateBy { it.id }
+        return members.mapNotNull { (id, role) -> profiles[id]?.copy(role = role) }
+    }
+
+    fun setConversationPreference(
+        conversationId: String,
+        userId: String,
+        favorite: Boolean? = null,
+        muted: Boolean? = null,
+        hidden: Boolean? = null,
+        theme: String? = null
+    ) {
+        val payload = JSONObject().put("conversation_id", conversationId).put("user_id", userId)
+            .put("updated_at", nowIsoUtc())
+        favorite?.let { payload.put("is_favorite", it) }
+        muted?.let { payload.put("is_muted", it) }
+        hidden?.let { payload.put("hidden_at", if (it) nowIsoUtc() else JSONObject.NULL) }
+        theme?.let { payload.put("theme_key", theme) }
+        val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/conversation_preferences?on_conflict=conversation_id,user_id"))
+            .header("Content-Type", "application/json")
+            .header("Prefer", "resolution=merge-duplicates,return=minimal")
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        http.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "ذخیره تنظیم گفت‌وگو ناموفق بود (${response.code}). $raw" }
+        }
+    }
+
+    fun leaveGroup(conversationId: String) {
+        rpc("leave_group", JSONObject().put("p_conversation_id", conversationId))
+    }
+
+    fun blockUser(otherUserId: String) {
+        val payload = JSONObject().put("blocker_id", "00000000-0000-0000-0000-000000000000")
+            .put("blocked_id", otherUserId)
+        // The database policy verifies the authenticated blocker. The client replaces
+        // the placeholder with auth.uid() before sending.
+        payload.put("blocker_id", loadCurrentUserId())
+        val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/user_blocks"))
+            .header("Content-Type", "application/json")
+            .header("Prefer", "resolution=ignore-duplicates,return=minimal")
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        http.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "مسدودکردن کاربر ناموفق بود (${response.code}). $raw" }
+        }
+    }
+
+    private fun loadCurrentUserId(): String {
+        val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/auth/v1/user")).get().build()
+        http.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "بررسی حساب فعلی ناموفق بود (${response.code}). $raw" }
+            return JSONObject(raw).optString("id")
+        }
+    }
+
+    fun loadHiddenConversationIds(userId: String): Set<String> {
+        val url = baseUrl.trimEnd('/') + "/rest/v1/conversation_preferences?select=conversation_id&user_id=eq.$userId&hidden_at=not.is.null"
+        val req = auth(Request.Builder().url(url)).get().build()
+        http.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "دریافت فهرست گفتگوها ناموفق بود (${response.code}). $raw" }
+            val rows = JSONArray(raw)
+            return (0 until rows.length()).mapNotNull { rows.optJSONObject(it)?.optString("conversation_id") }.toSet()
+        }
+    }
+
 }
