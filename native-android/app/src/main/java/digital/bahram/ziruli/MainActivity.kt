@@ -33,13 +33,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val privacyPrefs = getSharedPreferences("ziruli_privacy_settings", MODE_PRIVATE)
-        if (privacyPrefs.getBoolean("hide_screen_in_recents", true)) {
-            window.setFlags(
-                android.view.WindowManager.LayoutParams.FLAG_SECURE,
-                android.view.WindowManager.LayoutParams.FLAG_SECURE
-            )
-        }
+        // Temporarily allow screenshots while the user shares test captures.
+        getSharedPreferences("ziruli_privacy_settings", MODE_PRIVATE)
+            .edit().putBoolean("hide_screen_in_recents", false).apply()
+        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = getSystemService(NotificationManager::class.java)
             val previewChannel = NotificationChannel(
