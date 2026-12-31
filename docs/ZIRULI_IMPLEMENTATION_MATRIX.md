@@ -76,7 +76,7 @@ This is the single source of truth for completing the native Android messenger. 
 ## 5. Calls and notifications
 
 - [x] Implement native 1:1 audio calls with Supabase SDP/ICE signaling, WebRTC audio track, incoming-call prompt, accept/reject, microphone mute, hang-up, unanswered-call timeout, stale-call recovery and active-call deduplication. Build and two-device network acceptance remain external.
-- [x] Implement native 1:1 video calls with Camera2 capture, local/remote video rendering, camera toggle and speaker routing. Build, TURN relay credentials and two-device acceptance remain external.
+- [x] Implement native 1:1 video calls with Camera2 capture, local/remote video rendering, camera toggle and speaker routing. Build, TURN relay credentials and two-device acceptance remain external.\n- [x] Add an Android microphone/camera foreground service with an ongoing call notification to keep an already-started call alive while the app is backgrounded; background incoming-call ringing still requires FCM.
 - [ ] Firebase Cloud Messaging integration and notification token lifecycle.
 - [ ] Background/terminated-app notification delivery.
 - [x] Per-conversation mute setting and global notification preference stored in profile privacy JSON; real delivery still requires FCM.
@@ -213,5 +213,5 @@ Do not mark a checkbox complete without code evidence and a corresponding test o
 - Added Kotlin call signaling client for SDP offers/answers and ICE candidate exchange; added native WebRTC audio/video engine, Camera2 capture, local/remote video renderers and a coordinator for outgoing/incoming calls.
 - Integrated audio/video call buttons into private conversation headers. Added incoming call prompt with caller profile name, accept/reject, microphone mute, camera toggle, hang-up, speaker routing, unanswered-call timeout, stale ringing/abandoned call recovery, and call-state feedback.
 - Optional TURN relay values can be supplied as Gradle properties: TURN_URL, TURN_USERNAME and TURN_PASSWORD. No TURN service or credentials have been provisioned; STUN-only calls may fail on restrictive carrier NATs.
-- No FCM project/credentials are configured, so incoming calls are surfaced by foreground in-app polling only; background/terminated-app ringing is not yet implemented.
+- No FCM project/credentials are configured, so incoming calls are surfaced by foreground in-app polling only; background/terminated-app ringing is not yet implemented. The foreground service is intended to keep an already active call alive when the app is backgrounded, but that behavior has not been device-tested.
 - Current HEAD has not been compiled after the WebRTC integration. No physical Galaxy A15 test or two-account call test has been performed. Do not mark call acceptance complete until build and real-device tests pass.
