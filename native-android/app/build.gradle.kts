@@ -40,5 +40,6 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.lifecycle.runtime.ktx)
     implementation(libs.okhttp)
+    implementation(libs.webrtc)
     debugImplementation(libs.compose.ui.tooling)
 }
