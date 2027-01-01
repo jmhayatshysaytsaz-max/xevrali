@@ -200,3 +200,36 @@ No cryptographic dependency, application code, database schema, Supabase data, o
 - Themis repository and Android APIs: https://github.com/cossacklabs/themis
 - Themis Secure Session design: https://docs.cossacklabs.com/themis/crypto-theory/cryptosystems/secure-session/
 - Trixnity Kotlin SDK: https://github.com/connect2x-de/trixnity
+
+
+## 2027-01-02 follow-up: Matrix crypto FFI API/architecture compatibility
+
+A read-only source inspection was performed on the upstream matrix-sdk-crypto-ffi Rust and Kotlin distribution repositories.
+
+### Confirmed API shape
+
+- The FFI crate explicitly wraps matrix-sdk-crypto using UniFFI and is Apache-2.0.
+- Its implementation exposes an OlmMachine constructed around a Matrix user ID and device ID.
+- The FFI surface includes Matrix RoomId, Matrix to-device requests and sync changes, room-key handling, device lists, cross-signing, device verification, and Matrix key-backup/recovery operations.
+- Its Cargo manifest directly depends on ruma, matrix-sdk-crypto, matrix-sdk-sqlite, and vodozemac. This is evidence that the binding is a Matrix crypto state machine and persistence integration, not a generic message-encryption API.
+- The Android binding build instructions require Rust, Android NDK, cross-compilation targets, and packaging a native shared library. The Kotlin distribution repository supplies an AAR route, but its release must be pinned to the exact underlying Rust SDK commit/version.
+
+### Compatibility result for GConnect
+
+GConnect currently routes messages through its own Supabase RPCs, conversation IDs, membership rules, and gconnect_* device design. The Matrix FFI expects Matrix account/device identifiers, Matrix room identifiers, Matrix sync/to-device events, Matrix room-key lifecycle, and Matrix-specific persistence.
+
+Therefore, the crypto FFI cannot safely be treated as a generic drop-in library for the existing Supabase protocol. Making it work would require either:
+1. adopting Matrix protocol semantics and a compatible Matrix homeserver/client architecture, which is outside the current approved architecture; or
+2. writing and maintaining a custom adapter that translates GConnect's Supabase events/device lifecycle into the Matrix crypto state machine, which risks incomplete protocol semantics and defeats the goal of using a supported ready-made protocol.
+
+**Decision:** do not integrate matrix-sdk-crypto-ffi into the current GConnect Supabase architecture as a drop-in E2EE engine. Keep it as a high-quality reference for how a production Android client handles device verification, cross-signing, and encrypted key backup. Reconsider only if the product architecture is explicitly changed to Matrix or upstream offers a generic supported protocol interface.
+
+This narrows the permissive-license search: Themis is a building-block toolkit rather than a complete asynchronous multi-device protocol; Matrix Rust SDK is mature and Android-capable but tightly coupled to Matrix semantics; Trixnity's documented Olm wrapper uses deprecated libolm. No reviewed permissive candidate currently meets all GConnect constraints.
+
+### Additional source files inspected
+
+- https://github.com/matrix-org/matrix-rust-sdk/blob/main/bindings/matrix-sdk-crypto-ffi/README.md
+- https://github.com/matrix-org/matrix-rust-sdk/blob/main/bindings/matrix-sdk-crypto-ffi/Cargo.toml
+- https://github.com/matrix-org/matrix-rust-sdk/blob/main/bindings/matrix-sdk-crypto-ffi/src/machine.rs
+- https://github.com/matrix-org/matrix-rust-sdk/blob/main/bindings/matrix-sdk-crypto-ffi/src/lib.rs
+- https://github.com/matrix-org/matrix-rust-components-kotlin
