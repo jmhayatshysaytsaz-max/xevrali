@@ -7,7 +7,6 @@ const challenge = {
   inboxId: "test-inbox-id-123456789",
   newIdentity: "0x1111111111111111111111111111111111111111",
   signatureText: "XMTP test signature request text",
-  existingMemberSignatureHex: "a".repeat(130),
 };
 
 async function withServer(run) {
