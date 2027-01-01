@@ -104,6 +104,7 @@ fun ConversationDetailsPage(
     var groupTitle by remember(conversation.id) { mutableStateOf(conversation.title) }
     var groupDescription by remember(conversation.id) { mutableStateOf(conversation.description) }
     var inviteCode by remember(conversation.id) { mutableStateOf("") }
+    val canManageGroupInvites = members.firstOrNull { it.id == userId }?.role in setOf("owner", "admin")
 
     LaunchedEffect(conversation.id, page) {
         loading = true
@@ -142,7 +143,7 @@ fun ConversationDetailsPage(
                 Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.updateGroupDetails(conversation.id, groupTitle, groupDescription) }; onStatus("اطلاعات گروه ذخیره شد.") } catch (error: Exception) { onStatus(error.message ?: "ویرایش گروه ناموفق بود.") } } }) { Text("ذخیره مشخصات گروه") }
             }
         }
-        if (page == "info" && conversation.kind != "direct") {
+        if (page == "info" && conversation.kind != "direct" && canManageGroupInvites) {
             Column(
                 Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp)
                     .background(Color(0xFF10261E), RoundedCornerShape(16.dp)).padding(12.dp),
@@ -194,6 +195,8 @@ fun ConversationDetailsPage(
                     shape = RoundedCornerShape(50.dp)
                 ) { Text("لغو دعوت‌های فعال") }
             }
+        } else if (page == "info" && conversation.kind != "direct" && !loading) {
+            Text("مدیریت کدهای دعوت فقط در اختیار مدیران گروه است.", color = Color.LightGray)
         }
         when (page) {
             "info" -> {

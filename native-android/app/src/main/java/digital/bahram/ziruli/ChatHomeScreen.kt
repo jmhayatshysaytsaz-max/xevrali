@@ -1035,24 +1035,56 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                                     voiceFile = withContext(Dispatchers.IO) { voiceRecorder.stop() }
                                     isRecordingVoice = false
                                     val bytes = withContext(Dispatchers.IO) { voiceFile!!.readBytes() }
-                                    if (!hasValidatedInternet()) {
-                                        withContext(Dispatchers.IO) {
-                                            offlineAttachmentQueue.add(target.id, voiceFile!!.name, "audio/mp4", "voice", bytes)
+                                    val queuedVoice = withContext(Dispatchers.IO) {
+                                        offlineAttachmentQueue.add(
+                                            target.id,
+                                            voiceFile!!.name,
+                                            "audio/mp4",
+                                            "voice",
+                                            bytes
+                                        )
+                                    }
+                                    pendingAttachments = offlineAttachmentQueue.load()
+                                    voiceFile?.delete()
+                                    voiceFile = null
+
+                                    if (hasValidatedInternet()) {
+                                        internetAvailable = true
+                                        try {
+                                            val queuedBytes = withContext(Dispatchers.IO) {
+                                                offlineAttachmentQueue.read(queuedVoice)
+                                            }
+                                            withContext(Dispatchers.IO) {
+                                                client.sendAttachment(
+                                                    target.id,
+                                                    userId,
+                                                    queuedVoice.fileName,
+                                                    queuedVoice.mimeType,
+                                                    queuedBytes,
+                                                    queuedVoice.messageType,
+                                                    queuedVoice.id
+                                                )
+                                                offlineAttachmentQueue.remove(queuedVoice.id)
+                                            }
+                                            pendingAttachments = offlineAttachmentQueue.load()
+                                            refreshMessages(target)
+                                            status = "پیام صوتی ارسال شد."
+                                        } catch (uploadError: Exception) {
+                                            internetAvailable = hasValidatedInternet()
+                                            pendingAttachments = offlineAttachmentQueue.load()
+                                            status = "ارسال انجام نشد؛ پیام صوتی به‌صورت امن روی گوشی نگه داشته شد. از گزینهٔ «ارسال مجدد» استفاده کن."
                                         }
-                                        pendingAttachments = offlineAttachmentQueue.load()
-                                        status = "پیام صوتی در صف محلی ماند؛ ارسال نشد."
                                     } else {
-                                        withContext(Dispatchers.IO) {
-                                            client.sendAttachment(target.id, userId, voiceFile!!.name, "audio/mp4", bytes, "voice")
-                                        }
-                                        refreshMessages(target)
-                                        status = "پیام صوتی ارسال شد."
+                                        internetAvailable = false
+                                        status = "پیام صوتی رمزگذاری‌شده روی گوشی در صف ماند؛ ارسال نشد."
                                     }
                                 } catch (e: Exception) {
-                                    status = e.message ?: "ارسال پیام صوتی ناموفق بود."
+                                    status = e.message ?: "ضبط یا ذخیره امن پیام صوتی ناموفق بود."
                                 } finally {
                                     isRecordingVoice = false
                                     voiceFile?.delete()
+                                    pendingAttachments = runCatching { offlineAttachmentQueue.load() }
+                                        .getOrDefault(pendingAttachments)
                                 }
                             }
                         } else if (draft.isNotBlank()) {
