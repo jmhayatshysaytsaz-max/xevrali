@@ -110,18 +110,50 @@ class PrivacyAndReportsClient(
 
 
 
-    fun isAdmin():Boolean = false
+    private fun rpc(name:String, body:JSONObject):String {
+        val req=request(baseUrl.trimEnd('/')+"/rest/v1/rpc/$name")
+            .header("Content-Type","application/json")
+            .post(body.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+        return http.newCall(req).execute().use { r ->
+            val raw=r.body?.string().orEmpty()
+            check(r.isSuccessful) { "درخواست مدیریتی ناموفق بود (${r.code}). $raw" }
+            raw
+        }
+    }
+
+    fun isAdmin():Boolean = rpc("gconnect_is_admin",JSONObject()).trim()=="true"
 
     data class AdminReport(
-        val id: String, val reporterId: String, val reportedUserId: String?,
-        val conversationId: String?, val messageId: String?, val reason: String,
-        val status: String, val createdAt: String, val adminNote: String?
+        val id:String, val reporterId:String, val reporterName:String,
+        val reportedUserId:String?, val reportedUserName:String?,
+        val conversationId:String?, val messageId:String?, val reason:String,
+        val status:String, val createdAt:String, val adminNote:String?
     )
 
-    fun loadAdminReports(status:String="open",limit:Int=50):List<AdminReport> = emptyList()
+    fun loadAdminReports(status:String="open",limit:Int=50):List<AdminReport> {
+        require(status in setOf("open","reviewing","closed","rejected","all"))
+        val rows=JSONArray(rpc("gconnect_admin_list_reports",JSONObject().put("p_status",status).put("p_limit",limit)))
+        return (0 until rows.length()).mapNotNull { i ->
+            rows.optJSONObject(i)?.let { row ->
+                AdminReport(
+                    id=row.optString("id"), reporterId=row.optString("reporter_id"),
+                    reporterName=row.optString("reporter_name","کاربر ناشناس"),
+                    reportedUserId=row.optString("reported_user_id").takeIf { it.isNotBlank() },
+                    reportedUserName=row.optString("reported_user_name").takeIf { it.isNotBlank() },
+                    conversationId=row.optString("conversation_id").takeIf { it.isNotBlank() },
+                    messageId=row.optString("message_id").takeIf { it.isNotBlank() },
+                    reason=row.optString("reason"), status=row.optString("status"),
+                    createdAt=row.optString("created_at"),
+                    adminNote=row.optString("admin_note").takeIf { it.isNotBlank() }
+                )
+            }
+        }
+    }
 
     fun reviewAdminReport(reportId:String,status:String,note:String?=null) {
-        throw IllegalStateException("پنل مدیریت گزارش‌ها تا زمان پیاده‌سازی نقش مدیر مستقل در GConnect غیرفعال است.")
+        require(status in setOf("reviewing","closed","rejected"))
+        rpc("gconnect_admin_review_report",JSONObject()
+            .put("p_report_id",reportId).put("p_status",status).put("p_note",note))
     }
 
     fun unblockUser(blockerUserId:String,blockedUserId:String) {
