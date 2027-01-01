@@ -1329,6 +1329,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                     page = conversationPage,
                     client = client,
                     userId = userId,
+                    avatarUrl = conversationAvatarUrls[selected!!.id],
                     onBack = { conversationPage = "" },
                     onStatus = { status = it },
                     onThemeChanged = { chatTheme = it }
