@@ -1,87 +1,66 @@
-# XMTP PoC: isolated backend and QR relay plan
+# XMTP PoC: isolated backend and QR relay
 
-Status: design specification only. No service is deployed and no real QR pairing is claimed.
+Status: the local backend definition and HTTP relay code are present on `xmtp-identity-poc`. The relay has automated tests, but no public relay is deployed and no Android QR integration or physical two-phone test is complete.
 
-## Hard isolation boundaries
+## Isolation
 
-- This experiment uses synthetic test accounts only.
+- Use synthetic XMTP identities only.
 - Do not use the production GConnect Supabase project, production users, or production message history.
 - Do not modify `main`, `gconnect-foundation`, or PR #10.
-- The QR relay is not an XMTP message server. It only carries a short-lived, authenticated signature exchange.
-- The relay must never receive signer private keys, Android Keystore material, Supabase refresh tokens, passwords, or database encryption keys.
+- The relay is only a short-lived signature mailbox. It is not the XMTP message server.
+- Never send private keys, Android Keystore material, database encryption keys, Supabase tokens, passwords, or recovery secrets to the relay.
 
-## XMTP backend requirements
+## Dedicated XMTP backend
 
-The current self-hosted XMTP backend is a continuously running server process and requires PostgreSQL 17+ with persistent storage. The server itself can be a container or Linux amd64/arm64 binary; TLS must terminate at a trusted HTTPS reverse proxy. The backend applies its database migrations at startup. The database is the durable backend state; the server process has no durable local state.
+The local stack in `server/docker-compose.yml` runs PostgreSQL 17 and pins the official XMTP backend container to `ghcr.io/xmtp/backend:8.0.0-rc5`. It binds the gRPC endpoint to localhost port 5050 and keeps all durable protocol state in the database. The stable backend identifier is `com.bahramdigital.gconnect.xmtp-poc`; do not change it after test clients have connected. Attachments are not enabled in this phase.
 
-For attachments, use an S3-compatible object store only when attachment tests are added. It is not required for the first identity-linking proof.
+The stack is a local development definition, not a public deployment. No production Supabase database is used.
 
-Official references:
-- https://xmtp.org/deploy/overview/
-- https://xmtp.org/get-started/quickstart/
-- https://xmtp.org/sdk/use-signatures/
-- https://xmtp.org/specs/ident-identity-updates/
+## Zero-cost hosting decision (January 2, 2027)
 
-## Zero-cost hosting gate
+A public, always-on, zero-cost host for the XMTP backend has not been verified. XMTP requires PostgreSQL 17+ with durable storage and a server that stays running, with TLS termination that preserves native gRPC/gRPC-Web traffic. Render free web services sleep after 15 minutes without inbound traffic, and free Postgres expires after 30 days. Render also documents no native external gRPC/mTLS support, so Render is unsuitable for the XMTP backend. Do not deploy the XMTP gRPC backend there.
 
-Do not deploy to a paid service or enable a paid plan. Before deployment, verify all of the following in the provider's current plan:
-1. A PostgreSQL 17+ database with durable storage and no forced short expiry.
-2. A server/container that can stay online for the duration of a two-phone test.
-3. Public HTTPS and the required gRPC transport support.
-4. No mandatory credit card or paid upgrade.
-5. No unexpected idle shutdown that makes the test unreliable.
+The separate HTTP pairing relay may be hosted as a free test service, but its memory-only sessions can be cleared by sleep/restart and each session is only 120 seconds. No service is deployed and no paid plan has been selected.
 
-If no provider satisfies all five, keep the PoC local and report that an always-on zero-cost public backend has not been secured. Do not silently substitute the production Supabase project.
+## Correct XMTP identity-linking flow
 
-## QR pairing protocol
+An identity association is approved by both parties: an existing inbox member and the new identity. The two signers must be different. An installation key cannot add another installation key. For this PoC, each phone has its own local Ethereum-style XMTP signer; no private key is copied.
 
-### Phase A: create a pairing challenge (existing phone A)
+1. Phone B generates or opens its own local signer and displays a QR containing only its public identity and the expected backend identifier.
+2. Phone A scans and verifies that identity. Phone A creates the SDK `unsafeAddAccountSignatureRequest(newIdentity, allowInboxReassign = false)`.
+3. Phone A obtains the SDK-generated `signatureText()`, signs it locally with the existing inbox signer, and submits the signature plus public challenge details to the relay.
+4. Phone A displays the relay's one-time pairing QR. Phone B scans it, retrieves the exact challenge, verifies the backend identifier, request digest, inbox ID, and that the requested new identity equals its own local signer.
+5. After explicit user approval, Phone B signs the exact SDK-generated signature text with its own local signer and submits only the public 65-byte ECDSA signature and request digest.
+6. Phone A retrieves the returned public signature, attaches it to the still-pending SDK request, and applies the request with `unsafeApplySignatureRequest`.
+7. Phone B creates/opens its client with its own signer. Both phones must resolve the same inbox ID while keeping separate installation IDs, signer keys, local DBs, and database encryption keys.
 
-1. The user must already be authenticated as synthetic Supabase test account A.
-2. Phone A asks XMTP SDK to prepare an identity-association signature request for the new phone's public identity. The SDK-generated signature text is authoritative; never construct or edit it in the relay.
-3. Phone A creates a relay session with a cryptographically random, single-use token (at least 128 bits), a request digest, the target inbox ID, expected new public identity, backend identifier, and a short expiry (target 2 minutes).
-4. The QR contains only the relay origin, opaque session ID/token, expiry, backend identifier, and request digest. It contains no private key, auth token, or raw signer material.
+The signature request object should remain in memory on Phone A until the relay exchange completes. If the app is closed, discard/cancel the pending session and begin again; do not attempt to rebuild an arbitrary request from QR text.
 
-### Phase B: approve on new phone B
+## Relay contract implemented
 
-1. Phone B authenticates as the same synthetic Supabase account A using the normal test login.
-2. Phone B scans the QR and fetches the pending public signature request through the relay.
-3. Phone B displays the inbox ID, new public identity, and backend identifier for confirmation.
-4. After explicit user approval, Phone B signs the exact SDK-provided signature text with its own local XMTP identity signer.
-5. Phone B sends only the resulting public signature and request digest to the relay.
+The Node relay under `relay/` uses only built-in Node modules and an in-memory Map. It implements:
 
-### Phase C: finalize on phone A
+- `POST /v1/pairings`: create challenge; returns owner capability and QR payload with a separate join capability.
+- `GET /v1/pairings/{id}`: joiner reads the public signature challenge.
+- `POST /v1/pairings/{id}/signature`: joiner submits one 65-byte ECDSA signature bound to the digest and expected new identity.
+- `GET /v1/pairings/{id}/result`: owner checks for the new signature.
+- `POST /v1/pairings/{id}/consume`: owner atomically consumes the result once.
+- `DELETE /v1/pairings/{id}`: owner cancels a pending session.
+- `GET /healthz`: simple liveness endpoint.
 
-1. Phone A retrieves the returned signature and checks session expiry, request digest, inbox ID, backend identifier, and expected new identity.
-2. Phone A applies the completed SDK signature request.
-3. XMTP backend validation is the final authority; the relay's checks do not replace XMTP signature validation.
-4. The relay atomically marks the session consumed and deletes the payload. Replays, expired sessions, mismatched inboxes, and changed requests fail closed.
+Each token is 256 random bits. Only token hashes are retained. The relay uses a 120-second expiry, constant-time token comparison, payload limits, per-IP creation rate limiting, one response per session, one-time consumption, and no request-body logging. It does not claim that a signature is cryptographically valid; the XMTP SDK/backend validates it.
 
-## Relay API contract (planned)
+The capability-token relay is only a self-contained synthetic PoC. It does not authenticate with Supabase JWTs or prove that two accounts belong to the same human. Production use requires dedicated Supabase test/production authentication, ownership checks, stronger abuse controls, and security review. No existing Supabase project is used.
 
-- `POST /v1/pairings`: authenticated existing device creates a pending session; server stores a minimal opaque request payload and expiry.
-- `GET /v1/pairings/{id}`: authenticated new device retrieves the pending request.
-- `POST /v1/pairings/{id}/signature`: authenticated new device submits the signature for the exact request digest.
-- `POST /v1/pairings/{id}/consume`: authenticated existing device consumes the signature; one atomic transition only.
-- `DELETE /v1/pairings/{id}`: creator cancels a pending session.
+## Automated checks
 
-All endpoints require HTTPS, strict body-size limits, rate limits, authenticated Supabase JWTs from the dedicated test project, account ownership checks, constant-time token comparison, short expiry, one-time consumption, and no sensitive request-body logging. Persist only the minimum relay data. The relay must not decide that a signature is valid; XMTP does that.
+The GitHub workflow compiles Kotlin sources only and runs the relay's Node tests. It does not build an APK. A successful CI run is still required before considering the Android code verified.
 
-## Two-phone test sequence
+## Physical tests still required
 
-1. Phone A and Phone B install the same debug test app, once the user explicitly authorizes building it.
-2. Use synthetic account A on both phones for QR identity association.
-3. Verify both devices resolve to the same XMTP inbox ID while retaining separate installation keys, local databases, and database encryption keys.
-4. Separately sign in as synthetic account B on one phone and exchange an encrypted DM with account A.
-5. Test replay, expiry, wrong-account, wrong-inbox, changed-payload, backend mismatch, app restart, lost-device revocation, and recovery.
-6. Record logs with identifiers redacted; never log signatures or credentials.
-
-## Current blockers
-
-- The compile-only GitHub Actions workflow is being repaired; the first two attempts failed in Android SDK setup before Kotlin compilation.
-- The backend has not been deployed.
-- A zero-cost always-on host has not been verified.
-- The relay service is not implemented or deployed.
-- No QR is implemented.
-- No APK has been built.
-- No physical two-phone test has been performed.
+1. Install a debug app on Phone A and Phone B after a separate APK build is explicitly authorized.
+2. Create local XMTP identities on both phones and perform the two-QR identity-linking flow.
+3. Confirm both clients resolve one identical inbox ID and each has a different installation ID.
+4. Create a separate synthetic test user/inbox and exchange a DM with the linked inbox; verify that the backend stores only encrypted XMTP envelopes.
+5. Test expiry, replay, wrong token, altered digest, wrong new identity, backend mismatch, app restart, lost-device revocation, and recovery.
+6. Do not report the physical-device test as complete until the user performs it on both devices and supplies the results.
