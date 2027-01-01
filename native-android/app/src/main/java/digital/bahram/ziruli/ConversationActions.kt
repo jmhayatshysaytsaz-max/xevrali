@@ -123,7 +123,7 @@ fun ConversationDetailsPage(
                     "media" -> "رسانه گروه"
                     else -> "زمینه گفت‌وگو"
                 },
-                color = Color(0xFF00B887),
+                color = Color(0xFF128C7E),
                 style = MaterialTheme.typography.titleMedium
             )
             TextButton(onClick = onBack) { Text("بازگشت به چت") }
@@ -131,7 +131,7 @@ fun ConversationDetailsPage(
         if (page == "info" && conversation.kind != "direct") {
             val myRole = members.firstOrNull { it.id == userId }?.role
             if (myRole == "owner" || myRole == "admin") {
-                Text("ویرایش مشخصات گروه", color = Color(0xFF9FE3C8))
+                Text("ویرایش مشخصات گروه", color = Color(0xFF667781))
                 OutlinedTextField(value = groupTitle, onValueChange = { groupTitle = it }, modifier = Modifier.fillMaxWidth(), label = { Text("نام گروه") }, singleLine = true)
                 OutlinedTextField(value = groupDescription, onValueChange = { groupDescription = it }, modifier = Modifier.fillMaxWidth(), label = { Text("توضیحات گروه") }, minLines = 2)
                 Button(onClick = { avatarPicker.launch(arrayOf("image/jpeg", "image/png", "image/webp")) }) { Text("تغییر تصویر گروه") }
@@ -140,21 +140,21 @@ fun ConversationDetailsPage(
         }
         when (page) {
             "info" -> {
-                if (loading) Text("در حال دریافت اطلاعات…", color = Color.LightGray)
+                if (loading) Text("در حال دریافت اطلاعات…", color = Color(0xFF667781))
                 else LazyColumn {
                     items(members, key = { it.id }) { member ->
                         Surface(
-                            color = Color(0xFF14201B),
+                            color = Color(0xFFFFFFFF),
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
                         ) {
                             Column(Modifier.padding(14.dp)) {
-                                Text(member.fullName.ifBlank { member.handle.ifBlank { "کاربر" } }, color = Color.White, fontWeight = FontWeight.SemiBold)
-                                if (member.handle.isNotBlank()) Text("@" + member.handle, color = Color(0xFF9FE3C8))
+                                Text(member.fullName.ifBlank { member.handle.ifBlank { "کاربر" } }, color = Color(0xFF111B21), fontWeight = FontWeight.SemiBold)
+                                if (member.handle.isNotBlank()) Text("@" + member.handle, color = Color(0xFF667781))
                                 if (conversation.kind != "direct") {
-                                    Text(when (member.role) { "owner" -> "مدیر اصلی"; "admin" -> "مدیر"; else -> "عضو" }, color = Color.LightGray)
+                                    Text(when (member.role) { "owner" -> "مدیر اصلی"; "admin" -> "مدیر"; else -> "عضو" }, color = Color(0xFF667781))
                                 }
-                                if (member.bio.isNotBlank()) Text(member.bio, color = Color.LightGray)
+                                if (member.bio.isNotBlank()) Text(member.bio, color = Color(0xFF667781))
                                 val myRole = members.firstOrNull { it.id == userId }?.role
                                 if (conversation.kind != "direct" && member.id != userId && (myRole == "owner" || myRole == "admin")) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -172,12 +172,12 @@ fun ConversationDetailsPage(
                 }
             }
             "media" -> {
-                if (loading) Text("در حال دریافت رسانه‌ها…", color = Color.LightGray)
-                else if (media.isEmpty()) Text("هنوز رسانه‌ای در این گروه ارسال نشده است.", color = Color.LightGray)
+                if (loading) Text("در حال دریافت رسانه‌ها…", color = Color(0xFF667781))
+                else if (media.isEmpty()) Text("هنوز رسانه‌ای در این گروه ارسال نشده است.", color = Color(0xFF667781))
                 else LazyColumn {
                     items(media, key = { it.id }) { item ->
                         Surface(
-                            color = Color(0xFF14201B),
+                            color = Color(0xFFFFFFFF),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable {
                                 scope.launch {
@@ -191,10 +191,10 @@ fun ConversationDetailsPage(
                             }
                         ) {
                             Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text(if (item.attachmentMimeType?.startsWith("image/") == true) "▧" else "📎", color = Color(0xFF00B887))
+                                Text(if (item.attachmentMimeType?.startsWith("image/") == true) "▧" else "📎", color = Color(0xFF128C7E))
                                 Column {
-                                    Text(item.body, color = Color.White)
-                                    Text(item.createdAt, color = Color.Gray, style = MaterialTheme.typography.labelSmall)
+                                    Text(item.body, color = Color(0xFF111B21))
+                                    Text(item.createdAt, color = Color(0xFF667781), style = MaterialTheme.typography.labelSmall)
                                 }
                             }
                         }
@@ -202,13 +202,9 @@ fun ConversationDetailsPage(
                 }
             }
             "theme" -> {
-                Text("زمینه موردنظرت را انتخاب کن:", color = Color.LightGray)
+                Text("زمینه موردنظرت را انتخاب کن:", color = Color(0xFF667781))
                 listOf(
-                    "default" to "پیش‌فرض",
-                    "emerald" to "زمردی",
-                    "midnight" to "نیمه‌شب",
-                    "wood" to "چوبی",
-                    "ocean" to "اقیانوسی"
+                    "default" to "زمینه روشن استاندارد"
                 ).forEach { (key, label) ->
                     Button(
                         onClick = {
