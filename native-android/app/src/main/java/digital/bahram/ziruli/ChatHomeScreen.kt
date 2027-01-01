@@ -132,10 +132,6 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
     val callPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
         callPermissionGranted = results.values.all { it }
     }
-    val profileCameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) profileCameraPicker.launch()
-        else status = "برای گرفتن عکس پروفایل باید مجوز دوربین را بدهی."
-    }
     val voiceRecorder = remember(context) { VoiceNoteRecorder(context) }
     val downloadRegistry = remember(userId) { DownloadedAttachmentRegistry(context, userId) }
     var downloadedAttachments by remember(userId) { mutableStateOf(downloadRegistry.load()) }
@@ -282,6 +278,10 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
             status = "گرفتن عکس لغو شد."
         }
     }
+    val profileCameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) profileCameraPicker.launch()
+        else status = "برای گرفتن عکس پروفایل باید مجوز دوربین را بدهی."
+    }
 
     suspend fun uploadAttachmentBytes(
         fileName: String,
@@ -400,6 +400,68 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
         val folder = File(context.cacheDir, "camera")
         if (!folder.exists() && !folder.mkdirs()) throw IllegalStateException("ساخت پوشه موقت دوربین ممکن نشد.")
         return File(folder, "ziruli_camera_${System.currentTimeMillis()}.$extension")
+    }
+    fun launchCameraCapture(video: Boolean) {
+        try {
+            val file = createCameraFile(if (video) "mp4" else "jpg")
+            mediaCameraFile = file
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            if (video) videoCameraPicker.launch(uri) else mediaCameraPicker.launch(uri)
+        } catch (e: Exception) {
+            mediaCameraFile?.delete()
+            mediaCameraFile = null
+            status = e.message ?: "آماده‌سازی دوربین ناموفق بود."
+        }
+    }
+
+    var pendingCameraVideo by remember { mutableStateOf(false) }
+    val mediaCameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) launchCameraCapture(pendingCameraVideo)
+        else status = "برای استفاده از دوربین باید مجوز دوربین را بدهی."
+    }
+
+    fun requestCameraCapture(video: Boolean) {
+        pendingCameraVideo = video
+        if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            launchCameraCapture(video)
+        } else {
+            mediaCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    suspend fun sendCurrentLocation() {
+        val target = selected ?: throw IllegalStateException("ابتدا گفت‌وگو را باز کن.")
+        if (!hasValidatedInternet()) {
+            throw IllegalStateException("برای ارسال موقعیت باید اینترنت وصل باشد.")
+        }
+        val location = getCurrentDeviceLocation(context)
+        withContext(Dispatchers.IO) {
+            client.sendLocationMessage(target.id, userId, location.latitude, location.longitude, location.accuracy)
+        }
+        messages = withContext(Dispatchers.IO) { client.loadMessages(target.id) }
+        status = "موقعیت مکانی ارسال شد."
+    }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
+        if (results.values.any { it }) {
+            scope.launch {
+                try { sendCurrentLocation() }
+                catch (e: Exception) { status = e.message ?: "دریافت یا ارسال موقعیت ناموفق بود." }
+            }
+        } else status = "مجوز دسترسی به موقعیت داده نشد."
+    }
+
+    fun requestCurrentLocation() {
+        val granted = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            scope.launch {
+                try { sendCurrentLocation() }
+                catch (e: Exception) { status = e.message ?: "دریافت یا ارسال موقعیت ناموفق بود." }
+            }
+        } else {
+            locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
+        }
     }
     val saveAttachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
         val item = savingAttachment
