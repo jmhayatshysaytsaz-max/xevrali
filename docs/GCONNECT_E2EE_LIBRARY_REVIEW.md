@@ -332,3 +332,16 @@ Small standalone Kotlin/UniFFI wrappers around OpenMLS were found, but the revie
 - AWS mls-rs UniFFI wrapper: https://github.com/awslabs/mls-rs/tree/main/mls-rs-uniffi
 - AWS mls-rs mobile production support discussion: https://github.com/awslabs/mls-rs/issues/376
 - UniFFI cross-language binding generator: https://github.com/mozilla/uniffi-rs
+
+
+## 2027-01-02 follow-up: Supabase account binding and QR installation design
+
+The separate architecture document now records a concrete XMTP-to-Supabase account binding and device-linking flow:
+
+- https://github.com/jmhayatshysaytsaz-max/xevrali/blob/gconnect-foundation/docs/GCONNECT_XMTP_SUPABASE_IDENTITY_AND_DEVICE_LINKING_DESIGN.md
+
+Key confirmed protocol detail: XMTP supports adding a new identity to an existing inbox with a signature from that identity and a current inbox member/installation. The existing installation can pre-sign the association request; the new phone signs the same request with its own local XMTP signer. The old phone then applies the signed update. This allows per-device signer keys without copying the old phone's private signer key. It is an architecture design, not yet tested inside GConnect.
+
+Supabase Auth remains the account authority. A server-verified one-to-one mapping between `auth.users.id` and an XMTP inbox is proposed; existing `gconnect_devices` remains FCM-only. Proposed account/install/challenge tables are not migrations and were not applied. The design includes server-side proof of the XMTP identity association, one-time QR relay, Android Keystore wrapping, recovery identity backup, device revocation, and legacy-history boundaries.
+
+No code, schema, Auth settings, XMTP deployment, or APK changed in this follow-up.
