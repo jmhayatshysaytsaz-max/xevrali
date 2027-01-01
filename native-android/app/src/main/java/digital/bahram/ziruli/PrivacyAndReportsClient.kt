@@ -47,108 +47,65 @@ class PrivacyAndReportsClient(
         .header("apikey", publishableKey)
         .header("Authorization", "Bearer $accessToken")
 
-    fun loadPrivacy(userId: String): ZiruliPrivacySettings {
-        val url = baseUrl.trimEnd('/') +
-            "/rest/v1/profiles?select=privacy&id=eq.${URLEncoder.encode(userId, "UTF-8")}"
-        val req = request(url).get().build()
-        http.newCall(req).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "دریافت حریم خصوصی ناموفق بود (${response.code}). $raw" }
-            val rows = JSONArray(raw)
-            return if (rows.length() == 0) ZiruliPrivacySettings()
-            else ZiruliPrivacySettings.fromJson(rows.optJSONObject(0)?.optJSONObject("privacy") ?: JSONObject())
+    fun loadPrivacy(userId:String):ZiruliPrivacySettings {
+        val url=baseUrl.trimEnd('/')+"/rest/v1/gconnect_user_settings?select=photo_visibility,last_seen_visibility,online_visibility,notifications_enabled,read_receipts_enabled,show_message_preview,lock_screen_notifications&user_id=eq.$userId"
+        val req=request(url).get().build()
+        return http.newCall(req).execute().use{r->
+            val raw=r.body?.string().orEmpty();check(r.isSuccessful){"دریافت حریم خصوصی ناموفق بود (${r.code}). $raw"}
+            val row=JSONArray(raw).optJSONObject(0)?:return@use ZiruliPrivacySettings()
+            ZiruliPrivacySettings(row.optString("photo_visibility","everyone"),row.optString("last_seen_visibility","everyone"),
+                row.optString("online_visibility","everyone"),row.optBoolean("notifications_enabled",true),
+                row.optBoolean("read_receipts_enabled",true),row.optBoolean("show_message_preview",false),row.optBoolean("lock_screen_notifications",true))
         }
     }
 
-    fun savePrivacy(userId: String, settings: ZiruliPrivacySettings) {
-        require(settings.profilePhoto in setOf("everyone", "contacts", "nobody"))
-        require(settings.lastSeen in setOf("everyone", "contacts", "nobody"))
-        require(settings.onlineStatus in setOf("everyone", "contacts", "nobody"))
-        val url = baseUrl.trimEnd('/') +
-            "/rest/v1/profiles?id=eq.${URLEncoder.encode(userId, "UTF-8")}"
-        val payload = JSONObject().put("privacy", settings.toJson())
-        val req = request(url)
-            .header("Content-Type", "application/json")
-            .header("Prefer", "return=minimal")
-            .patch(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-            .build()
-        http.newCall(req).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "ذخیره حریم خصوصی ناموفق بود (${response.code}). $raw" }
-        }
+    fun savePrivacy(userId:String,settings:ZiruliPrivacySettings) {
+        require(settings.profilePhoto in setOf("everyone","contacts","nobody"));require(settings.lastSeen in setOf("everyone","contacts","nobody"));require(settings.onlineStatus in setOf("everyone","contacts","nobody"))
+        val payload=JSONObject().put("user_id",userId).put("photo_visibility",settings.profilePhoto)
+            .put("last_seen_visibility",settings.lastSeen).put("online_visibility",settings.onlineStatus)
+            .put("notifications_enabled",settings.notifications).put("read_receipts_enabled",settings.readReceipts)
+            .put("show_message_preview",settings.showMessagePreview).put("lock_screen_notifications",settings.lockScreenNotifications)
+        val req=request(baseUrl.trimEnd('/')+"/rest/v1/gconnect_user_settings?on_conflict=user_id")
+            .header("Content-Type","application/json").header("Prefer","resolution=merge-duplicates,return=minimal")
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+        http.newCall(req).execute().use{r->val raw=r.body?.string().orEmpty();check(r.isSuccessful){"ذخیره حریم خصوصی ناموفق بود (${r.code}). $raw"}}
     }
 
 
-    fun loadOwnProfile(userId: String): Pair<String, String> {
-        val url = baseUrl.trimEnd('/') + "/rest/v1/profiles?select=full_name,bio&id=eq.${URLEncoder.encode(userId, "UTF-8")}"
-        val req = request(url).get().build()
-        http.newCall(req).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "دریافت اطلاعات حساب ناموفق بود (${response.code}). $raw" }
-            val row = JSONArray(raw).optJSONObject(0) ?: JSONObject()
-            return row.optString("full_name") to row.optString("bio")
-        }
+    fun loadOwnProfile(userId:String):Pair<String,String> {
+        val url=baseUrl.trimEnd('/')+"/rest/v1/gconnect_profiles?select=display_name,about&id=eq.$userId"
+        val req=request(url).get().build()
+        return http.newCall(req).execute().use{r->val raw=r.body?.string().orEmpty();check(r.isSuccessful){"دریافت اطلاعات حساب ناموفق بود (${r.code}). $raw"};val row=JSONArray(raw).optJSONObject(0)?:JSONObject();row.optString("display_name") to row.optString("about")}
     }
 
-    fun updateOwnProfile(userId: String, fullName: String, bio: String) {
-        require(fullName.trim().length in 2..80) { "نام نمایشی باید بین ۲ تا ۸۰ نویسه باشد." }
-        require(bio.length <= 300) { "معرفی کوتاه حداکثر ۳۰۰ نویسه است." }
-        val payload = JSONObject().put("full_name", fullName.trim()).put("bio", bio.trim())
-        val req = request(baseUrl.trimEnd('/') + "/rest/v1/profiles?id=eq.${URLEncoder.encode(userId, "UTF-8")}")
-            .header("Content-Type", "application/json").header("Prefer", "return=minimal")
+    fun updateOwnProfile(userId:String,fullName:String,bio:String) {
+        require(fullName.trim().length in 2..80){"نام نمایشی باید بین ۲ تا ۸۰ نویسه باشد."};require(bio.length<=300){"معرفی کوتاه حداکثر ۳۰۰ نویسه است."}
+        val payload=JSONObject().put("display_name",fullName.trim()).put("about",bio.trim()).put("updated_at",java.time.Instant.now().toString())
+        val req=request(baseUrl.trimEnd('/')+"/rest/v1/gconnect_profiles?id=eq.$userId").header("Content-Type","application/json").header("Prefer","return=minimal")
             .patch(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
-        http.newCall(req).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "ذخیره اطلاعات حساب ناموفق بود (${response.code}). $raw" }
-        }
+        http.newCall(req).execute().use{r->val raw=r.body?.string().orEmpty();check(r.isSuccessful){"ذخیره اطلاعات حساب ناموفق بود (${r.code}). $raw"}}
     }
 
-    fun uploadOwnAvatar(userId: String, mimeType: String, bytes: ByteArray) {
-        require(mimeType in setOf("image/jpeg", "image/png", "image/webp")) { "تصویر پروفایل باید JPG، PNG یا WebP باشد." }
-        require(bytes.isNotEmpty() && bytes.size <= 5 * 1024 * 1024) { "حجم تصویر پروفایل باید حداکثر ۵ مگابایت باشد." }
-        val extension = when (mimeType) { "image/png" -> "png"; "image/webp" -> "webp"; else -> "jpg" }
-        val objectPath = "profiles/$userId/avatar_${System.currentTimeMillis()}.$extension"
-        val upload = request(baseUrl.trimEnd('/') + "/storage/v1/object/ziruli-media/$objectPath")
-            .header("Content-Type", mimeType).header("x-upsert", "false")
+    fun uploadOwnAvatar(userId:String,mimeType:String,bytes:ByteArray) {
+        require(mimeType in setOf("image/jpeg","image/png","image/webp")){"تصویر پروفایل باید JPG، PNG یا WebP باشد."}
+        require(bytes.isNotEmpty()&&bytes.size<=5*1024*1024){"حجم تصویر پروفایل باید حداکثر ۵ مگابایت باشد."}
+        val ext=when(mimeType){"image/png"->"png";"image/webp"->"webp";else->"jpg"}
+        val path="profiles/$userId/avatar_${System.currentTimeMillis()}.$ext"
+        val upload=request(baseUrl.trimEnd('/')+"/storage/v1/object/gconnect-media/$path").header("Content-Type",mimeType).header("x-upsert","false")
             .post(bytes.toRequestBody(mimeType.toMediaType())).build()
-        http.newCall(upload).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "بارگذاری تصویر پروفایل ناموفق بود (${response.code}). $raw" }
-        }
-        val payload = JSONObject().put("avatar_path", objectPath)
-        val update = request(baseUrl.trimEnd('/') + "/rest/v1/profiles?id=eq.${URLEncoder.encode(userId, "UTF-8")}")
-            .header("Content-Type", "application/json").header("Prefer", "return=minimal")
-            .patch(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
-        http.newCall(update).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "ثبت تصویر پروفایل ناموفق بود (${response.code}). $raw" }
-        }
+        http.newCall(upload).execute().use{r->val raw=r.body?.string().orEmpty();check(r.isSuccessful){"بارگذاری تصویر پروفایل ناموفق بود (${r.code}). $raw"}}
+        val update=request(baseUrl.trimEnd('/')+"/rest/v1/gconnect_profiles?id=eq.$userId").header("Content-Type","application/json").header("Prefer","return=minimal")
+            .patch(JSONObject().put("avatar_path",path).put("updated_at",java.time.Instant.now().toString()).toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+        http.newCall(update).execute().use{r->val raw=r.body?.string().orEmpty();check(r.isSuccessful){"ثبت تصویر پروفایل ناموفق بود (${r.code}). $raw"}}
     }
 
-    fun submitReport(
-        reporterId: String,
-        reportedUserId: String?,
-        conversationId: String?,
-        messageId: String?,
-        reason: String
-    ) {
-        require(reason.trim().length in 3..1000) { "دلیل گزارش باید بین ۳ تا ۱۰۰۰ نویسه باشد." }
-        require(reportedUserId == null || reportedUserId != reporterId) { "نمی‌توانی حساب خودت را گزارش کنی." }
-        val payload = JSONObject()
-            .put("reporter_id", reporterId)
-            .put("reason", reason.trim())
-        reportedUserId?.let { payload.put("reported_user_id", it) }
-        conversationId?.let { payload.put("conversation_id", it) }
-        messageId?.let { payload.put("message_id", it) }
-        val req = request(baseUrl.trimEnd('/') + "/rest/v1/user_reports")
-            .header("Content-Type", "application/json")
-            .header("Prefer", "return=minimal")
-            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-            .build()
-        http.newCall(req).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "ثبت گزارش ناموفق بود (${response.code}). $raw" }
-        }
+    fun submitReport(reporterId:String,reportedUserId:String?,conversationId:String?,messageId:String?,reason:String) {
+        require(reason.trim().length in 3..1000){"دلیل گزارش باید بین ۳ تا ۱۰۰۰ نویسه باشد."};require(reportedUserId==null||reportedUserId!=reporterId){"نمی‌توانی حساب خودت را گزارش کنی."}
+        val payload=JSONObject().put("reporter_id",reporterId).put("reason",reason.trim())
+        reportedUserId?.let{payload.put("reported_user_id",it)};conversationId?.let{payload.put("conversation_id",it)};messageId?.let{payload.put("message_id",it)}
+        val req=request(baseUrl.trimEnd('/')+"/rest/v1/gconnect_user_reports").header("Content-Type","application/json").header("Prefer","return=minimal")
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+        http.newCall(req).execute().use{r->val raw=r.body?.string().orEmpty();check(r.isSuccessful){"ثبت گزارش ناموفق بود (${r.code}). $raw"}}
     }
 
 
@@ -207,13 +164,9 @@ class PrivacyAndReportsClient(
         }
     }
 
-    fun unblockUser(blockerUserId: String, blockedUserId: String) {
-        val url = baseUrl.trimEnd('/') +
-            "/rest/v1/user_blocks?blocker_id=eq.${URLEncoder.encode(blockerUserId, "UTF-8")}&blocked_id=eq.${URLEncoder.encode(blockedUserId, "UTF-8")}"
-        val req = request(url).delete().build()
-        http.newCall(req).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "رفع مسدودسازی ناموفق بود (${response.code}). $raw" }
-        }
+    fun unblockUser(blockerUserId:String,blockedUserId:String) {
+        val url=baseUrl.trimEnd('/')+"/rest/v1/gconnect_blocked_users?owner_id=eq.$blockerUserId&blocked_id=eq.$blockedUserId"
+        val req=request(url).delete().build()
+        http.newCall(req).execute().use{r->val raw=r.body?.string().orEmpty();check(r.isSuccessful){"رفع مسدودسازی ناموفق بود (${r.code}). $raw"}}
     }
 }
