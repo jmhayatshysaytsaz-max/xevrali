@@ -62,3 +62,60 @@ Published Android artifact metadata: https://central.sonatype.com/artifact/im.mo
 - OpenMLS platform support: https://openmls.tech/
 - Molly libsignal Android artifact: https://central.sonatype.com/artifact/im.molly/libsignal-android
 - IETF MLS RFC 9420: https://www.rfc-editor.org/rfc/rfc9420
+
+
+## 2027-01-02 follow-up: protocol selection decision
+
+### Current evidence rechecked
+
+**Signal libsignal**
+- The current upstream README describes platform-agnostic Java/Swift/TypeScript APIs backed by Rust, including the Signal Protocol/Double Ratchet, and a device-transfer component.
+- The README lists Android artifacts for arm64-v8a.
+- Upstream explicitly says use outside Signal is unsupported and that APIs/implementations, including bridge layers, may change without notice.
+- The repository is licensed under AGPLv3.
+- Conclusion: technically the closest fit for a mature 1:1 asynchronous messaging protocol and device-transfer model, but **not approved for GConnect integration** until licensing/distribution implications are reviewed and a stable supported integration path is demonstrated.
+
+**OpenMLS**
+- OpenMLS implements IETF MLS (RFC 9420), a group messaging protocol.
+- Its README currently lists `aarch64-linux-android` as built on CI but unsupported/not tested.
+- Conclusion: relevant for a later group-encryption investigation, but **not approved as the immediate Android implementation**. It requires an Android JNI/UniFFI bridge, native build pipeline, persistence integration and device-level tests. Its group focus does not by itself solve the current 1:1 multi-device rollout.
+
+**Molly libsignal fork**
+- A fork does not remove the upstream protocol/API compatibility burden. The previously reviewed published Android artifact is AGPL-3.0-only.
+- Conclusion: not approved as a licensing workaround or as a default dependency.
+
+### Decision
+
+No production E2EE library/protocol dependency is selected in this step.
+
+Recommended direction, subject to the gates below:
+1. Keep the Signal Protocol family as the **technical reference candidate** for private 1:1 messaging, but do not integrate upstream libsignal until the AGPLv3 obligations and support/maintenance risk are resolved.
+2. Keep MLS/OpenMLS as a **separate future group-encryption candidate**, not as a substitute for the 1:1 protocol or a drop-in Android SDK.
+3. Do not write a custom Double Ratchet, X3DH/PQXDH, MLS, key exchange, signature, or cryptographic storage implementation.
+4. Do not use a fork solely to bypass licensing or upstream support constraints.
+5. If GConnect must remain under a permissive/open-source-compatible distribution model without AGPL obligations, run a separate candidate search for a maintained, independently audited implementation with explicit Android support and a documented multi-device model. Do not assume a generic Noise/Tink/crypto-primitives library is a complete messaging protocol.
+
+### Blocking gates before a final choice
+
+- Written legal review of AGPLv3 obligations for the intended GConnect distribution and source-availability model, or a separately vetted alternative license.
+- Confirmed project maintenance policy and compatibility/version pinning strategy.
+- Reproducible Gradle resolution for the exact artifact and Android ABI/minSdk 23.
+- Verified support for asynchronous multi-device fan-out, device linking, key changes, revocation and session recovery.
+- Test vectors/interoperability tests and an isolated proof-of-concept using synthetic accounts only.
+- Independent security review before real-user rollout.
+
+### Architecture implications
+
+- The existing app remains plaintext at the application layer until a complete protocol is integrated; TLS/RLS do not make it E2EE.
+- Existing legacy messages must remain explicitly legacy plaintext; no automatic server-side conversion or misleading encryption badge.
+- Device registry/QR design remains protocol-neutral until exact identity/signature/key-bundle formats are selected.
+- Group chats and channels must not be labeled E2EE based only on a future 1:1 implementation.
+- No changes to Supabase Auth, current tables/RPCs, message payloads, Android dependencies, or application code were made by this review.
+
+### Sources rechecked
+
+- Signal libsignal README: https://github.com/signalapp/libsignal/blob/main/README.md
+- OpenMLS README/platform targets: https://github.com/openmls/openmls/blob/main/README.md
+- OpenMLS project and maintenance information: https://openmls.tech/
+- MLS standard: https://www.rfc-editor.org/rfc/rfc9420
+- Signal libsignal license: https://www.gnu.org/licenses/agpl-3.0.html
