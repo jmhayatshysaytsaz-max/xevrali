@@ -15,7 +15,7 @@ import java.util.UUID
 import kotlin.concurrent.thread
 
 data class ZiruliConversation(val id: String, val title: String, val kind: String, val description: String = "", val avatarPath: String? = null)
-data class ZiruliMessage(val id: String, val senderId: String, val body: String, val createdAt: String, val attachmentPath: String? = null, val editedAt: String? = null, val deletedAt: String? = null, val attachmentMimeType: String? = null, val messageType: String = "text", val replyToId: String? = null, val forwardedFromId: String? = null, val deliveredByOthers: Boolean = false, val readByOthers: Boolean = false, val reactionSummary: String = "")
+data class ZiruliMessage(val id: String, val senderId: String, val body: String, val createdAt: String, val attachmentPath: String? = null, val editedAt: String? = null, val deletedAt: String? = null, val attachmentMimeType: String? = null, val messageType: String = "text", val replyToId: String? = null, val forwardedFromId: String? = null, val deliveredByOthers: Boolean = false, val readByOthers: Boolean = false, val reactionSummary: String = "", val deliveredCount: Int = 0, val readCount: Int = 0, val recipientCount: Int = 0)
 data class ZiruliProfile(val id: String, val handle: String, val fullName: String, val avatarPath: String?, val bio: String, val role: String = "member", val bannedAt: String? = null)
 data class ZiruliSearchResult(val kind: String, val title: String, val detail: String, val conversationId: String, val messageId: String? = null, val profileId: String? = null)
 
@@ -87,11 +87,17 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             val raw=r.body?.string().orEmpty();check(r.isSuccessful){"دریافت پیوست‌ها ناموفق بود (${r.code}). $raw"}
             val a=JSONArray(raw);(0 until a.length()).mapNotNull{i->a.optJSONObject(i)?.let{it.optString("message_id") to (it.optString("storage_path") to it.optString("mime_type"))}}.toMap()
         }
-        val receiptUrl=baseUrl.trimEnd('/')+"/rest/v1/gconnect_message_receipts?select=message_id,delivered_at,read_at&message_id=in.($inIds)"
+        val receiptUrl=baseUrl.trimEnd('/')+"/rest/v1/gconnect_message_receipts?select=message_id,user_id,delivered_at,read_at&message_id=in.($inIds)"
         val receipts=http.newCall(auth(Request.Builder().url(receiptUrl)).get().build()).execute().use{r->
             val raw=r.body?.string().orEmpty();check(r.isSuccessful){"دریافت وضعیت پیام‌ها ناموفق بود (${r.code}). $raw"}
-            val a=JSONArray(raw);(0 until a.length()).mapNotNull{i->a.optJSONObject(i)?.let{it.optString("message_id") to (it.optString("delivered_at").let{v->v.isNotBlank()&&v!="null"} to it.optString("read_at").let{v->v.isNotBlank()&&v!="null"})}}.groupBy({it.first},{it.second})
+            val a=JSONArray(raw)
+            (0 until a.length()).mapNotNull{i->a.optJSONObject(i)?.let{row->
+                row.optString("message_id") to Triple(row.optString("user_id"),
+                    row.optString("delivered_at").let{v->v.isNotBlank()&&v!="null"},
+                    row.optString("read_at").let{v->v.isNotBlank()&&v!="null"})
+            }}.groupBy({it.first},{it.second})
         }
+        val activeMemberIds=loadConversationMembers(conversationId).filter{it.bannedAt==null}.map{it.id}.toSet()
         val reactionUrl=baseUrl.trimEnd('/')+"/rest/v1/gconnect_message_reactions?select=message_id,emoji&message_id=in.($inIds)"
         val reactionSummary=http.newCall(auth(Request.Builder().url(reactionUrl)).get().build()).execute().use{r->
             val raw=r.body?.string().orEmpty();check(r.isSuccessful){"دریافت واکنش‌ها ناموفق بود (${r.code}). $raw"}
@@ -104,16 +110,20 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         val currentUserId=loadCurrentUserId()
         return (0 until rows.length()).mapNotNull{i->rows.optJSONObject(i)?.let{row->
             val id=row.optString("id");val sender=row.optString("sender_id");val att=attachments[id]
-            val status=receipts[id].orEmpty()
+            val status=receipts[id].orEmpty().filter{it.first!=sender}
+            val deliveredCount=status.count{it.second}
+            val readCount=status.count{it.third}
+            val recipientCount=if(sender==currentUserId) activeMemberIds.count{it!=sender} else 0
             ZiruliMessage(id,sender,row.optString("body"),row.optString("created_at"),
                 attachmentPath=att?.first,editedAt=row.optString("edited_at").takeIf{it.isNotBlank()&&it!="null"},
                 deletedAt=row.optString("deleted_at").takeIf{it.isNotBlank()&&it!="null"},
                 attachmentMimeType=att?.second,messageType=row.optString("message_type","text"),
                 replyToId=row.optString("reply_to_id").takeIf{it.isNotBlank()&&it!="null"},
                 forwardedFromId=row.optString("forwarded_from_id").takeIf{it.isNotBlank()&&it!="null"},
-                deliveredByOthers=sender==currentUserId&&status.any{it.first},
-                readByOthers=sender==currentUserId&&status.any{it.second},
-                reactionSummary=reactionSummary[id].orEmpty())
+                deliveredByOthers=sender==currentUserId&&deliveredCount>0,
+                readByOthers=sender==currentUserId&&readCount>0,
+                reactionSummary=reactionSummary[id].orEmpty(),
+                deliveredCount=deliveredCount,readCount=readCount,recipientCount=recipientCount)
         }}
     }
 
@@ -231,17 +241,21 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
     }
 
     fun markMessagesDelivered(messages: List<ZiruliMessage>, userId: String) {
-        val incoming=messages.filter { it.senderId!=userId && it.deletedAt==null }; if(incoming.isEmpty()) return
-        val payload=JSONArray(); incoming.forEach { payload.put(JSONObject().put("message_id",it.id).put("user_id",userId).put("delivered_at",nowIsoUtc())) }
-        val req=auth(Request.Builder().url(baseUrl.trimEnd('/')+"/rest/v1/gconnect_message_receipts?on_conflict=message_id,user_id")).header("Content-Type","application/json").header("Prefer","resolution=merge-duplicates,return=minimal").post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
-        http.newCall(req).execute().use { r->val raw=r.body?.string().orEmpty();check(r.isSuccessful){"ثبت رسید تحویل ناموفق بود (${r.code}). $raw"}}
+        recordMessageReceipts(messages, userId, markRead = false)
     }
 
     fun markMessagesRead(messages: List<ZiruliMessage>, userId: String) {
-        val incoming=messages.filter { it.senderId!=userId && it.deletedAt==null }; if(incoming.isEmpty()) return
-        val payload=JSONArray(); incoming.forEach { payload.put(JSONObject().put("message_id",it.id).put("user_id",userId).put("delivered_at",nowIsoUtc()).put("read_at",nowIsoUtc())) }
-        val req=auth(Request.Builder().url(baseUrl.trimEnd('/')+"/rest/v1/gconnect_message_receipts?on_conflict=message_id,user_id")).header("Content-Type","application/json").header("Prefer","resolution=merge-duplicates,return=minimal").post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
-        http.newCall(req).execute().use { r->val raw=r.body?.string().orEmpty();check(r.isSuccessful){"ثبت رسید خواندن ناموفق بود (${r.code}). $raw"}}
+        recordMessageReceipts(messages, userId, markRead = true)
+    }
+
+    private fun recordMessageReceipts(messages: List<ZiruliMessage>, userId: String, markRead: Boolean) {
+        val incoming=messages.filter { it.senderId!=userId && it.deletedAt==null }
+        if(incoming.isEmpty()) return
+        val ids=JSONArray()
+        incoming.forEach { ids.put(it.id) }
+        rpc("gconnect_record_message_receipts", JSONObject()
+            .put("target_message_ids", ids)
+            .put("mark_read", markRead))
     }
 
     fun createSignedAttachmentUrl(objectPath: String): String {
@@ -290,12 +304,10 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
     }
 
     fun toggleReaction(messageId: String, userId: String, reaction: String = "❤️") {
-        val root=baseUrl.trimEnd('/')+"/rest/v1/gconnect_message_reactions"; val encoded=URLEncoder.encode(reaction,"UTF-8")
-        val q="?select=message_id&message_id=eq.$messageId&user_id=eq.$userId&emoji=eq.$encoded"
-        val exists=http.newCall(auth(Request.Builder().url(root+q)).get().build()).execute().use { r->val raw=r.body?.string().orEmpty();check(r.isSuccessful){"بررسی واکنش ناموفق بود (${r.code}). $raw"};JSONArray(raw).length()>0}
-        val req=if(exists) auth(Request.Builder().url(root+"?message_id=eq.$messageId&user_id=eq.$userId&emoji=eq.$encoded")).delete().build()
-        else auth(Request.Builder().url(root)).header("Content-Type","application/json").post(JSONObject().put("message_id",messageId).put("user_id",userId).put("emoji",reaction).toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
-        http.newCall(req).execute().use { r->val raw=r.body?.string().orEmpty();check(r.isSuccessful){"ثبت واکنش ناموفق بود (${r.code}). $raw"}}
+        require(reaction in setOf("❤️", "👍", "😂", "😮", "😢", "🙏")) { "واکنش انتخاب‌شده معتبر نیست." }
+        rpc("gconnect_toggle_message_reaction", JSONObject()
+            .put("target_message", messageId)
+            .put("target_emoji", reaction))
     }
 
     fun editMessage(messageId: String, newText: String) {
