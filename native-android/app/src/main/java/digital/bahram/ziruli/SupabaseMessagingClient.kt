@@ -17,10 +17,34 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
+import java.time.Instant
 
-data class ZiruliConversation(val id: String, val title: String, val kind: String, val description: String = "", val avatarPath: String? = null)
+data class ZiruliConversation(
+    val id: String,
+    val title: String,
+    val kind: String,
+    val description: String = "",
+    val avatarPath: String? = null,
+    val groupAllowMessages: Boolean = true,
+    val groupAllowMedia: Boolean = true,
+    val groupAllowFiles: Boolean = true,
+    val groupAllowGroupCalls: Boolean = false
+)
 data class ZiruliMessage(val id: String, val senderId: String, val body: String, val createdAt: String, val attachmentPath: String? = null, val editedAt: String? = null, val deletedAt: String? = null, val attachmentMimeType: String? = null, val messageType: String = "text", val replyToId: String? = null, val forwardedFromId: String? = null, val deliveredByOthers: Boolean = false, val readByOthers: Boolean = false, val attachmentSizeBytes: Long? = null, val latitude: Double? = null, val longitude: Double? = null)
-data class ZiruliProfile(val id: String, val handle: String, val fullName: String, val avatarPath: String?, val bio: String, val role: String = "member", val bannedAt: String? = null, val publicCode: String = "")
+data class ZiruliProfile(
+    val id: String,
+    val handle: String,
+    val fullName: String,
+    val avatarPath: String?,
+    val bio: String,
+    val role: String = "member",
+    val bannedAt: String? = null,
+    val publicCode: String = "",
+    val canSendMessages: Boolean = true,
+    val canSendMedia: Boolean = true,
+    val canSendFiles: Boolean = true,
+    val canSendLinks: Boolean = true
+)
 data class ZiruliSearchResult(val kind: String, val title: String, val detail: String, val conversationId: String, val messageId: String? = null, val profileId: String? = null)
 
 private fun inferAttachmentMimeType(fileName: String, providedMimeType: String): String {
@@ -97,7 +121,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
     }
 
     fun loadConversations(userId: String): List<ZiruliConversation> {
-        val url = baseUrl.trimEnd('/') + "/rest/v1/conversation_members?select=conversation_id,conversations(id,kind,title,description,avatar_path,last_message_at)&user_id=eq.$userId"
+        val url = baseUrl.trimEnd('/') + "/rest/v1/conversation_members?select=conversation_id,conversations(id,kind,title,description,avatar_path,last_message_at,group_allow_messages,group_allow_media,group_allow_files,group_allow_group_calls)&user_id=eq.$userId"
         val req = auth(Request.Builder().url(url)).get().build()
         http.newCall(req).execute().use { response ->
             val raw = response.body?.string().orEmpty()
@@ -109,7 +133,17 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
                 val conversation = rows.optJSONObject(i)?.optJSONObject("conversations") ?: return@mapNotNull null
                 val id = conversation.optString("id")
                 if (id.isBlank() || id in hiddenIds) return@mapNotNull null
-                ZiruliConversation(id, conversation.optString("title").ifBlank { "گفتگوی خصوصی" }, conversation.optString("kind"), conversation.optString("description"), conversation.optString("avatar_path").takeIf { it.isNotBlank() && it != "null" })
+                ZiruliConversation(
+                    id = id,
+                    title = conversation.optString("title").ifBlank { "گفتگوی خصوصی" },
+                    kind = conversation.optString("kind"),
+                    description = conversation.optString("description"),
+                    avatarPath = conversation.optString("avatar_path").takeIf { it.isNotBlank() && it != "null" },
+                    groupAllowMessages = conversation.optBoolean("group_allow_messages", true),
+                    groupAllowMedia = conversation.optBoolean("group_allow_media", true),
+                    groupAllowFiles = conversation.optBoolean("group_allow_files", true),
+                    groupAllowGroupCalls = conversation.optBoolean("group_allow_group_calls", false)
+                )
             }.sortedByDescending { it.id in favoriteIds }
         }
     }
@@ -283,6 +317,30 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         val payload = JSONObject().put("p_conversation_id", conversationId)
             .put("p_expires_in_hours", expiresInHours ?: JSONObject.NULL)
         return rpc("create_conversation_invite", payload)
+    }
+
+    fun updateGroupPermissions(
+        conversationId: String,
+        allowMessages: Boolean,
+        allowMedia: Boolean,
+        allowFiles: Boolean,
+        allowGroupCalls: Boolean
+    ) {
+        val payload = JSONObject()
+            .put("group_allow_messages", allowMessages)
+            .put("group_allow_media", allowMedia)
+            .put("group_allow_files", allowFiles)
+            .put("group_allow_group_calls", allowGroupCalls)
+            .put("updated_at", nowIsoUtc())
+        val request = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/conversations?id=eq.$conversationId"))
+            .header("Content-Type", "application/json")
+            .header("Prefer", "return=minimal")
+            .patch(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        http.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "ذخیره مجوزهای گروه ناموفق بود (${response.code}). $raw" }
+        }
     }
 
     fun updateGroupDetails(conversationId: String, title: String, description: String) {
@@ -804,9 +862,32 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             }
         }
         if (members.isEmpty()) return emptyList()
+        val restrictionsUrl = baseUrl.trimEnd('/') +
+            "/rest/v1/member_restrictions?select=user_id,can_send_messages,can_send_media,can_send_files,can_send_links,expires_at&conversation_id=eq.$conversationId"
+        val restrictionsRequest = auth(Request.Builder().url(restrictionsUrl)).get().build()
+        val restrictions = http.newCall(restrictionsRequest).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "دریافت مجوزهای اعضای گروه ناموفق بود (${response.code}). $raw" }
+            val rows = JSONArray(raw)
+            (0 until rows.length()).mapNotNull { index ->
+                rows.optJSONObject(index)?.let { row ->
+                    val expiry = row.optString("expires_at").takeIf { it.isNotBlank() && it != "null" }
+                    val active = expiry == null || runCatching { Instant.parse(expiry).isAfter(Instant.now()) }.getOrDefault(false)
+                    if (!active) null else row.optString("user_id") to row
+                }
+            }.toMap()
+        }
         val profiles = loadProfileCards(members.map { it.first }).associateBy { it.id }
         return members.mapNotNull { (id, role, bannedAt) ->
-            profiles[id]?.copy(role = role, bannedAt = bannedAt)
+            val restriction = restrictions[id]
+            profiles[id]?.copy(
+                role = role,
+                bannedAt = bannedAt,
+                canSendMessages = restriction?.optBoolean("can_send_messages", true) ?: true,
+                canSendMedia = restriction?.optBoolean("can_send_media", true) ?: true,
+                canSendFiles = restriction?.optBoolean("can_send_files", true) ?: true,
+                canSendLinks = restriction?.optBoolean("can_send_links", true) ?: true
+            )
         }
     }
 
