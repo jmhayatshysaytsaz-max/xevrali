@@ -84,39 +84,4 @@ jobs:
           emulator-boot-timeout: 600
           working-directory: native-android
           script: |
-            set -eu
-
-            wait_for_package_manager() {
-              attempt=0
-              while [ "$attempt" -lt 90 ]; do
-                boot_completed="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
-                if [ "$boot_completed" = "1" ] && adb shell cmd package list packages >/dev/null 2>&1; then
-                  return 0
-                fi
-                attempt=$((attempt + 1))
-                sleep 2
-              done
-              return 1
-            }
-
-            adb wait-for-device
-            echo "Waiting for Android Package Manager to become available..."
-            if ! wait_for_package_manager; then
-              echo "Package Manager did not become ready after boot; restarting the emulator once."
-              adb shell service check package || true
-              adb reboot || true
-              adb wait-for-device
-              if ! wait_for_package_manager; then
-                echo "Android Package Manager is still unavailable after emulator restart."
-                adb shell getprop sys.boot_completed || true
-                adb shell service check package || true
-                exit 1
-              fi
-            fi
-
-            echo "Android Package Manager is ready; starting instrumentation tests."
-            gradle :app:connectedDebugAndroidTest --no-daemon \
-              -PFIREBASE_APP_ID="$FIREBASE_APP_ID" \
-              -PFIREBASE_API_KEY="$FIREBASE_API_KEY" \
-              -PFIREBASE_PROJECT_ID="$FIREBASE_PROJECT_ID" \
-              -PFIREBASE_SENDER_ID="$FIREBASE_SENDER_ID"
+            set -eu; adb wait-for-device; echo "Waiting for Android Package Manager..."; attempt=0; while [ "$attempt" -lt 90 ]; do boot_completed="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"; if [ "$boot_completed" = "1" ] && adb shell cmd package list packages >/dev/null 2>&1; then break; fi; attempt=$((attempt + 1)); sleep 2; done; if [ "$attempt" -ge 90 ]; then echo "Package Manager not ready; rebooting emulator once."; adb shell service check package || true; adb reboot || true; adb wait-for-device; attempt=0; while [ "$attempt" -lt 90 ]; do boot_completed="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"; if [ "$boot_completed" = "1" ] && adb shell cmd package list packages >/dev/null 2>&1; then break; fi; attempt=$((attempt + 1)); sleep 2; done; fi; if [ "$attempt" -ge 90 ]; then echo "Package Manager still unavailable after reboot."; adb shell getprop sys.boot_completed || true; adb shell service check package || true; exit 1; fi; echo "Package Manager ready; running instrumentation tests."; gradle :app:connectedDebugAndroidTest --no-daemon -PFIREBASE_APP_ID="$FIREBASE_APP_ID" -PFIREBASE_API_KEY="$FIREBASE_API_KEY" -PFIREBASE_PROJECT_ID="$FIREBASE_PROJECT_ID" -PFIREBASE_SENDER_ID="$FIREBASE_SENDER_ID"
