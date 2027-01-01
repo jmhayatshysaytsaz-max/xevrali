@@ -532,6 +532,58 @@ fun ConversationDetailsPage(
                                     GroupPermissionSwitch("ورود به تماس صوتی گروهی", member.canJoinGroupCalls) {
                                         saveMemberRestrictions(joinCallsAllowed = it)
                                     }
+                                    if (myRole == "owner" && member.role == "admin") {
+                                        Text("اختیارات اختصاصی این مدیر", color = Color(0xFF9FE3C8), style = MaterialTheme.typography.labelLarge)
+                                        fun saveAdminPermission(key: String, enabled: Boolean) {
+                                            val next = member.adminPermissions.toMutableMap().apply { put(key, enabled) }
+                                            scope.launch {
+                                                try {
+                                                    withContext(Dispatchers.IO) {
+                                                        client.setAdminPermissions(conversation.id, member.id, next)
+                                                    }
+                                                    members = withContext(Dispatchers.IO) {
+                                                        client.loadConversationMembers(conversation.id)
+                                                    }
+                                                    onStatus("اختیار مدیر به‌روزرسانی شد.")
+                                                } catch (error: Exception) {
+                                                    onStatus(error.message ?: "ذخیره اختیار مدیر ناموفق بود.")
+                                                }
+                                            }
+                                        }
+                                        GroupPermissionSwitch("تغییر نام گروه", member.adminPermissions["change_group_name"] ?: true) {
+                                            saveAdminPermission("change_group_name", it)
+                                        }
+                                        GroupPermissionSwitch("تغییر عکس گروه", member.adminPermissions["change_group_photo"] ?: true) {
+                                            saveAdminPermission("change_group_photo", it)
+                                        }
+                                        GroupPermissionSwitch("تغییر توضیحات گروه", member.adminPermissions["change_group_description"] ?: true) {
+                                            saveAdminPermission("change_group_description", it)
+                                        }
+                                        GroupPermissionSwitch("افزودن اعضا / دعوت", member.adminPermissions["add_members"] ?: true) {
+                                            saveAdminPermission("add_members", it)
+                                        }
+                                        GroupPermissionSwitch("حذف و مسدودکردن اعضا", member.adminPermissions["remove_members"] ?: true) {
+                                            saveAdminPermission("remove_members", it)
+                                        }
+                                        GroupPermissionSwitch("تعیین مدیر جدید", member.adminPermissions["appoint_admin"] ?: true) {
+                                            saveAdminPermission("appoint_admin", it)
+                                        }
+                                        GroupPermissionSwitch("محدودکردن اعضا", member.adminPermissions["restrict_members"] ?: true) {
+                                            saveAdminPermission("restrict_members", it)
+                                        }
+                                        GroupPermissionSwitch("مدیریت مجوزهای گروه", member.adminPermissions["manage_group_permissions"] ?: true) {
+                                            saveAdminPermission("manage_group_permissions", it)
+                                        }
+                                        GroupPermissionSwitch("شروع تماس صوتی گروهی", member.adminPermissions["start_group_calls"] ?: true) {
+                                            saveAdminPermission("start_group_calls", it)
+                                        }
+                                        GroupPermissionSwitch("ورود به تماس صوتی گروهی", member.adminPermissions["join_group_calls"] ?: true) {
+                                            saveAdminPermission("join_group_calls", it)
+                                        }
+                                        GroupPermissionSwitch("مدیریت شرکت‌کنندگان تماس", member.adminPermissions["manage_call_participants"] ?: true) {
+                                            saveAdminPermission("manage_call_participants", it)
+                                        }
+                                    }
                                     if (myRole == "owner" && member.role == "member") {
                                         Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.manageGroupMember(conversation.id, member.id, "promote_admin") }; members = withContext(Dispatchers.IO) { client.loadConversationMembers(conversation.id) }; onStatus("عضو به مدیر ارتقا یافت.") } catch (error: Exception) { onStatus(error.message ?: "ارتقای مدیر ناموفق بود.") } } }) { Text("ارتقای مدیر") }
                                     }
