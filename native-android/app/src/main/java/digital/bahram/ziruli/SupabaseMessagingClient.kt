@@ -14,9 +14,41 @@ import java.util.TimeZone
 import java.util.UUID
 
 data class ZiruliConversation(val id: String, val title: String, val kind: String, val description: String = "", val avatarPath: String? = null)
-data class ZiruliMessage(val id: String, val senderId: String, val body: String, val createdAt: String, val attachmentPath: String? = null, val editedAt: String? = null, val deletedAt: String? = null, val attachmentMimeType: String? = null, val messageType: String = "text", val replyToId: String? = null, val forwardedFromId: String? = null, val deliveredByOthers: Boolean = false, val readByOthers: Boolean = false)
-data class ZiruliProfile(val id: String, val handle: String, val fullName: String, val avatarPath: String?, val bio: String, val role: String = "member", val bannedAt: String? = null)
+data class ZiruliMessage(val id: String, val senderId: String, val body: String, val createdAt: String, val attachmentPath: String? = null, val editedAt: String? = null, val deletedAt: String? = null, val attachmentMimeType: String? = null, val messageType: String = "text", val replyToId: String? = null, val forwardedFromId: String? = null, val deliveredByOthers: Boolean = false, val readByOthers: Boolean = false, val attachmentSizeBytes: Long? = null, val latitude: Double? = null, val longitude: Double? = null)
+data class ZiruliProfile(val id: String, val handle: String, val fullName: String, val avatarPath: String?, val bio: String, val role: String = "member", val bannedAt: String? = null, val publicCode: String = "")
 data class ZiruliSearchResult(val kind: String, val title: String, val detail: String, val conversationId: String, val messageId: String? = null, val profileId: String? = null)
+
+private fun inferAttachmentMimeType(fileName: String, providedMimeType: String): String {
+    val supplied = providedMimeType.substringBefore(';').trim().lowercase()
+    if (supplied.isNotBlank() && supplied != "application/octet-stream") return supplied
+    return when (fileName.substringAfterLast('.', "").lowercase()) {
+        "jpg", "jpeg" -> "image/jpeg"
+        "png" -> "image/png"
+        "webp" -> "image/webp"
+        "gif" -> "image/gif"
+        "heic", "heif" -> "image/heic"
+        "mp4", "m4v" -> "video/mp4"
+        "mov" -> "video/quicktime"
+        "webm" -> "video/webm"
+        "3gp" -> "video/3gpp"
+        "mp3" -> "audio/mpeg"
+        "m4a", "mp4a" -> "audio/mp4"
+        "aac" -> "audio/aac"
+        "ogg", "oga" -> "audio/ogg"
+        "wav" -> "audio/wav"
+        "pdf" -> "application/pdf"
+        "txt", "log" -> "text/plain"
+        "zip" -> "application/zip"
+        "csv" -> "text/csv"
+        "doc" -> "application/msword"
+        "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        "xls" -> "application/vnd.ms-excel"
+        "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        "ppt" -> "application/vnd.ms-powerpoint"
+        "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        else -> supplied.ifBlank { "application/octet-stream" }
+    }
+}
 
 class SupabaseMessagingClient(private val baseUrl: String, private val publishableKey: String, private val accessToken: String) {
     private val http = OkHttpClient()
@@ -123,7 +155,23 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             val rows = JSONArray(raw)
             val parsed = (0 until rows.length()).mapNotNull { i ->
                 val row = rows.optJSONObject(i) ?: return@mapNotNull null
-                ZiruliMessage(row.optString("id"), row.optString("sender_id"), row.optString("body"), row.optString("created_at"), row.optJSONObject("metadata")?.optString("path")?.takeIf { it.isNotBlank() }, row.optString("edited_at").takeIf { it.isNotBlank() && it != "null" }, row.optString("deleted_at").takeIf { it.isNotBlank() && it != "null" }, row.optJSONObject("metadata")?.optString("mime_type")?.takeIf { it.isNotBlank() }, row.optString("message_type", "text"), row.optString("reply_to_id").takeIf { it.isNotBlank() && it != "null" }, row.optString("forwarded_from_id").takeIf { it.isNotBlank() && it != "null" })
+                val metadata = row.optJSONObject("metadata")
+                ZiruliMessage(
+                    id = row.optString("id"),
+                    senderId = row.optString("sender_id"),
+                    body = row.optString("body"),
+                    createdAt = row.optString("created_at"),
+                    attachmentPath = metadata?.optString("path")?.takeIf { it.isNotBlank() && it != "null" },
+                    editedAt = row.optString("edited_at").takeIf { it.isNotBlank() && it != "null" },
+                    deletedAt = row.optString("deleted_at").takeIf { it.isNotBlank() && it != "null" },
+                    attachmentMimeType = metadata?.optString("mime_type")?.takeIf { it.isNotBlank() && it != "null" },
+                    messageType = row.optString("message_type", "text"),
+                    replyToId = row.optString("reply_to_id").takeIf { it.isNotBlank() && it != "null" },
+                    forwardedFromId = row.optString("forwarded_from_id").takeIf { it.isNotBlank() && it != "null" },
+                    attachmentSizeBytes = metadata?.optLong("size")?.takeIf { it > 0L },
+                    latitude = metadata?.optDouble("latitude")?.takeIf { metadata.has("latitude") && !metadata.isNull("latitude") },
+                    longitude = metadata?.optDouble("longitude")?.takeIf { metadata.has("longitude") && !metadata.isNull("longitude") }
+                )
             }.reversed()
             if (parsed.isEmpty()) return parsed
             val ids = parsed.joinToString(",") { it.id }
@@ -355,22 +403,25 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
     ) {
         require(bytes.isNotEmpty()) { "فایل خالی است." }
         require(bytes.size <= 20 * 1024 * 1024) { "حداکثر حجم فایل ۲۰ مگابایت است." }
-        val allowedMimeTypes = setOf(
-            "image/jpeg", "image/png", "image/webp", "image/gif",
-            "video/mp4", "video/webm", "audio/mpeg", "audio/mp4",
-            "audio/ogg", "audio/webm", "application/pdf", "text/plain",
-            "application/zip", "application/octet-stream"
-        )
-        require(mimeType in allowedMimeTypes) { "این نوع فایل فعلاً پشتیبانی نمی‌شود: $mimeType" }
+        val normalizedMimeType = inferAttachmentMimeType(fileName, mimeType)
+        require(
+            normalizedMimeType.startsWith("image/") ||
+                normalizedMimeType.startsWith("video/") ||
+                normalizedMimeType.startsWith("audio/") ||
+                normalizedMimeType.startsWith("application/") ||
+                normalizedMimeType.startsWith("text/")
+        ) { "نوع این پیوست پشتیبانی نمی‌شود: " + normalizedMimeType }
         require(messageType in setOf("file", "image", "video", "audio", "voice")) { "نوع پیام پیوست معتبر نیست." }
-        require(messageType != "image" || mimeType.startsWith("image/")) { "نوع فایل با پیام تصویری هماهنگ نیست." }
-        require(messageType != "video" || mimeType.startsWith("video/")) { "نوع فایل با پیام ویدئویی هماهنگ نیست." }
-        require(messageType !in setOf("audio", "voice") || mimeType.startsWith("audio/")) { "نوع فایل با پیام صوتی هماهنگ نیست." }
-        val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(100).ifBlank { "attachment" }
-        val effectiveMessageType = if (messageType != "file") messageType else when {
-            mimeType.startsWith("image/") -> "image"
-            mimeType.startsWith("video/") -> "video"
-            mimeType.startsWith("audio/") -> "audio"
+        require(messageType != "image" || normalizedMimeType.startsWith("image/")) { "نوع فایل با پیام تصویری هماهنگ نیست." }
+        require(messageType != "video" || normalizedMimeType.startsWith("video/")) { "نوع فایل با پیام ویدئویی هماهنگ نیست." }
+        require(messageType !in setOf("audio", "voice") || normalizedMimeType.startsWith("audio/")) { "نوع فایل با پیام صوتی هماهنگ نیست." }
+        val safeName = fileName.substringAfterLast('/').replace(Regex("[^\\p{L}\\p{N}._-]"), "_")
+            .take(120).ifBlank { "attachment" }
+        val effectiveMessageType = when {
+            messageType == "voice" -> "voice"
+            normalizedMimeType.startsWith("image/") -> "image"
+            normalizedMimeType.startsWith("video/") -> "video"
+            normalizedMimeType.startsWith("audio/") -> "audio"
             else -> "file"
         }
         val objectPath = "$conversationId/$userId/${clientMessageId}_$safeName"
@@ -379,9 +430,9 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         var messageCreated = false
         try {
             val upload = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/storage/v1/object/ziruli-media/$objectPath"))
-                .header("Content-Type", mimeType)
+                .header("Content-Type", normalizedMimeType)
                 .header("x-upsert", "true")
-                .post(bytes.toRequestBody(mimeType.toMediaType())).build()
+                .post(bytes.toRequestBody(normalizedMimeType.toMediaType())).build()
             http.newCall(upload).execute().use { response ->
                 val raw = response.body?.string().orEmpty()
                 check(response.isSuccessful) { "بارگذاری فایل ناموفق بود (${response.code}). $raw" }
@@ -395,7 +446,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
                 .put("message_type", effectiveMessageType)
                 .put("client_message_id", clientMessageId)
                 .put("metadata", JSONObject().put("bucket", "ziruli-media").put("path", objectPath)
-                    .put("mime_type", mimeType).put("size", bytes.size))
+                    .put("mime_type", normalizedMimeType).put("size", bytes.size))
                 .toString()
             val messageRequest = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/messages?on_conflict=sender_id,client_message_id"))
                 .header("Content-Type", "application/json")
@@ -432,7 +483,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
                     .put("bucket_id", "ziruli-media")
                     .put("object_path", objectPath)
                     .put("file_name", safeName)
-                    .put("mime_type", mimeType)
+                    .put("mime_type", normalizedMimeType)
                     .put("byte_size", bytes.size)
                     .toString()
                 http.newCall(
@@ -575,6 +626,45 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         }
         if (forwardedMessageId.isNotBlank()) requestMessagePush(forwardedMessageId)
     }
+    fun sendLocationMessage(
+        conversationId: String,
+        userId: String,
+        latitude: Double,
+        longitude: Double,
+        accuracyMeters: Float?
+    ) {
+        require(latitude in -90.0..90.0 && longitude in -180.0..180.0) { "مختصات موقعیت معتبر نیست." }
+        val metadata = JSONObject()
+            .put("latitude", latitude)
+            .put("longitude", longitude)
+        accuracyMeters?.takeIf { it > 0f }?.let { metadata.put("accuracy_meters", it.toDouble()) }
+        val clientMessageId = UUID.randomUUID().toString()
+        val payload = JSONObject()
+            .put("conversation_id", conversationId)
+            .put("sender_id", userId)
+            .put("body", "موقعیت مکانی")
+            .put("message_type", "location")
+            .put("metadata", metadata)
+            .put("client_message_id", clientMessageId)
+            .toString()
+        val request = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/messages?on_conflict=sender_id,client_message_id"))
+            .header("Content-Type", "application/json")
+            .header("Prefer", "resolution=ignore-duplicates,return=minimal")
+            .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        http.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "ارسال موقعیت مکانی ناموفق بود (${response.code}). $raw" }
+        }
+        val idUrl = baseUrl.trimEnd('/') + "/rest/v1/messages?select=id&sender_id=eq.$userId&client_message_id=eq.$clientMessageId&limit=1"
+        val messageId = runCatching {
+            http.newCall(auth(Request.Builder().url(idUrl)).get().build()).execute().use { response ->
+                if (!response.isSuccessful) null else JSONArray(response.body?.string().orEmpty()).optJSONObject(0)?.optString("id")
+            }
+        }.getOrNull()
+        if (!messageId.isNullOrBlank()) requestMessagePush(messageId)
+    }
+
     fun sendText(conversationId: String, userId: String, text: String, replyToId: String? = null, clientMessageId: String = UUID.randomUUID().toString()) {
         val payload = JSONObject().put("conversation_id", conversationId).put("sender_id", userId)
             .put("body", text).put("message_type", "text").put("metadata", JSONObject()).put("client_message_id", clientMessageId).apply { if (!replyToId.isNullOrBlank()) put("reply_to_id", replyToId) }.toString()
@@ -594,6 +684,55 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         if (!messageId.isNullOrBlank()) requestMessagePush(messageId)
     }
 
+    fun loadProfileCards(profileIds: List<String>): List<ZiruliProfile> {
+        val ids = profileIds.distinct().filter { it.matches(Regex("[0-9a-fA-F-]{36}")) }
+        if (ids.isEmpty()) return emptyList()
+        val payload = JSONObject().put("p_profile_ids", JSONArray().apply { ids.forEach { put(it) } })
+        val profileRequest = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/rpc/get_ziruli_profiles"))
+            .header("Content-Type", "application/json")
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        val visibleProfiles = http.newCall(profileRequest).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "دریافت اطلاعات پروفایل ناموفق بود (${response.code}). $raw" }
+            val rows = JSONArray(raw)
+            (0 until rows.length()).mapNotNull { index ->
+                val row = rows.optJSONObject(index) ?: return@mapNotNull null
+                val id = row.optString("id")
+                if (id.isBlank()) return@mapNotNull null
+                ZiruliProfile(
+                    id = id,
+                    handle = row.optString("handle"),
+                    fullName = row.optString("full_name"),
+                    avatarPath = row.optString("avatar_path").takeIf { it.isNotBlank() && it != "null" },
+                    bio = row.optString("bio"),
+                    publicCode = ""
+                )
+            }
+        }.associateBy { it.id }
+
+        // public_code is granted as a profile column to authenticated users; avatar_path
+        // is deliberately obtained only from the privacy-filtered get_ziruli_profiles RPC.
+        val encodedIds = ids.joinToString(",")
+        val codeUrl = baseUrl.trimEnd('/') + "/rest/v1/profiles?select=id,public_code&id=in.($encodedIds)"
+        val codeRequest = auth(Request.Builder().url(codeUrl)).get().build()
+        val codes = http.newCall(codeRequest).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "دریافت شناسه عمومی پروفایل ناموفق بود (${response.code}). $raw" }
+            val rows = JSONArray(raw)
+            (0 until rows.length()).mapNotNull { index ->
+                val row = rows.optJSONObject(index) ?: return@mapNotNull null
+                val id = row.optString("id")
+                val code = row.optString("public_code").takeIf { it.isNotBlank() && it != "null" } ?: ""
+                id.takeIf { it.isNotBlank() }?.let { it to code }
+            }.toMap()
+        }
+        return ids.mapNotNull { id -> visibleProfiles[id]?.copy(publicCode = codes[id].orEmpty()) }
+    }
+
+    fun loadProfileCard(profileId: String): ZiruliProfile? =
+        loadProfileCards(listOf(profileId)).firstOrNull()
+
     fun loadConversationMembers(conversationId: String): List<ZiruliProfile> {
         val membersUrl = baseUrl.trimEnd('/') + "/rest/v1/conversation_members?select=user_id,role,banned_at&conversation_id=eq.$conversationId&order=joined_at.asc"
         val membersReq = auth(Request.Builder().url(membersUrl)).get().build()
@@ -601,29 +740,21 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             val raw = response.body?.string().orEmpty()
             check(response.isSuccessful) { "دریافت اعضای گفتگو ناموفق بود (${response.code}). $raw" }
             val rows = JSONArray(raw)
-            (0 until rows.length()).mapNotNull { i ->
-                rows.optJSONObject(i)?.let { Triple(it.optString("user_id"), it.optString("role", "member"), it.optString("banned_at").takeIf { value -> value.isNotBlank() && value != "null" }) }
+            (0 until rows.length()).mapNotNull { index ->
+                rows.optJSONObject(index)?.let { row ->
+                    Triple(
+                        row.optString("user_id"),
+                        row.optString("role", "member"),
+                        row.optString("banned_at").takeIf { it.isNotBlank() && it != "null" }
+                    )
+                }
             }
         }
         if (members.isEmpty()) return emptyList()
-        val profileIds = JSONArray().apply { members.forEach { put(it.first) } }
-        val profilePayload = JSONObject().put("p_profile_ids", profileIds)
-        val profilesRequest = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/rpc/get_ziruli_profiles"))
-            .header("Content-Type", "application/json")
-            .post(profilePayload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-            .build()
-        val profiles = http.newCall(profilesRequest).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "دریافت پروفایل اعضا ناموفق بود (${response.code}). $raw" }
-            val rows = JSONArray(raw)
-            (0 until rows.length()).mapNotNull { i ->
-                rows.optJSONObject(i)?.let { row ->
-                    val id = row.optString("id")
-                    ZiruliProfile(id, row.optString("handle"), row.optString("full_name"), row.optString("avatar_path").takeIf { it.isNotBlank() && it != "null" }, row.optString("bio"))
-                }
-            }
-        }.associateBy { it.id }
-        return members.mapNotNull { (id, role, bannedAt) -> profiles[id]?.copy(role = role, bannedAt = bannedAt) }
+        val profiles = loadProfileCards(members.map { it.first }).associateBy { it.id }
+        return members.mapNotNull { (id, role, bannedAt) ->
+            profiles[id]?.copy(role = role, bannedAt = bannedAt)
+        }
     }
 
     fun setConversationPreference(
