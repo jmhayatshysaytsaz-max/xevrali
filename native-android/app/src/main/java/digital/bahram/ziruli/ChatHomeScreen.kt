@@ -929,7 +929,21 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                 Text("حساب کاربری", color = Color(0xFF9FE3C8), modifier = Modifier.padding(top = 12.dp))
                 OutlinedTextField(value = profileFullName, onValueChange = { profileFullName = it }, modifier = Modifier.fillMaxWidth(), label = { Text("نام نمایشی") }, singleLine = true)
                 OutlinedTextField(value = profileBio, onValueChange = { profileBio = it }, modifier = Modifier.fillMaxWidth(), label = { Text("معرفی کوتاه") }, minLines = 2)
-                Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { privacyClient.updateOwnProfile(userId, profileFullName, profileBio) }; status = "اطلاعات حساب ذخیره شد." } catch (e: Exception) { status = e.message ?: "ذخیره اطلاعات حساب ناموفق بود." } } }) { Text("ذخیره اطلاعات حساب") }
+                Button(onClick = {
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) {
+                                privacyClient.updateOwnProfile(userId, profileFullName, profileBio)
+                            }
+                            val refreshedProfile = withContext(Dispatchers.IO) { client.loadProfileCard(userId) }
+                            ownProfile = refreshedProfile
+                            if (profileDialogProfile?.id == userId) profileDialogProfile = refreshedProfile
+                            status = "اطلاعات حساب ذخیره و به‌روزرسانی شد."
+                        } catch (e: Exception) {
+                            status = e.message ?: "ذخیره اطلاعات حساب ناموفق بود."
+                        }
+                    }
+                }) { Text("ذخیره اطلاعات حساب") }
                 Button(onClick = { showAvatarSourceDialog = true }) { Text("تغییر تصویر پروفایل") }
                 Text("حریم خصوصی", color = Color(0xFF9FE3C8), modifier = Modifier.padding(top = 12.dp))
                 @Suppress("UNUSED_VARIABLE")
