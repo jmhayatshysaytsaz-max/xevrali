@@ -24,6 +24,10 @@ A check is complete only when observed on both devices. Do not mark push as veri
 
 Media forwarding now uploads a fresh copy to the destination conversation and calls `gconnect_register_forwarded_attachment`. The server validates source and destination membership, block state for direct conversations, channel publishing role, group media/file restrictions, source attachment existence, size, and destination object-path ownership. The new message retains `forwarded_from_id` and copies the original MIME type and byte size from trusted attachment metadata. This code still requires two-device verification for image, video, audio/voice, and document files.
 
+## Firebase and Google sign-in configuration
+
+See `docs/GCONNECT_FIREBASE_AND_GOOGLE_SETUP.md` for the step-by-step dashboard setup. Device tokens are now registered through the authenticated `gconnect_register_device_token` RPC, which validates `auth.uid()` and performs an atomic token refresh/ownership transfer. A successful RPC grant check is not proof of device push delivery; there are currently no registered device tokens until the app is installed and signed in.
+
 ## TURN build configuration
 
 The Android Gradle build accepts these protected GitHub Actions secrets:
