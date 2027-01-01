@@ -12,6 +12,7 @@ crate-type = ["cdylib", "staticlib"]
 [dependencies]
 openmls = { version = "=0.10.0", default-features = false }
 openmls_rust_crypto = "=0.7.0"
+openmls_basic_credential = "=0.7.0"
 
 [profile.release]
 lto = true
