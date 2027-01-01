@@ -950,6 +950,12 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         loadProfileCards(listOf(profileId)).firstOrNull()
 
     fun loadConversationMembers(conversationId: String): List<ZiruliProfile> {
+        data class MemberRow(
+            val userId: String,
+            val role: String,
+            val bannedAt: String?,
+            val adminPermissions: Map<String, Boolean>
+        )
         val membersUrl = baseUrl.trimEnd('/') + "/rest/v1/conversation_members?select=user_id,role,banned_at,permissions&conversation_id=eq.$conversationId&order=joined_at.asc"
         val membersReq = auth(Request.Builder().url(membersUrl)).get().build()
         val members = http.newCall(membersReq).execute().use { response ->
@@ -966,11 +972,11 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
                             adminPermissions[key] = permissionObject.optBoolean(key, false)
                         }
                     }
-                    listOf(
-                        row.optString("user_id"),
-                        row.optString("role", "member"),
-                        row.optString("banned_at").takeIf { it.isNotBlank() && it != "null" },
-                        adminPermissions
+                    MemberRow(
+                        userId = row.optString("user_id"),
+                        role = row.optString("role", "member"),
+                        bannedAt = row.optString("banned_at").takeIf { it.isNotBlank() && it != "null" },
+                        adminPermissions = item.adminPermissions
                     )
                 }
             }
@@ -991,13 +997,9 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
                 }
             }.toMap()
         }
-        val profiles = loadProfileCards(members.map { it.first }).associateBy { it.id }
+        val profiles = loadProfileCards(members.map { it.userId }).associateBy { it.id }
         return members.mapNotNull { item ->
-            val id = item[0] as String
-            val role = item[1] as String
-            val bannedAt = item[2] as String?
-            @Suppress("UNCHECKED_CAST")
-            val adminPermissions = item[3] as Map<String,Boolean>
+            val id = item.userId
             val restriction = restrictions[id]
             profiles[id]?.copy(
                 role = role,
