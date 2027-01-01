@@ -2,6 +2,10 @@ package digital.bahram.ziruli
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.MediaType
+import okio.BufferedSink
+import java.io.InterruptedIOException
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
@@ -47,6 +51,28 @@ private fun inferAttachmentMimeType(fileName: String, providedMimeType: String):
         "ppt" -> "application/vnd.ms-powerpoint"
         "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
         else -> supplied.ifBlank { "application/octet-stream" }
+    }
+}
+
+private class ProgressRequestBody(
+    private val bytes: ByteArray,
+    private val mimeType: MediaType,
+    private val onProgress: (Long, Long) -> Unit,
+    private val shouldCancel: () -> Boolean
+) : RequestBody() {
+    override fun contentType(): MediaType = mimeType
+    override fun contentLength(): Long = bytes.size.toLong()
+    override fun writeTo(sink: BufferedSink) {
+        var offset = 0
+        val total = bytes.size
+        while (offset < total) {
+            if (shouldCancel()) throw InterruptedIOException("بارگذاری به درخواست کاربر لغو شد.")
+            val count = minOf(16 * 1024, total - offset)
+            sink.write(bytes, offset, count)
+            offset += count
+            onProgress(offset.toLong(), total.toLong())
+        }
+        sink.flush()
     }
 }
 
@@ -399,7 +425,9 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         mimeType: String,
         bytes: ByteArray,
         messageType: String = "file",
-        clientMessageId: String = UUID.randomUUID().toString()
+        clientMessageId: String = UUID.randomUUID().toString(),
+        onProgress: (Long, Long) -> Unit = { _, _ -> },
+        shouldCancel: () -> Boolean = { false }
     ) {
         require(bytes.isNotEmpty()) { "فایل خالی است." }
         require(bytes.size <= 20 * 1024 * 1024) { "حداکثر حجم فایل ۲۰ مگابایت است." }
@@ -429,10 +457,11 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         var uploaded = false
         var messageCreated = false
         try {
+            val uploadBody = ProgressRequestBody(bytes, normalizedMimeType.toMediaType(), onProgress, shouldCancel)
             val upload = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/storage/v1/object/ziruli-media/$objectPath"))
                 .header("Content-Type", normalizedMimeType)
                 .header("x-upsert", "true")
-                .post(bytes.toRequestBody(normalizedMimeType.toMediaType())).build()
+                .post(uploadBody).build()
             http.newCall(upload).execute().use { response ->
                 val raw = response.body?.string().orEmpty()
                 check(response.isSuccessful) { "بارگذاری فایل ناموفق بود (${response.code}). $raw" }
@@ -504,7 +533,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
                         .execute().use { }
                 }
             }
-            if (uploaded && messageCreated) runCatching {
+            if (uploaded) runCatching {
                 http.newCall(auth(Request.Builder().url(baseUrl.trimEnd('/') + "/storage/v1/object/ziruli-media/$objectPath")).delete().build())
                     .execute().use { }
             }
