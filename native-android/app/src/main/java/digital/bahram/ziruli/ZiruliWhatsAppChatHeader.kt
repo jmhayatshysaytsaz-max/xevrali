@@ -34,9 +34,9 @@ fun ZiruliWhatsAppChatHeader(
     onVideo: () -> Unit,
     onMenu: () -> Unit,
     callsEnabled: Boolean,
-    menuContent: @Composable () -> Unit,
     avatarUrl: String? = null,
-    onProfile: () -> Unit = {}
+    onProfile: () -> Unit = {},
+    menuContent: @Composable () -> Unit
 ) {
     Row(
         modifier = Modifier
