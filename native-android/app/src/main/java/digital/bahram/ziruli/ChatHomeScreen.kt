@@ -1967,13 +1967,13 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                 showProfileDialog = false
                 showAvatarSourceDialog = true
             },
-            onSaveProfile = if (profileDialogProfile!!.id == userId) ({ fullName, handle, bio ->
+            onSaveProfile = if (profileDialogProfile!!.id == userId) ({ fullName, displayName, handle, bio ->
                 scope.launch {
                     busy = true
                     try {
                         withContext(Dispatchers.IO) {
                             if (handle != ownProfile?.handle) privacyClient.changeOwnHandle(handle)
-                            privacyClient.updateOwnProfile(userId, fullName, bio)
+                            privacyClient.updateOwnProfile(userId, fullName, displayName, bio)
                         }
                         val refreshed = withContext(Dispatchers.IO) { client.loadProfileCard(userId) }
                             ?: throw IllegalStateException("پروفایل ذخیره شد اما بازخوانی آن ممکن نشد.")
