@@ -6,6 +6,7 @@ on:
       - feature/ziruli-complete-v1
       - feature/ziruli-e2ee-matrix
       - feature/ziruli-whatsapp-chat-ui
+      - fix/ziruli-google-oauth-callback
   pull_request:
     branches:
       - main

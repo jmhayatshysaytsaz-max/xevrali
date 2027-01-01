@@ -63,10 +63,14 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(pendingOAuthUrl) {
                 val callback = pendingOAuthUrl
                 if (callback != null) {
-                    pendingOAuthUrl = null
+                    // Keep the callback as the effect key until exchange finishes.
+                    // Clearing it here would cancel this LaunchedEffect immediately.
                     try {
                         val isRecovery = authClient.isPasswordRecoveryCallback(callback)
-                        val session = withContext(Dispatchers.IO) { if (isRecovery) authClient.completePasswordRecovery(callback) else authClient.completeGoogleOAuth(callback) }
+                        val session = withContext(Dispatchers.IO) {
+                            if (isRecovery) authClient.completePasswordRecovery(callback)
+                            else authClient.completeGoogleOAuth(callback)
+                        }
                         accessToken = session.accessToken
                         userId = session.userId
                         if (isRecovery) passwordResetToken = session.accessToken
@@ -75,6 +79,7 @@ class MainActivity : ComponentActivity() {
                         authError = error.message ?: "ورود با گوگل ناموفق بود."
                     } finally {
                         restoring = false
+                        if (pendingOAuthUrl == callback) pendingOAuthUrl = null
                     }
                 } else {
                     val cached = authClient.cachedSession()
