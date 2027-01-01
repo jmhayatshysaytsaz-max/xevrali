@@ -119,3 +119,84 @@ Recommended direction, subject to the gates below:
 - OpenMLS project and maintenance information: https://openmls.tech/
 - MLS standard: https://www.rfc-editor.org/rfc/rfc9420
 - Signal libsignal license: https://www.gnu.org/licenses/agpl-3.0.html
+
+
+## 2027-01-02 follow-up: permissive-license Android alternatives
+
+This follow-up screens alternatives against the actual GConnect constraints: native Kotlin/Android client, existing Supabase delivery and account architecture, asynchronous delivery while recipients are offline, multiple devices per account, and no new paid service. A permissive license alone is not enough; a generic cryptographic toolkit is not a complete messaging protocol.
+
+### Candidate D: Matrix Rust SDK / matrix-sdk-crypto-ffi
+
+Official projects:
+- https://github.com/matrix-org/matrix-rust-sdk
+- https://github.com/matrix-org/matrix-rust-components-kotlin
+
+Evidence:
+- The Matrix Rust SDK is Apache-2.0 and is maintained/sponsored by Element; Element uses it in Element X on Android and iOS.
+- Its `matrix-sdk-crypto` crate is described as a standalone E2EE state machine with no network I/O.
+- The upstream bindings directory explicitly lists UniFFI Kotlin bindings for `matrix-sdk-crypto`; the Kotlin distribution repository publishes Android AARs and documents Android targets including `aarch64-linux-android`.
+- The SDK's own README describes the SDK as production-ready and used by Element X, while its generated bindings and API may evolve with upstream releases.
+
+Assessment:
+- **Best permissively licensed candidate discovered for a deeper technical spike**, because it has an actual maintained Android/Kotlin distribution path and an established production user.
+- Important incompatibility: this is Matrix E2EE (Olm/Megolm/Matrix device and room semantics), not a generic drop-in Signal replacement for GConnect's custom Supabase message protocol. The crypto FFI is Matrix-specific even though it has no network I/O. Integrating it would require adapting GConnect's identity, device, key distribution, event, persistence, and recovery model to the Matrix crypto state machine; it may effectively pull GConnect toward Matrix protocol semantics.
+- Do not add the AAR or call this compatible until a code-level API and protocol-fit review proves that it can be used without replacing the existing Supabase architecture or creating an unsafe custom protocol adapter.
+- Status: **investigate further; not approved for production integration**.
+
+### Candidate E: Cossack Labs Themis
+
+Official project: https://github.com/cossacklabs/themis
+Documentation: https://docs.cossacklabs.com/themis/crypto-theory/cryptosystems/secure-session/
+
+Evidence:
+- The project repository identifies Apache-2.0 licensing and provides Java/Kotlin Android APIs.
+- Secure Session supports authenticated peer negotiation, forward secrecy, replay protection, and persistent/restorable session state.
+
+Assessment:
+- Useful cryptographic building blocks, but Secure Session is a stateful peer-session mechanism and Secure Message is a general public-key message primitive.
+- The documentation does not establish a complete asynchronous multi-device messaging protocol with pre-key delivery, independent device identities, per-device fan-out, device linking/revocation, and history recovery matching GConnect's requirements.
+- Adopting it would leave GConnect responsible for designing and reviewing substantial protocol lifecycle logic. That would be an unsafe substitute for adopting a complete, independently reviewed messaging protocol.
+- Status: **not suitable as the complete GConnect E2EE protocol**; retain only as a possible building-block reference, not a selected dependency.
+
+### Candidate F: Trixnity Kotlin Matrix SDK
+
+Official project: https://github.com/connect2x-de/trixnity
+Matrix SDK directory: https://matrix.org/ecosystem/sdks/
+
+Evidence:
+- Trixnity is a Kotlin multiplatform Matrix SDK; the Matrix SDK directory lists the core Trixnity SDK as stable and Apache-2.0.
+- The Trixnity project documents an Android/JVM target and a `trixnity-olm` module wrapping the legacy libolm implementation.
+- The separate Trixnity Messenger project is listed as AGPL-3.0-only.
+
+Assessment:
+- Kotlin/Android integration is attractive, but its documented Olm wrapper uses libolm. Matrix.org has formally deprecated libolm in favour of vodozemac and recommends migration to vodozemac; new work should not select a deprecated crypto implementation.
+- Trixnity is also Matrix-oriented, not a drop-in protocol module for the current Supabase messaging architecture.
+- The AGPL-3.0-only Trixnity Messenger project is not a permissive-license workaround.
+- Status: **not selected** unless the project demonstrates a maintained vodozemac-backed Android crypto path under a suitable license and a compatible integration model.
+
+### Comparative result
+
+| Candidate | License / Android path | Fit for GConnect today | Result |
+|---|---|---|---|
+| Matrix Rust SDK crypto FFI | Apache-2.0; Kotlin UniFFI and Android AAR path | Strong engineering maturity, but Matrix-specific device/room model and integration changes | Further technical review |
+| Themis | Apache-2.0; Java/Kotlin Android APIs | Secure primitives/session, not a complete offline multi-device messaging protocol | Not a complete solution |
+| Trixnity | Apache-2.0 core; Kotlin Android; libolm wrapper documented | Matrix-specific and legacy libolm concern; Messenger package AGPL-only | Not selected |
+| Signal libsignal | AGPLv3; Android artifacts | Strong protocol fit, but licensing and unsupported external-use concerns remain | Not approved |
+| OpenMLS | Rust; Android target built but unsupported/not tested | Group protocol, not immediate DM solution; JNI/UniFFI and integration work | Future group candidate |
+
+### Updated decision
+
+No candidate has yet passed all GConnect gates. The Matrix Rust SDK crypto FFI is the leading permissive-license research candidate, but it is **not yet a selected protocol**. The next safe step is a read-only API and architecture compatibility review of its Kotlin crypto bindings and device/key lifecycle, comparing those interfaces against GConnect's existing device registry and QR-enrollment design. If the required Matrix semantics cannot be used without replacing Supabase delivery or inventing a bespoke adapter, reject it rather than forcing integration.
+
+No cryptographic dependency, application code, database schema, Supabase data, or message behavior was changed in this follow-up. No APK was built. PR #10 remains open and unmerged; `main` remains untouched.
+
+### Sources added
+
+- Matrix Rust SDK README and license: https://github.com/matrix-org/matrix-rust-sdk
+- Matrix Rust SDK bindings overview: https://github.com/matrix-org/matrix-rust-sdk/blob/main/bindings/README.md
+- Matrix Kotlin Android distribution and build targets: https://github.com/matrix-org/matrix-rust-components-kotlin
+- Matrix.org SDK catalogue and license classifications: https://matrix.org/ecosystem/sdks/
+- Matrix.org libolm deprecation and vodozemac migration: https://matrix.org/blog/2024/08/libolm-deprecation/
+- Themis repository and Android APIs: https://github.com/cossacklabs/themis
+- Themis Secure Session design: https://docs.cossacklabs.com/themis/crypto-theory/cryptosystems/secure-session/
+- Trixnity Kotlin SDK: https://github.com/connect2x-de/trixnity
