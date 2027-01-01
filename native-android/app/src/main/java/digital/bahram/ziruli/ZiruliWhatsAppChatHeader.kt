@@ -79,6 +79,8 @@ fun ZiruliWhatsAppChatHeader(
         if (kind == "direct") {
             HeaderAction("☎", "تماس صوتی", onVoice, callsEnabled)
             HeaderAction("▣", "تماس تصویری", onVideo, callsEnabled)
+        } else if (kind == "group") {
+            HeaderAction("☎", "تماس صوتی گروهی", onVoice, callsEnabled)
         }
         Box {
             HeaderAction("⋮", "گزینه‌های بیشتر", onMenu)
