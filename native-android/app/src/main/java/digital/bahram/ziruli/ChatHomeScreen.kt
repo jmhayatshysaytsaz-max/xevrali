@@ -2067,11 +2067,12 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
             val coordinator = activeGroupCallCoordinator!!
             val groupDisplayParticipants = groupCallParticipants.map { participant ->
                 val profile = groupCallProfiles[participant.userId]
+                val displayName = profile?.fullName?.takeIf { it.isNotBlank() }
+                    ?: profile?.handle?.takeIf { it.isNotBlank() }
+                    ?: if (participant.userId == userId) "شما" else "عضو گروه"
                 ZiruliGroupCallMemberDisplay(
                     userId = participant.userId,
-                    displayName = profile?.fullName?.ifBlank { profile.handle }
-                        ?.ifBlank { if (participant.userId == userId) "شما" else "عضو گروه" }
-                        ?: if (participant.userId == userId) "شما" else "عضو گروه",
+                    displayName = displayName,
                     microphoneMuted = participant.micMuted,
                     connectionState = if (participant.userId == userId) "این دستگاه" else
                         groupCallPeerStates[participant.userId] ?: "در حال اتصال…"
