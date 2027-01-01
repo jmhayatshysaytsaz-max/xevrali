@@ -430,3 +430,65 @@ begin
 end $$;
 revoke all on function public.gconnect_join_conversation_by_invite(text) from public,anon;
 grant execute on function public.gconnect_join_conversation_by_invite(text) to authenticated;
+
+
+-- Per-user conversation preferences and moderation restrictions.
+alter table public.gconnect_profiles
+  add column if not exists presence text not null default 'offline'
+    check (presence in ('online','offline')),
+  add column if not exists last_seen_at timestamptz;
+
+create table if not exists public.gconnect_conversation_preferences (
+  conversation_id uuid not null references public.gconnect_conversations(id) on delete cascade,
+  user_id uuid not null references public.gconnect_profiles(id) on delete cascade,
+  is_favorite boolean not null default false,
+  is_muted boolean not null default false,
+  hidden_at timestamptz,
+  theme_key text not null default 'default',
+  updated_at timestamptz not null default now(),
+  primary key(conversation_id,user_id)
+);
+alter table public.gconnect_conversation_preferences enable row level security;
+drop policy if exists "gconnect conversation preferences own" on public.gconnect_conversation_preferences;
+create policy "gconnect conversation preferences own" on public.gconnect_conversation_preferences
+for all to authenticated using(user_id=(select auth.uid()))
+with check(user_id=(select auth.uid()) and public.gconnect_is_member(conversation_id));
+
+create table if not exists public.gconnect_member_restrictions (
+  conversation_id uuid not null references public.gconnect_conversations(id) on delete cascade,
+  user_id uuid not null references public.gconnect_profiles(id) on delete cascade,
+  restricted_by uuid not null references public.gconnect_profiles(id),
+  can_send_messages boolean not null default true,
+  can_send_media boolean not null default true,
+  can_send_files boolean not null default true,
+  can_send_links boolean not null default true,
+  updated_at timestamptz not null default now(),
+  primary key(conversation_id,user_id)
+);
+alter table public.gconnect_member_restrictions enable row level security;
+drop policy if exists "gconnect restrictions members read" on public.gconnect_member_restrictions;
+create policy "gconnect restrictions members read" on public.gconnect_member_restrictions
+for select to authenticated using(public.gconnect_is_member(conversation_id));
+drop policy if exists "gconnect restrictions admins manage" on public.gconnect_member_restrictions;
+create policy "gconnect restrictions admins manage" on public.gconnect_member_restrictions
+for all to authenticated using(exists(select 1 from public.gconnect_conversation_members m where m.conversation_id=gconnect_member_restrictions.conversation_id and m.user_id=(select auth.uid()) and m.role in ('owner','admin')))
+with check(exists(select 1 from public.gconnect_conversation_members m where m.conversation_id=gconnect_member_restrictions.conversation_id and m.user_id=(select auth.uid()) and m.role in ('owner','admin')) and restricted_by=(select auth.uid()));
+
+-- Storage bucket dedicated to GConnect; never reuse or mutate the legacy ZIRULI bucket.
+insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
+values('gconnect-media','gconnect-media',false,20971520,
+ array['image/jpeg','image/png','image/webp','image/gif','video/mp4','video/webm','audio/mpeg','audio/mp4','audio/ogg','audio/webm','application/pdf','text/plain','application/zip','application/octet-stream'])
+on conflict(id) do nothing;
+
+drop policy if exists "gconnect media member read" on storage.objects;
+create policy "gconnect media member read" on storage.objects for select to authenticated
+using(bucket_id='gconnect-media' and exists(
+ select 1 from public.gconnect_conversation_members m
+ where m.conversation_id=(split_part(name,'/',1))::uuid and m.user_id=(select auth.uid())
+));
+drop policy if exists "gconnect media member upload" on storage.objects;
+create policy "gconnect media member upload" on storage.objects for insert to authenticated
+with check(bucket_id='gconnect-media' and exists(
+ select 1 from public.gconnect_conversation_members m
+ where m.conversation_id=(split_part(name,'/',1))::uuid and m.user_id=(select auth.uid())
+));
