@@ -106,6 +106,27 @@ class SupabaseAuthClient(context: Context) {
             check(response.isSuccessful) { "تغییر رمز عبور ناموفق بود (${response.code}). $raw" }
         }
     }
+
+    fun ensureGConnectProfile(accessToken: String, displayName: String = ""): String {
+        val baseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
+        val request = Request.Builder()
+            .url("$baseUrl/rest/v1/rpc/gconnect_ensure_profile")
+            .header("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
+            .header("Authorization", "Bearer $accessToken")
+            .header("Content-Type", "application/json")
+            .post(JSONObject().put("requested_name", displayName).toString()
+                .toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        http.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "ساخت شناسه GConnect ناموفق بود (${response.code}). $raw" }
+            val rows = org.json.JSONArray(raw)
+            check(rows.length() > 0) { "سرور شناسه GConnect را برنگرداند." }
+            return rows.getJSONObject(0).optString("public_id")
+                .also { check(it.matches(Regex("[0-9]{8}"))) { "شناسه دریافتی معتبر نیست." } }
+        }
+    }
+
     fun createGoogleOAuthUrl(): String {
         val baseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
         require(baseUrl.startsWith("https://")) { "آدرس سرور زیورالی معتبر نیست." }
