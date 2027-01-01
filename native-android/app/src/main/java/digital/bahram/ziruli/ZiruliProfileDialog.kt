@@ -52,8 +52,8 @@ fun ZiruliProfileDialog(
                     }
                 }
                 Text(profile.fullName.ifBlank { "کاربر زیورالی" }, color = Color.White)
-                if (profile.handle.isNotBlank()) Text("@\${profile.handle}", color = Color(0xFF9FE3C8))
-                Text("شناسه کاربری: \${profile.publicCode.ifBlank { profile.id.take(8) }}", color = Color.LightGray)
+                if (profile.handle.isNotBlank()) Text("@${profile.handle}", color = Color(0xFF9FE3C8))
+                Text("شناسه کاربری: ${profile.publicCode.ifBlank { profile.id.take(8) }}", color = Color.LightGray)
                 if (profile.bio.isNotBlank()) Text(profile.bio, color = Color.White)
                 if (isOwnProfile) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
