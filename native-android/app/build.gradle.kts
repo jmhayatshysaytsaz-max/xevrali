@@ -56,7 +56,7 @@ android {
     val releaseKeystore = layout.buildDirectory.file("secure/gconnect-release.jks").get().asFile
     if (signingValuesPresent) {
         releaseKeystore.parentFile.mkdirs()
-        releaseKeystore.writeBytes(java.util.Base64.getDecoder().decode(keystoreBase64))
+        releaseKeystore.writeBytes(java.util.Base64.getDecoder().decode(requireNotNull(keystoreBase64)))
     }
 
     signingConfigs {
