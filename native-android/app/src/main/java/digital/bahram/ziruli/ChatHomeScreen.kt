@@ -645,7 +645,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
         }
     }
 
-    Column(Modifier.fillMaxSize().background(when (chatTheme) { "emerald" -> Color(0xFF071D17); "midnight" -> Color(0xFF0B1422); "wood" -> Color(0xFF21170F); "ocean" -> Color(0xFF071923); else -> Color(0xFF080B0A) }).statusBarsPadding().then(if (selected != null) Modifier.navigationBarsPadding().imePadding() else Modifier).padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 0.dp)) {
+    Column(Modifier.fillMaxSize().background(when (chatTheme) { "emerald" -> Color(0xFF071D17); "midnight" -> Color(0xFF0B1422); "wood" -> Color(0xFF21170F); "ocean" -> Color(0xFF071923); else -> Color(0xFF080B0A) }).statusBarsPadding().then(if (selected != null || showMore) Modifier.navigationBarsPadding().imePadding() else Modifier).padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 0.dp)) {
         Column(Modifier.fillMaxWidth().weight(1f)) {
         if (selected == null) {
             Row(Modifier.fillMaxWidth().background(Color(0xFF101A16)).padding(horizontal = 16.dp, vertical = 14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -663,7 +663,8 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
             }
         }
         if (showMore && selected == null) {
-            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).background(Color(0xFF101A16)).padding(12.dp)) {
+            Column(Modifier.fillMaxWidth().weight(1f).background(Color(0xFF101A16))) {
+                Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(12.dp)) {
                 Text("شناسه کاربری من", color = Color(0xFF9FE3C8))
                 Text(if (myPublicCode.isBlank()) "در حال دریافت شناسه…" else myPublicCode, color = Color.White, style = MaterialTheme.typography.headlineSmall)
                 Text("برای شروع گفت‌وگوی خصوصی، شناسه ۸ رقمی مخاطب را وارد کن.", color = Color.LightGray)
@@ -845,7 +846,10 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                 Button(onClick = { showMore = false; onSignOut() }) { Text("خروج از حساب کاربری") }
                 Button(onClick = { showAbout = true }) { Text("درباره زیورالی") }
                 Button(onClick = { showStorageManager = true; downloadedAttachments = downloadRegistry.load() }) { Text("مدیریت حافظه") }
-                Button(onClick = { showMore = false }) { Text("بستن") }
+                }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    Button(onClick = { showMore = false }, modifier = Modifier.fillMaxWidth()) { Text("× بستن") }
+                }
             }
         }
         if (selected == null) {
