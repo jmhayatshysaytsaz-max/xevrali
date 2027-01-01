@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ziruli-validation-${{ github.ref }}
+  group: ziruli-validation-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
