@@ -1,10 +1,10 @@
 use openmls::{
+    credentials::test_utils::BasicCredential,
     prelude::{tls_codec::*, *},
     *,
 };
-use openmls_basic_credential::{BasicCredential, SignatureKeyPair};
+use openmls_basic_credential::SignatureKeyPair;
 use openmls_rust_crypto::OpenMlsRustCrypto;
-use openmls_traits::signatures::Signer;
 
 fn identity(
     label: &[u8],
@@ -18,7 +18,7 @@ fn identity(
     (
         CredentialWithKey {
             credential: credential.into(),
-            signature_key: signer.to_public_vec().into(),
+            signature_key: signer.public().into(),
         },
         signer,
     )
@@ -29,7 +29,7 @@ fn two_independent_clients_exchange_keypackage_welcome_and_ciphertext() {
     // Two independent providers model two separate installations.
     let alice_provider = OpenMlsRustCrypto::default();
     let bob_provider = OpenMlsRustCrypto::default();
-    let suite = Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_ED25519;
+    let suite = Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
 
     let (alice_credential, alice_signer) = identity(b"Alice-test", &alice_provider, suite);
     let (bob_credential, bob_signer) = identity(b"Bob-test", &bob_provider, suite);
@@ -72,9 +72,10 @@ fn two_independent_clients_exchange_keypackage_welcome_and_ciphertext() {
         .expect("Alice could not merge the add-member commit");
 
     let welcome_message: MlsMessageIn = welcome.into();
-    let welcome = welcome_message
-        .into_welcome()
-        .expect("expected MLS Welcome");
+    let welcome = match welcome_message.extract() {
+        MlsMessageBodyIn::Welcome(welcome) => welcome,
+        _ => panic!("expected MLS Welcome"),
+    };
 
     let join_config = MlsGroupJoinConfig::builder()
         .use_ratchet_tree_extension(true)
