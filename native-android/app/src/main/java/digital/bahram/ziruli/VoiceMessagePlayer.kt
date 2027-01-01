@@ -186,6 +186,16 @@ fun VoiceMessagePlayer(
                     style = MaterialTheme.typography.labelSmall
                 )
             }
+            Text(
+                when {
+                    loading -> "در حال دریافت و آماده‌سازی صدا…"
+                    player == null -> "برای دریافت و پخش لمس کن"
+                    playing -> "در حال پخش"
+                    else -> "آماده پخش"
+                },
+                color = Color(0xFF9FE3C8),
+                style = MaterialTheme.typography.labelSmall
+            )
         }
     }
 }
