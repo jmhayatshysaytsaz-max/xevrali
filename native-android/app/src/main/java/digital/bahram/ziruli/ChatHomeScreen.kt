@@ -545,6 +545,16 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                     color = Color(0xFFFFC078), modifier = Modifier.padding(vertical = 4.dp)
                 )
                 Button(onClick = {
+                    val changed = privacySettings.copy(readReceipts = !privacySettings.readReceipts)
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) { privacyClient.savePrivacy(userId, changed) }
+                            privacySettings = changed
+                            status = if (changed.readReceipts) "رسید خوانده‌شدن پیام‌ها فعال شد." else "رسید خوانده‌شدن پیام‌ها غیرفعال شد."
+                        } catch (e: Exception) { status = e.message ?: "ذخیره تنظیم رسید خواندن ناموفق بود." }
+                    }
+                }) { Text(if (privacySettings.readReceipts) "رسید خواندن پیام‌ها: روشن" else "رسید خواندن پیام‌ها: خاموش") }
+                Button(onClick = {
                     val changed = privacySettings.copy(showMessagePreview = !privacySettings.showMessagePreview)
                     scope.launch {
                         try {
