@@ -83,10 +83,16 @@ class ZiruliGroupCallCoordinator(
                         .toSet()
 
                     engine.peerIds().filterNot { it in activePeerIds }.forEach { departedId ->
+                        val departedLink = linkByPeer.remove(departedId)
+                        if (departedLink != null) {
+                            withContext(Dispatchers.IO) {
+                                runCatching { signaling.closeGroupCallLink(departedLink.id) }
+                            }
+                        }
                         engine.closePeer(departedId)
-                        linkByPeer.remove(departedId)
                         remoteDescriptionReady.remove(departedId)
                         pendingRemoteIce.remove(departedId)
+                        initiatedPeers.remove(departedId)
                         onPeerState(departedId, "از تماس خارج شد")
                     }
 
@@ -96,24 +102,29 @@ class ZiruliGroupCallCoordinator(
 
                     // Every pair has exactly one offerer: the lexicographically smaller UUID.
                     for (remoteId in activePeerIds.filter { userId < it }) {
-                        val existing = links.firstOrNull {
-                            it.callerId == userId && it.calleeId == remoteId
-                        }
-                        if (existing == null && !initiatedPeers.contains(remoteId)) {
+                        val existing = links
+                            .filter { it.callerId == userId && it.calleeId == remoteId }
+                            .maxByOrNull { it.negotiationRound }
+                        if ((existing == null || existing.status == "closed") &&
+                            !initiatedPeers.contains(remoteId)
+                        ) {
                             engine.ensurePeer(remoteId)
                             val offer = engine.createOffer(remoteId)
                             val offerJson = JSONObject()
                                 .put("type", offer.type.canonicalForm())
                                 .put("sdp", offer.description)
+                            val nextRound = (existing?.negotiationRound ?: 0) + 1
                             val created = withContext(Dispatchers.IO) {
-                                signaling.createGroupCallLink(callId, userId, remoteId, offerJson)
+                                signaling.createGroupCallLink(
+                                    callId, userId, remoteId, nextRound, offerJson
+                                )
                             }
                             initiatedPeers.add(remoteId)
                             linkByPeer[remoteId] = created
                             links = links + created
                             flushLocalIce(remoteId, created.id)
                             onPeerState(remoteId, "در حال برقراری اتصال…")
-                        } else if (existing != null) {
+                        } else if (existing != null && existing.status != "closed") {
                             linkByPeer[remoteId] = existing
                             initiatedPeers.add(remoteId)
                         }
@@ -132,7 +143,7 @@ class ZiruliGroupCallCoordinator(
 
                         if (link.calleeId == userId &&
                             link.status == "pending" &&
-                            handledOffers.add(link.id)
+                            link.id !in handledOffers
                         ) {
                             val offerSdp = link.offer.optString("sdp")
                             check(offerSdp.isNotBlank()) { "اطلاعات تماس دریافتی خالی است." }
@@ -150,12 +161,13 @@ class ZiruliGroupCallCoordinator(
                             withContext(Dispatchers.IO) {
                                 signaling.acceptGroupCallLink(link.id, answerJson)
                             }
+                            handledOffers.add(link.id)
                             onPeerState(remoteId, "پاسخ تماس ارسال شد؛ در حال اتصال…")
                         }
 
                         if (link.callerId == userId &&
                             link.answer != null &&
-                            appliedAnswers.add(link.id)
+                            link.id !in appliedAnswers
                         ) {
                             val answerSdp = link.answer.optString("sdp")
                             check(answerSdp.isNotBlank()) { "پاسخ تماس گروهی خالی است." }
@@ -166,6 +178,7 @@ class ZiruliGroupCallCoordinator(
                             )
                             remoteDescriptionReady.add(remoteId)
                             flushPendingRemoteIce(remoteId)
+                            appliedAnswers.add(link.id)
                         }
 
                         val candidates = withContext(Dispatchers.IO) {
