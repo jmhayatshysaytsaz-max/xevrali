@@ -1246,7 +1246,10 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                             profileDialogAvatarUrl = selectedPeerAvatarUrl
                             showProfileDialog = true
                         } else status = "اطلاعات پروفایل مخاطب هنوز دریافت نشده است."
-                    } else status = "برای دیدن اطلاعات گروه، گزینه‌های بیشتر را باز کن."
+                    } else {
+                        conversationPage = "info"
+                        showChatMenu = false
+                    }
                 }
             ) {
                 ConversationActionMenu(
@@ -1700,6 +1703,27 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                 showProfileDialog = false
                 showAvatarSourceDialog = true
             },
+            onSaveProfile = if (profileDialogProfile!!.id == userId) ({ fullName, handle, bio ->
+                scope.launch {
+                    busy = true
+                    try {
+                        withContext(Dispatchers.IO) {
+                            privacyClient.updateOwnProfile(userId, fullName, bio)
+                            if (handle != ownProfile?.handle) privacyClient.changeOwnHandle(handle)
+                        }
+                        val refreshed = withContext(Dispatchers.IO) { client.loadProfileCard(userId) }
+                            ?: throw IllegalStateException("پروفایل ذخیره شد اما بازخوانی آن ممکن نشد.")
+                        ownProfile = refreshed
+                        profileDialogProfile = refreshed
+                        profileFullName = refreshed.fullName
+                        profileBio = refreshed.bio
+                        status = "اطلاعات پروفایل به‌روزرسانی شد."
+                    } catch (e: Exception) {
+                        status = e.message ?: "ذخیره پروفایل ناموفق بود."
+                    } finally { busy = false }
+                }
+            }) else null,
+            saving = busy,
             onRemoveAvatar = if (profileDialogProfile!!.id == userId) ({
                 scope.launch {
                     busy = true
