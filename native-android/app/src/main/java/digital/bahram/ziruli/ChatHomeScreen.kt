@@ -870,6 +870,10 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                             onDragCancel = { horizontalDrag = 0f }
                         )
                     }.padding(12.dp)) {
+                        message.replyToId?.let { replyId ->
+                            val referencedMessage = messages.firstOrNull { it.id == replyId }
+                            Text("در پاسخ به: " + (referencedMessage?.body ?: "پیام قبلی"), color = Color(0xFF8FD7B9), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                        }
                         Text(
                             (if (message.senderId == userId) "من: " else "مخاطب: ") +
                                 (if (message.deletedAt != null) "این پیام حذف شده است" else
@@ -1018,7 +1022,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                 OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f),
                     label = { Text("پیام") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text), minLines = 1, maxLines = 5)
                 Button(onClick = { attachmentPicker.launch(arrayOf("*/*")) }, modifier = Modifier.size(44.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text("＋") }
-                if (draft.isBlank()) {
+                if (draft.isBlank() || isRecordingVoice) {
                     Button(onClick = {
                         if (isRecordingVoice) {
                             scope.launch {
