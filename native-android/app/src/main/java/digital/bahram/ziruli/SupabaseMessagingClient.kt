@@ -301,21 +301,17 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
     }
 
     fun loadConversationMembers(conversationId:String):List<ZiruliProfile> {
-        val url=baseUrl.trimEnd('/')+"/rest/v1/gconnect_conversation_members?select=user_id,role,banned_at&conversation_id=eq.$conversationId&order=joined_at.asc"
-        val members=http.newCall(auth(Request.Builder().url(url)).get().build()).execute().use{r->
-            val raw=r.body?.string().orEmpty();check(r.isSuccessful){"دریافت اعضای گفتگو ناموفق بود (${r.code}). $raw"}
-            val rows=JSONArray(raw);(0 until rows.length()).mapNotNull{i->rows.optJSONObject(i)?.let{Triple(it.optString("user_id"),it.optString("role","member"),it.optString("banned_at").takeIf{v->v.isNotBlank()&&v!="null"})}}
+        val rows=JSONArray(rpc("gconnect_get_conversation_profiles",JSONObject().put("target_conversation",conversationId)))
+        return (0 until rows.length()).mapNotNull { index ->
+            val row=rows.optJSONObject(index) ?: return@mapNotNull null
+            val id=row.optString("user_id")
+            if(id.isBlank()||id=="null") return@mapNotNull null
+            val username=row.optString("username")
+            val avatar=row.optString("avatar_path").takeIf{it.isNotBlank()&&it!="null"}
+            val banned=row.optString("banned_at").takeIf{it.isNotBlank()&&it!="null"}
+            ZiruliProfile(id,username,row.optString("display_name"),avatar,row.optString("about"),
+                row.optString("role","member"),banned)
         }
-        if(members.isEmpty()) return emptyList()
-        val ids=members.joinToString(","){it.first}
-        val purl=baseUrl.trimEnd('/')+"/rest/v1/gconnect_profiles?select=id,username,display_name,avatar_path,about&id=in.($ids)"
-        val profiles=http.newCall(auth(Request.Builder().url(purl)).get().build()).execute().use{r->
-            val raw=r.body?.string().orEmpty();check(r.isSuccessful){"دریافت پروفایل اعضا ناموفق بود (${r.code}). $raw"}
-            val rows=JSONArray(raw);(0 until rows.length()).mapNotNull{i->rows.optJSONObject(i)?.let{row->
-                val username=row.optString("username"); ZiruliProfile(row.optString("id"),username,row.optString("display_name"),row.optString("avatar_path").takeIf{it.isNotBlank()&&it!="null"},row.optString("about"))
-            }}.associateBy{it.id}
-        }
-        return members.mapNotNull{(id,role,banned)->profiles[id]?.copy(role=role,bannedAt=banned)}
     }
 
     fun setConversationPreference(conversationId: String,userId: String,favorite: Boolean?=null,muted: Boolean?=null,hidden: Boolean?=null,theme: String?=null) {
