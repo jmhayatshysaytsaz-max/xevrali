@@ -400,9 +400,17 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         }
     }
 
-    fun updateGroupAvatar(conversationId: String, userId: String, mimeType: String, bytes: ByteArray) {
+    fun updateGroupAvatar(
+        conversationId: String,
+        userId: String,
+        mimeType: String,
+        bytes: ByteArray,
+        previousObjectPath: String? = null
+    ) {
         require(mimeType in setOf("image/jpeg", "image/png", "image/webp")) { "تصویر گروه باید JPG، PNG یا WebP باشد." }
         require(bytes.isNotEmpty() && bytes.size <= 5 * 1024 * 1024) { "حجم تصویر گروه باید حداکثر ۵ مگابایت باشد." }
+        requireUuid(conversationId, "شناسه گروه")
+        requireUuid(userId, "شناسه مدیر")
         val extension = when (mimeType) { "image/png" -> "png"; "image/webp" -> "webp"; else -> "jpg" }
         val objectPath = "$conversationId/$userId/group_avatar_${System.currentTimeMillis()}.$extension"
         val upload = auth(Request.Builder().url(storageObjectUrl(objectPath)))
@@ -414,7 +422,50 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             val raw = response.body?.string().orEmpty()
             check(response.isSuccessful) { "بارگذاری تصویر گروه ناموفق بود (${response.code}). $raw" }
         }
-        val payload = JSONObject().put("avatar_path", objectPath).put("updated_at", nowIsoUtc())
+        try {
+            val payload = JSONObject().put("avatar_path", objectPath).put("updated_at", nowIsoUtc())
+            val update = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/conversations?id=eq.$conversationId"))
+                .header("Content-Type", "application/json")
+                .header("Prefer", "return=minimal")
+                .patch(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            http.newCall(update).execute().use { response ->
+                val raw = response.body?.string().orEmpty()
+                check(response.isSuccessful) { "ثبت تصویر گروه ناموفق بود (${response.code}). $raw" }
+            }
+        } catch (error: Exception) {
+            runCatching {
+                http.newCall(auth(Request.Builder().url(storageObjectUrl(objectPath))).delete().build())
+                    .execute().use { it.close() }
+            }
+            throw error
+        }
+        previousObjectPath
+            ?.takeIf { it != objectPath && it.startsWith("$conversationId/") && it.substringAfterLast('/').startsWith("group_avatar_") }
+            ?.let { oldPath ->
+                runCatching {
+                    http.newCall(auth(Request.Builder().url(storageObjectUrl(oldPath))).delete().build())
+                        .execute().use { response -> response.close() }
+                }
+            }
+    }
+
+    fun removeGroupAvatar(conversationId: String, objectPath: String?) {
+        requireUuid(conversationId, "شناسه گروه")
+        if (!objectPath.isNullOrBlank()) {
+            require(
+                objectPath.startsWith("$conversationId/") &&
+                    objectPath.substringAfterLast('/').startsWith("group_avatar_")
+            ) { "کلید تصویر این گروه معتبر نیست." }
+            val delete = auth(Request.Builder().url(storageObjectUrl(objectPath))).delete().build()
+            http.newCall(delete).execute().use { response ->
+                val raw = response.body?.string().orEmpty()
+                check(response.isSuccessful || response.code == 404) {
+                    "حذف تصویر گروه از فضای ذخیره‌سازی ناموفق بود (${response.code}). $raw"
+                }
+            }
+        }
+        val payload = JSONObject().put("avatar_path", JSONObject.NULL).put("updated_at", nowIsoUtc())
         val update = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/conversations?id=eq.$conversationId"))
             .header("Content-Type", "application/json")
             .header("Prefer", "return=minimal")
@@ -422,7 +473,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             .build()
         http.newCall(update).execute().use { response ->
             val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "ثبت تصویر گروه ناموفق بود (${response.code}). $raw" }
+            check(response.isSuccessful) { "حذف تصویر از اطلاعات گروه ناموفق بود (${response.code}). $raw" }
         }
     }
 
