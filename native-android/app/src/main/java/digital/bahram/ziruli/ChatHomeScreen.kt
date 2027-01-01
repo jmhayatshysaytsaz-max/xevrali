@@ -132,6 +132,10 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
     val callPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
         callPermissionGranted = results.values.all { it }
     }
+    val profileCameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) profileCameraPicker.launch()
+        else status = "برای گرفتن عکس پروفایل باید مجوز دوربین را بدهی."
+    }
     val voiceRecorder = remember(context) { VoiceNoteRecorder(context) }
     val downloadRegistry = remember(userId) { DownloadedAttachmentRegistry(context, userId) }
     var downloadedAttachments by remember(userId) { mutableStateOf(downloadRegistry.load()) }
@@ -155,6 +159,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
     var pendingAvatarMime by remember { mutableStateOf<String?>(null) }
     var pendingAvatarBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var showAvatarPreview by remember { mutableStateOf(false) }
+    var showAvatarSourceDialog by remember { mutableStateOf(false) }
     var ownProfile by remember { mutableStateOf<ZiruliProfile?>(null) }
     var ownAvatarUrl by remember { mutableStateOf<String?>(null) }
     var selectedPeerProfile by remember { mutableStateOf<ZiruliProfile?>(null) }
@@ -700,7 +705,16 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
         if (showMore && selected == null) {
             Column(Modifier.fillMaxWidth().weight(1f).background(Color(0xFF101A16))) {
                 Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(12.dp)) {
-                Text("شناسه کاربری من", color = Color(0xFF9FE3C8))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("شناسه کاربری من", color = Color(0xFF9FE3C8))
+                    TextButton(onClick = {
+                        ownProfile?.let { profile ->
+                            profileDialogProfile = profile
+                            profileDialogAvatarUrl = ownAvatarUrl
+                            showProfileDialog = true
+                        } ?: run { status = "پروفایل هنوز در حال دریافت است." }
+                    }) { Text("مشاهده پروفایل") }
+                }
                 Text(if (myPublicCode.isBlank()) "در حال دریافت شناسه…" else myPublicCode, color = Color.White, style = MaterialTheme.typography.headlineSmall)
                 Text("برای شروع گفت‌وگوی خصوصی، شناسه ۸ رقمی مخاطب را وارد کن.", color = Color.LightGray)
                 OutlinedTextField(
@@ -792,7 +806,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                 OutlinedTextField(value = profileFullName, onValueChange = { profileFullName = it }, modifier = Modifier.fillMaxWidth(), label = { Text("نام نمایشی") }, singleLine = true)
                 OutlinedTextField(value = profileBio, onValueChange = { profileBio = it }, modifier = Modifier.fillMaxWidth(), label = { Text("معرفی کوتاه") }, minLines = 2)
                 Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { privacyClient.updateOwnProfile(userId, profileFullName, profileBio) }; status = "اطلاعات حساب ذخیره شد." } catch (e: Exception) { status = e.message ?: "ذخیره اطلاعات حساب ناموفق بود." } } }) { Text("ذخیره اطلاعات حساب") }
-                Button(onClick = { profileAvatarPicker.launch(arrayOf("image/jpeg", "image/png", "image/webp")) }) { Text("تغییر تصویر پروفایل") }
+                Button(onClick = { showAvatarSourceDialog = true }) { Text("تغییر تصویر پروفایل") }
                 Text("حریم خصوصی", color = Color(0xFF9FE3C8), modifier = Modifier.padding(top = 12.dp))
                 @Suppress("UNUSED_VARIABLE")
                 val privacyChoices = listOf("everyone", "contacts", "nobody")
@@ -1084,7 +1098,18 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                 onVoice = { beginOutgoingCall("audio") },
                 onVideo = { beginOutgoingCall("video") },
                 onMenu = { showChatMenu = true },
-                callsEnabled = selected!!.kind == "direct" && activeCallCoordinator == null
+                callsEnabled = selected!!.kind == "direct" && activeCallCoordinator == null,
+                avatarUrl = selectedPeerAvatarUrl ?: conversationAvatarUrls[selected!!.id],
+                onProfile = {
+                    if (selected!!.kind == "direct") {
+                        val peer = selectedPeerProfile
+                        if (peer != null) {
+                            profileDialogProfile = peer
+                            profileDialogAvatarUrl = selectedPeerAvatarUrl
+                            showProfileDialog = true
+                        } else status = "اطلاعات پروفایل مخاطب هنوز دریافت نشده است."
+                    } else status = "برای دیدن اطلاعات گروه، گزینه‌های بیشتر را باز کن."
+                }
             ) {
                 ConversationActionMenu(
                     conversation = selected!!,
