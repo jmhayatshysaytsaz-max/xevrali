@@ -89,3 +89,80 @@ fun ZiruliActiveCallDialog(
         }
     )
 }
+
+
+data class ZiruliGroupCallMemberDisplay(
+    val userId: String,
+    val displayName: String,
+    val microphoneMuted: Boolean,
+    val connectionState: String
+)
+
+@Composable
+fun ZiruliGroupCallDialog(
+    groupName: String,
+    callStatus: String,
+    participants: List<ZiruliGroupCallMemberDisplay>,
+    currentUserId: String,
+    microphoneMuted: Boolean,
+    speakerEnabled: Boolean,
+    canEndForEveryone: Boolean,
+    onToggleMicrophone: () -> Unit,
+    onToggleSpeaker: () -> Unit,
+    onLeave: () -> Unit,
+    onEndForEveryone: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onLeave,
+        title = { Text("تماس صوتی گروه · $groupName") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(callStatus, color = Color(0xFF9FE3C8))
+                Text("شرکت‌کنندگان · ${participants.size}/4", color = Color.White)
+                participants.forEach { participant ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().background(
+                            Color(0xFF14251E),
+                            RoundedCornerShape(12.dp)
+                        ).height(48.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                participant.displayName + if (participant.userId == currentUserId) " · شما" else "",
+                                color = Color.White
+                            )
+                            Text(participant.connectionState, color = Color(0xFF91B7A5))
+                        }
+                        Text(
+                            if (participant.microphoneMuted) "میکروفون خاموش" else "میکروفون روشن",
+                            color = if (participant.microphoneMuted) Color(0xFFFFC078) else Color(0xFF9FE3C8)
+                        )
+                    }
+                }
+                if (participants.isEmpty()) {
+                    Text("در انتظار اتصال اعضای گروه…", color = Color.LightGray)
+                }
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                TextButton(onClick = onToggleMicrophone) {
+                    Text(if (microphoneMuted) "وصل میکروفون" else "قطع میکروفون")
+                }
+                TextButton(onClick = onToggleSpeaker) {
+                    Text(if (speakerEnabled) "صدای گوشی" else "بلندگو")
+                }
+                if (canEndForEveryone) {
+                    Button(onClick = onEndForEveryone) { Text("پایان برای همه") }
+                } else {
+                    Button(onClick = onLeave) { Text("خروج از تماس") }
+                }
+            }
+        },
+        dismissButton = {
+            if (canEndForEveryone) TextButton(onClick = onLeave) { Text("فقط خروج") }
+        }
+    )
+}
