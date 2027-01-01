@@ -537,3 +537,31 @@ begin
 end $$;
 revoke all on function public.gconnect_leave_group(uuid) from public,anon;
 grant execute on function public.gconnect_leave_group(uuid) to authenticated;
+
+
+-- Atomic attachment message registration after the object upload succeeds.
+create or replace function public.gconnect_register_attachment(
+ target_conversation uuid, display_file_name text, object_path text,
+ file_mime_type text, file_byte_size bigint, attachment_type text,
+ request_nonce uuid
+) returns uuid language plpgsql security definer set search_path=public,auth,pg_temp as $$
+declare me uuid:=auth.uid(); new_id uuid; normalized_type text;
+begin
+ if me is null then raise exception 'Authentication required'; end if;
+ if not public.gconnect_is_member(target_conversation) then raise exception 'دسترسی به گفتگو ندارید'; end if;
+ if file_byte_size<=0 or file_byte_size>20971520 then raise exception 'حجم فایل نامعتبر است'; end if;
+ if object_path not like target_conversation::text||'/'||me::text||'/%' then raise exception 'مسیر فایل نامعتبر است'; end if;
+ if file_mime_type not in ('image/jpeg','image/png','image/webp','image/gif','video/mp4','video/webm','audio/mpeg','audio/mp4','audio/ogg','audio/webm','application/pdf','text/plain','application/zip','application/octet-stream') then raise exception 'نوع فایل پشتیبانی نمی‌شود'; end if;
+ normalized_type:=case when attachment_type in ('image','video','audio','voice') then attachment_type else 'document' end;
+ insert into public.gconnect_messages(conversation_id,sender_id,client_nonce,body,message_type)
+ values(target_conversation,me,request_nonce,left(display_file_name,120),normalized_type)
+ on conflict(sender_id,client_nonce) do update set client_nonce=excluded.client_nonce
+ returning id into new_id;
+ insert into public.gconnect_attachments(message_id,owner_id,storage_path,mime_type,byte_size)
+ values(new_id,me,object_path,file_mime_type,file_byte_size)
+ on conflict(storage_path) do nothing;
+ update public.gconnect_conversations set updated_at=now() where id=target_conversation;
+ return new_id;
+end $$;
+revoke all on function public.gconnect_register_attachment(uuid,text,text,text,bigint,text,uuid) from public,anon;
+grant execute on function public.gconnect_register_attachment(uuid,text,text,text,bigint,text,uuid) to authenticated;
