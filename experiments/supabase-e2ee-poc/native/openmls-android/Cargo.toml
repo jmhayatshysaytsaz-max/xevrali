@@ -19,3 +19,7 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = "symbols"
+
+[dev-dependencies]
+# BasicCredential is exposed by OpenMLS only for tests/examples.
+openmls = { version = "=0.10.0", features = ["test-utils"] }
