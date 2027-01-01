@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Bitmap.CompressFormat
 import java.io.ByteArrayOutputStream
+import java.io.File
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -45,6 +46,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -104,6 +106,7 @@ fun ConversationDetailsPage(
     var showGroupAvatarCrop by remember(conversation.id) { mutableStateOf(false) }
     var showGroupAvatarPreview by remember(conversation.id) { mutableStateOf(false) }
     var groupAvatarSaving by remember(conversation.id) { mutableStateOf(false) }
+    var groupCameraFile by remember(conversation.id) { mutableStateOf<File?>(null) }
 
     fun stageGroupAvatar(bytes: ByteArray, mime: String) {
         if (mime !in setOf("image/jpeg", "image/png", "image/webp") || bytes.isEmpty() || bytes.size > 5 * 1024 * 1024) {
@@ -131,15 +134,43 @@ fun ConversationDetailsPage(
             } catch (error: Exception) { onStatus(error.message ?: "انتخاب تصویر گروه ناموفق بود.") }
         }
     }
-    val groupCameraPicker = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
-        if (bitmap != null) {
-            val output = ByteArrayOutputStream()
-            bitmap.compress(CompressFormat.JPEG, 92, output)
-            stageGroupAvatar(output.toByteArray(), "image/jpeg")
-        } else onStatus("گرفتن عکس گروه لغو شد.")
+    val groupCameraPicker = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+        val file = groupCameraFile
+        groupCameraFile = null
+        if (success && file != null) scope.launch {
+            try {
+                val bytes = withContext(Dispatchers.IO) { file.readBytes() }
+                stageGroupAvatar(bytes, "image/jpeg")
+            } catch (error: Exception) {
+                onStatus(error.message ?: "خواندن عکس دوربین گروه ممکن نشد.")
+            } finally {
+                file.delete()
+            }
+        } else {
+            file?.delete()
+            onStatus("گرفتن عکس گروه لغو شد.")
+        }
     }
+
+    fun launchGroupCameraCapture() {
+        try {
+            val folder = File(context.cacheDir, "camera")
+            if (!folder.exists() && !folder.mkdirs()) {
+                throw IllegalStateException("ساخت پوشه موقت دوربین ممکن نشد.")
+            }
+            val file = File(folder, "ziruli_group_avatar_${System.currentTimeMillis()}.jpg")
+            groupCameraFile = file
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            groupCameraPicker.launch(uri)
+        } catch (error: Exception) {
+            groupCameraFile?.delete()
+            groupCameraFile = null
+            onStatus(error.message ?: "آماده‌سازی دوربین گروه ناموفق بود.")
+        }
+    }
+
     val groupCameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) groupCameraPicker.launch(null)
+        if (granted) launchGroupCameraCapture()
         else onStatus("برای گرفتن عکس گروه باید مجوز دوربین را بدهی.")
     }
     var members by remember(conversation.id) { mutableStateOf<List<ZiruliProfile>>(emptyList()) }
@@ -333,7 +364,7 @@ fun ConversationDetailsPage(
                     Button(onClick = { avatarPicker.launch(arrayOf("image/jpeg", "image/png", "image/webp")) }) { Text("انتخاب از گالری") }
                     Button(onClick = {
                         if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                            groupCameraPicker.launch(null)
+                            launchGroupCameraCapture()
                         } else groupCameraPermission.launch(Manifest.permission.CAMERA)
                     }) { Text("گرفتن عکس") }
                 }
