@@ -1168,8 +1168,8 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
             )
         }
         if (status.isNotBlank()) Text(status, color = Color(0xFFB9E8D6), modifier = Modifier.padding(top = 8.dp))
-        if (selected == null) Spacer(Modifier.weight(1f))
-        if (selected == null) Row(
+        if (selected == null && !showMore && conversationPage.isBlank()) Spacer(Modifier.weight(1f))
+        if (selected == null && !showMore && conversationPage.isBlank()) Row(
             Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 4.dp).background(Color(0xFF101A16)).padding(horizontal = 6.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
