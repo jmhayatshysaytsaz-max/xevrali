@@ -867,3 +867,58 @@ grant update(status,answer,accepted_at,ended_at) on public.gconnect_calls to aut
 
 revoke insert,update on public.gconnect_attachments from authenticated;
 grant select,delete on public.gconnect_attachments to authenticated;
+
+
+-- Receipts are writable/deletable only by the receiving account; message senders
+-- may read receipts for their own messages but cannot forge or erase them.
+drop policy if exists "gconnect receipts participant" on public.gconnect_message_receipts;
+create policy "gconnect receipts read" on public.gconnect_message_receipts
+for select to authenticated using(
+ user_id=(select auth.uid())
+ or exists(select 1 from public.gconnect_messages m where m.id=message_id and m.sender_id=(select auth.uid()))
+);
+create policy "gconnect receipts insert own" on public.gconnect_message_receipts
+for insert to authenticated with check(
+ user_id=(select auth.uid())
+ and exists(select 1 from public.gconnect_messages m where m.id=message_id and public.gconnect_is_member(m.conversation_id))
+);
+create policy "gconnect receipts update own" on public.gconnect_message_receipts
+for update to authenticated using(user_id=(select auth.uid()))
+with check(user_id=(select auth.uid()) and exists(
+ select 1 from public.gconnect_messages m where m.id=message_id and public.gconnect_is_member(m.conversation_id)
+));
+create policy "gconnect receipts delete own" on public.gconnect_message_receipts
+for delete to authenticated using(user_id=(select auth.uid()));
+
+-- A conversation member can read reactions, but only the author can change
+-- or remove their own reaction.
+drop policy if exists "gconnect reactions member" on public.gconnect_message_reactions;
+create policy "gconnect reactions read" on public.gconnect_message_reactions
+for select to authenticated using(exists(
+ select 1 from public.gconnect_messages m where m.id=message_id and public.gconnect_is_member(m.conversation_id)
+));
+create policy "gconnect reactions insert own" on public.gconnect_message_reactions
+for insert to authenticated with check(user_id=(select auth.uid()) and exists(
+ select 1 from public.gconnect_messages m where m.id=message_id and public.gconnect_is_member(m.conversation_id)
+));
+create policy "gconnect reactions update own" on public.gconnect_message_reactions
+for update to authenticated using(user_id=(select auth.uid()))
+with check(user_id=(select auth.uid()) and exists(
+ select 1 from public.gconnect_messages m where m.id=message_id and public.gconnect_is_member(m.conversation_id)
+));
+create policy "gconnect reactions delete own" on public.gconnect_message_reactions
+for delete to authenticated using(user_id=(select auth.uid()));
+
+-- Attachment metadata is readable by conversation members, inserted by the
+-- message author through the registration RPC, and removable only by its owner.
+drop policy if exists "gconnect attachments participant" on public.gconnect_attachments;
+create policy "gconnect attachments member read" on public.gconnect_attachments
+for select to authenticated using(owner_id=(select auth.uid()) or exists(
+ select 1 from public.gconnect_messages m where m.id=message_id and public.gconnect_is_member(m.conversation_id)
+));
+create policy "gconnect attachments owner insert" on public.gconnect_attachments
+for insert to authenticated with check(owner_id=(select auth.uid()) and exists(
+ select 1 from public.gconnect_messages m where m.id=message_id and m.sender_id=(select auth.uid())
+));
+create policy "gconnect attachments owner delete" on public.gconnect_attachments
+for delete to authenticated using(owner_id=(select auth.uid()));
