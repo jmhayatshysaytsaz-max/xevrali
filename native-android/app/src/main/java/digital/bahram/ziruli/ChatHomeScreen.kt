@@ -109,6 +109,8 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
     var passwordDraft by remember { mutableStateOf("") }
     var isAdminUser by remember { mutableStateOf(false) }
     var adminReports by remember { mutableStateOf<List<PrivacyAndReportsClient.AdminReport>>(emptyList()) }
+    var adminReportFilter by remember { mutableStateOf("open") }
+    var adminNoteDraft by remember { mutableStateOf("") }
     var pendingDeleteDownload by remember { mutableStateOf<DownloadedZiruliAttachment?>(null) }
     var confirmClearAllDownloads by remember { mutableStateOf(false) }
     var isRecordingVoice by remember { mutableStateOf(false) }
@@ -590,7 +592,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                 Button(onClick = {
                     scope.launch {
                         try {
-                            adminReports = withContext(Dispatchers.IO) { privacyClient.loadAdminReports("open", 100) }
+                            adminReports = withContext(Dispatchers.IO) { privacyClient.loadAdminReports(adminReportFilter, 100) }
                             showAdminReports = true
                         } catch (e: Exception) {
                             status = e.message ?: "دسترسی به صف گزارش‌های مدیریتی ممکن نیست."
@@ -1120,7 +1122,20 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
             onDismissRequest = { showAdminReports = false },
             title = { Text("صف بررسی گزارش‌ها") },
             text = { Column {
-                if (adminReports.isEmpty()) Text("گزارش بازی برای بررسی وجود ندارد.", color = Color(0xFF667781))
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf("open" to "باز", "reviewing" to "در حال بررسی", "closed" to "بسته", "rejected" to "ردشده", "all" to "همه").forEach { (filter, label) ->
+                        TextButton(onClick = {
+                            adminReportFilter = filter
+                            scope.launch {
+                                try { adminReports = withContext(Dispatchers.IO) { privacyClient.loadAdminReports(filter, 100) } }
+                                catch (e: Exception) { status = e.message ?: "بارگذاری گزارش‌ها ناموفق بود." }
+                            }
+                        }) { Text(if (adminReportFilter == filter) "• $label" else label) }
+                    }
+                }
+                OutlinedTextField(value = adminNoteDraft, onValueChange = { adminNoteDraft = it },
+                    modifier = Modifier.fillMaxWidth(), label = { Text("یادداشت مدیر (اختیاری)") }, minLines = 2)
+                if (adminReports.isEmpty()) Text("در این فیلتر گزارشی وجود ندارد.", color = Color(0xFF667781))
                 adminReports.forEach { report ->
                     Text("گزارش‌دهنده: ${report.reporterName}", color = Color(0xFF667781))
                     report.reportedUserName?.let { Text("گزارش‌شده: $it", color = Color(0xFF667781)) }
@@ -1128,9 +1143,9 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                     Text("وضعیت: ${report.status} · ${report.createdAt}", color = Color(0xFF667781))
                     report.adminNote?.let { Text("یادداشت مدیر: $it", color = Color(0xFF128C7E)) }
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(onClick = { scope.launch { try { withContext(Dispatchers.IO) { privacyClient.reviewAdminReport(report.id, "reviewing") }; adminReports = adminReports.filterNot { it.id == report.id }; status = "گزارش بررسی شد." } catch (e: Exception) { status = e.message ?: "تغییر وضعیت گزارش ناموفق بود." } } }) { Text("در حال بررسی") }
-                        TextButton(onClick = { scope.launch { try { withContext(Dispatchers.IO) { privacyClient.reviewAdminReport(report.id, "closed") }; adminReports = adminReports.filterNot { it.id == report.id }; status = "اقدام روی گزارش ثبت شد." } catch (e: Exception) { status = e.message ?: "ثبت اقدام ناموفق بود." } } }) { Text("بستن گزارش") }
-                        TextButton(onClick = { scope.launch { try { withContext(Dispatchers.IO) { privacyClient.reviewAdminReport(report.id, "rejected") }; adminReports = adminReports.filterNot { it.id == report.id }; status = "گزارش رد شد." } catch (e: Exception) { status = e.message ?: "رد گزارش ناموفق بود." } } }) { Text("رد") }
+                        TextButton(onClick = { scope.launch { try { withContext(Dispatchers.IO) { privacyClient.reviewAdminReport(report.id, "reviewing", adminNoteDraft) }; adminReports = adminReports.filterNot { it.id == report.id }; status = "گزارش بررسی شد." } catch (e: Exception) { status = e.message ?: "تغییر وضعیت گزارش ناموفق بود." } } }) { Text("در حال بررسی") }
+                        TextButton(onClick = { scope.launch { try { withContext(Dispatchers.IO) { privacyClient.reviewAdminReport(report.id, "closed", adminNoteDraft) }; adminReports = adminReports.filterNot { it.id == report.id }; status = "اقدام روی گزارش ثبت شد." } catch (e: Exception) { status = e.message ?: "ثبت اقدام ناموفق بود." } } }) { Text("بستن گزارش") }
+                        TextButton(onClick = { scope.launch { try { withContext(Dispatchers.IO) { privacyClient.reviewAdminReport(report.id, "rejected", adminNoteDraft) }; adminReports = adminReports.filterNot { it.id == report.id }; status = "گزارش رد شد." } catch (e: Exception) { status = e.message ?: "رد گزارش ناموفق بود." } } }) { Text("رد") }
                     }
                     Divider(color = Color(0xFFE9EDEF))
                 }
