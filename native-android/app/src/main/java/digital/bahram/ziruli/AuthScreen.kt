@@ -46,12 +46,12 @@ fun AuthScreen(
     val scope = rememberCoroutineScope()
 
     Column(
-        modifier = Modifier.fillMaxSize().background(Color(0xFF080B0A)).imePadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(24.dp),
+        modifier = Modifier.fillMaxSize().background(Color(0xFFFFFFFF)).imePadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Text("ZIRULI", color = Color(0xFF00A878), style = MaterialTheme.typography.headlineLarge)
-        Text(if (isSignUp) "ساخت حساب زیورالی" else "ورود به زیورالی", color = Color.White)
+        Text("GConnect", color = Color(0xFF25D366), style = MaterialTheme.typography.headlineLarge)
+        Text(if (isSignUp) "ساخت حساب زیورالی" else "ورود به زیورالی", color = Color(0xFF111B21))
 
         OutlinedButton(
             onClick = onGoogleSignIn,
@@ -61,7 +61,7 @@ fun AuthScreen(
         ) {
             Text("ادامه با Google")
         }
-        Text("یا ورود با ایمیل", color = Color(0xFFB9C9C2), modifier = Modifier.padding(top = 14.dp))
+        Text("یا ورود با ایمیل", color = Color(0xFF667781), modifier = Modifier.padding(top = 14.dp))
 
         OutlinedTextField(
             value = email, onValueChange = { email = it.trim() },
@@ -120,7 +120,7 @@ fun AuthScreen(
         }
         val visibleMessage = message.ifBlank { externalMessage }
         if (visibleMessage.isNotBlank()) {
-            Text(visibleMessage, color = Color(0xFFB9E8D6), modifier = Modifier.padding(top = 12.dp))
+            Text(visibleMessage, color = Color(0xFF128C7E), modifier = Modifier.padding(top = 12.dp))
         }
     }
 }
@@ -132,12 +132,12 @@ fun PasswordResetScreen(client: SupabaseAuthClient, accessToken: String, onCompl
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
-    Column(Modifier.fillMaxSize().background(Color(0xFF080B0A)).imePadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Text("تعیین رمز جدید", color = Color(0xFF00A878), style = MaterialTheme.typography.headlineSmall)
+    Column(Modifier.fillMaxSize().background(Color(0xFFFFFFFF)).imePadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Text("تعیین رمز جدید", color = Color(0xFF25D366), style = MaterialTheme.typography.headlineSmall)
         OutlinedTextField(value = password, onValueChange = { password = it }, modifier = Modifier.fillMaxWidth().padding(top = 16.dp), label = { Text("رمز جدید") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
         OutlinedTextField(value = confirm, onValueChange = { confirm = it }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp), label = { Text("تکرار رمز جدید") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
         Button(enabled = !busy && isZiruliPasswordStrong(password) && password == confirm, onClick = { busy = true; scope.launch { try { withContext(Dispatchers.IO) { client.updatePassword(accessToken, password) }; onComplete() } catch (error: Exception) { message = error.message ?: "تغییر رمز ناموفق بود." } finally { busy = false } } }, modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) { Text(if (busy) "در حال ذخیره…" else "ذخیره رمز جدید") }
         TextButton(onClick = onCancel, enabled = !busy) { Text("بازگشت") }
-        if (message.isNotBlank()) Text(message, color = Color(0xFFB9E8D6))
+        if (message.isNotBlank()) Text(message, color = Color(0xFF128C7E))
     }
 }
