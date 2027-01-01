@@ -970,24 +970,16 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                 }
                 Text(ownProfile?.fullName?.ifBlank { "کاربر زیورالی" } ?: "در حال دریافت پروفایل…", color = Color.White)
                 Text("حساب کاربری", color = Color(0xFF9FE3C8), modifier = Modifier.padding(top = 12.dp))
-                OutlinedTextField(value = profileFullName, onValueChange = { profileFullName = it }, modifier = Modifier.fillMaxWidth(), label = { Text("نام نمایشی") }, singleLine = true)
-                OutlinedTextField(value = profileBio, onValueChange = { profileBio = it }, modifier = Modifier.fillMaxWidth(), label = { Text("معرفی کوتاه") }, minLines = 2)
-                Button(onClick = {
-                    scope.launch {
-                        try {
-                            withContext(Dispatchers.IO) {
-                                privacyClient.updateOwnProfile(userId, profileFullName, profileBio)
-                            }
-                            val refreshedProfile = withContext(Dispatchers.IO) { client.loadProfileCard(userId) }
-                            ownProfile = refreshedProfile
-                            if (profileDialogProfile?.id == userId) profileDialogProfile = refreshedProfile
-                            status = "اطلاعات حساب ذخیره و به‌روزرسانی شد."
-                        } catch (e: Exception) {
-                            status = e.message ?: "ذخیره اطلاعات حساب ناموفق بود."
-                        }
-                    }
-                }) { Text("ذخیره اطلاعات حساب") }
-                Button(onClick = { showAvatarSourceDialog = true }) { Text("تغییر تصویر پروفایل") }
+                Button(
+                    onClick = {
+                        ownProfile?.let { profile ->
+                            profileDialogProfile = profile
+                            profileDialogAvatarUrl = ownAvatarUrl
+                            showProfileDialog = true
+                        } ?: run { status = "پروفایل هنوز در حال دریافت است." }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("مشاهده و ویرایش پروفایل") }
                 Text("حریم خصوصی", color = Color(0xFF9FE3C8), modifier = Modifier.padding(top = 12.dp))
                 @Suppress("UNUSED_VARIABLE")
                 val privacyChoices = listOf("everyone", "contacts", "nobody")
@@ -1775,8 +1767,8 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                     busy = true
                     try {
                         withContext(Dispatchers.IO) {
-                            privacyClient.updateOwnProfile(userId, fullName, bio)
                             if (handle != ownProfile?.handle) privacyClient.changeOwnHandle(handle)
+                            privacyClient.updateOwnProfile(userId, fullName, bio)
                         }
                         val refreshed = withContext(Dispatchers.IO) { client.loadProfileCard(userId) }
                             ?: throw IllegalStateException("پروفایل ذخیره شد اما بازخوانی آن ممکن نشد.")
