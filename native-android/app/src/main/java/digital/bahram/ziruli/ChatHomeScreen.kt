@@ -113,7 +113,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
     var isRecordingVoice by remember { mutableStateOf(false) }
     val callSignaling = remember(accessToken) { CallSignalingClient(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, accessToken) }
     var incomingCall by remember { mutableStateOf<CallSignalingClient.Call?>(null) }
-    var incomingCallerName by remember { mutableStateOf("کاربر زیورالی") }
+    var incomingCallerName by remember { mutableStateOf("کاربر GConnect") }
     var activeCallCoordinator by remember { mutableStateOf<WebRtcCallCoordinator?>(null) }
     var activeCallType by remember { mutableStateOf("audio") }
     var callStatus by remember { mutableStateOf("") }
@@ -298,10 +298,10 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                     client.loadConversationMembers(call.conversationId)
                         .firstOrNull { it.id == call.callerId }
                         ?.fullName?.takeIf { it.isNotBlank() }
-                        ?: "کاربر زیورالی"
+                        ?: "کاربر GConnect"
                 }
-            } catch (_: Exception) { "کاربر زیورالی" }
-        } else incomingCallerName = "کاربر زیورالی"
+            } catch (_: Exception) { "کاربر GConnect" }
+        } else incomingCallerName = "کاربر GConnect"
     }
 
     val latestCallCoordinator = rememberUpdatedState(activeCallCoordinator)
@@ -572,7 +572,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                     }
                 }
                 Button(onClick = { showPasswordDialog = true }) { Text("تغییر رمز عبور") }
-                Button(onClick = { showAbout = true }) { Text("درباره زیورالی") }
+                Button(onClick = { showAbout = true }) { Text("درباره GConnect") }
                 Button(onClick = { showStorageManager = true; downloadedAttachments = downloadRegistry.load() }) { Text("مدیریت حافظه") }
                 Button(onClick = { showMore = false }) { Text("بستن") }
             }
@@ -636,7 +636,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                             Text(result.detail, color = Color(0xFF667781), style = MaterialTheme.typography.labelSmall, maxLines = 2)
                         }
                     }
-                    Divider(color = Color.DarkGray)
+                    Divider(color = Color(0xFFE9EDEF))
                 }
             }
             Button(onClick = { refreshConversations() }, enabled = !busy) { Text("به‌روزرسانی") }
@@ -656,7 +656,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                             Text(if (conversation.kind == "group") "گروه" else "گفتگو", color = Color(0xFF667781))
                         }
                     }
-                    Divider(color = Color.DarkGray)
+                    Divider(color = Color(0xFFE9EDEF))
                 }
             }
         } else if (!showMore) {
@@ -722,12 +722,12 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                     }
                 }) { Text("ساخت کد دعوت") }
                 if (inviteResult.isNotBlank()) Text("کد دعوت (اعتبار ۷ روز): $inviteResult", color = Color(0xFF128C7E))
-                if (inviteResult.isNotBlank()) Button(onClick = { val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "کد دعوت گروه زیورالی: $inviteResult"); context.startActivity(Intent.createChooser(share, "اشتراک‌گذاری دعوت گروه")) }) { Text("اشتراک‌گذاری دعوت") }
+                if (inviteResult.isNotBlank()) Button(onClick = { val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "کد دعوت گروه GConnect: $inviteResult"); context.startActivity(Intent.createChooser(share, "اشتراک‌گذاری دعوت گروه")) }) { Text("اشتراک‌گذاری دعوت") }
                 Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.revokeConversationInvites(selected!!.id) }; inviteResult = ""; status = "دعوت‌های فعال گروه لغو شدند." } catch (e: Exception) { status = e.message ?: "لغو دعوت‌ها ناموفق بود." } } }) { Text("لغو دعوت‌های فعال") }
             }
             LazyColumn(Modifier.weight(1f, fill = true)) {
                 items(messages.filter { messageSearch.isBlank() || (it.deletedAt == null && it.body.contains(messageSearch.trim(), ignoreCase = true)) }, key = { it.id }) { message ->
-                    Column(Modifier.fillMaxWidth().padding(vertical = 5.dp).background(when (chatTheme) { "emerald" -> if (message.senderId == userId) Color(0xFFD9FDD3) else Color(0xFFFFFFFF); "midnight" -> if (message.senderId == userId) Color(0xFF26354A) else Color(0xFF1B2636); "wood" -> if (message.senderId == userId) Color(0xFF60452F) else Color(0xFF3C3028); "ocean" -> if (message.senderId == userId) Color(0xFF16465C) else Color(0xFF17313D); else -> if (message.senderId == userId) Color(0xFFD9FDD3) else Color(0xFFFFFFFF) }, RoundedCornerShape(16.dp)).padding(12.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 5.dp).background(when (chatTheme) { "emerald" -> if (message.senderId == userId) Color(0xFFD9FDD3) else Color(0xFFFFFFFF); "midnight" -> if (message.senderId == userId) Color(0xFFD9FDD3) else Color(0xFFFFFFFF); "wood" -> if (message.senderId == userId) Color(0xFFD9FDD3) else Color(0xFFFFFFFF); "ocean" -> if (message.senderId == userId) Color(0xFFD9FDD3) else Color(0xFFFFFFFF); else -> if (message.senderId == userId) Color(0xFFD9FDD3) else Color(0xFFFFFFFF) }, RoundedCornerShape(16.dp)).padding(12.dp)) {
                         Text(
                             (if (message.senderId == userId) "من: " else "مخاطب: ") +
                                 (if (message.deletedAt != null) "این پیام حذف شده است" else
@@ -938,7 +938,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("شروع گفتگوی خصوصی") }
 
-                    Divider(color = Color.DarkGray)
+                    Divider(color = Color(0xFFE9EDEF))
                     Text("گروه جدید", color = Color(0xFF25D366))
                     OutlinedTextField(
                         value = groupTitle,
@@ -965,7 +965,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("ساخت گروه") }
 
-                    Divider(color = Color.DarkGray)
+                    Divider(color = Color(0xFFE9EDEF))
                     Text("پیوستن به گروه", color = Color(0xFF25D366))
                     OutlinedTextField(
                         value = inviteCode,
@@ -1008,7 +1008,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
             if (downloadedAttachments.isNotEmpty()) TextButton(onClick = { confirmClearAllDownloads = true }) { Text("پاک‌سازی همه فایل‌های ذخیره‌شده") }
         } }, confirmButton = { TextButton(onClick = { showStorageManager = false }) { Text("بستن") } })
         if (pendingDeleteDownload != null) AlertDialog(onDismissRequest = { pendingDeleteDownload = null }, title = { Text("حذف نسخه ذخیره‌شده؟") }, text = { Text("فقط فایل ذخیره‌شده روی گوشی حذف می‌شود؛ پیام و فایل اصلی گفت‌وگو در سرور باقی می‌ماند.") }, confirmButton = { TextButton(onClick = { val item = pendingDeleteDownload ?: return@TextButton; pendingDeleteDownload = null; try { context.contentResolver.delete(Uri.parse(item.uri), null, null); downloadRegistry.remove(item.uri); downloadedAttachments = downloadRegistry.load(); status = "نسخه محلی فایل حذف شد." } catch (e: Exception) { status = e.message ?: "حذف فایل محلی ناموفق بود." } }) { Text("حذف نسخه محلی") } }, dismissButton = { TextButton(onClick = { pendingDeleteDownload = null }) { Text("انصراف") } })
-        if (confirmClearAllDownloads) AlertDialog(onDismissRequest = { confirmClearAllDownloads = false }, title = { Text("پاک‌سازی همه دانلودها؟") }, text = { Text("فقط نسخه‌های ذخیره‌شده در فهرست زیورالی حذف می‌شوند؛ پیام‌ها و فایل‌های اصلی سرور حذف نمی‌شوند.") }, confirmButton = { TextButton(onClick = { confirmClearAllDownloads = false; downloadedAttachments.toList().forEach { item -> runCatching { context.contentResolver.delete(Uri.parse(item.uri), null, null) }; downloadRegistry.remove(item.uri) }; downloadedAttachments = downloadRegistry.load(); status = "پاک‌سازی نسخه‌های محلی انجام شد." }) { Text("پاک‌سازی") } }, dismissButton = { TextButton(onClick = { confirmClearAllDownloads = false }) { Text("انصراف") } })
+        if (confirmClearAllDownloads) AlertDialog(onDismissRequest = { confirmClearAllDownloads = false }, title = { Text("پاک‌سازی همه دانلودها؟") }, text = { Text("فقط نسخه‌های ذخیره‌شده در فهرست GConnect حذف می‌شوند؛ پیام‌ها و فایل‌های اصلی سرور حذف نمی‌شوند.") }, confirmButton = { TextButton(onClick = { confirmClearAllDownloads = false; downloadedAttachments.toList().forEach { item -> runCatching { context.contentResolver.delete(Uri.parse(item.uri), null, null) }; downloadRegistry.remove(item.uri) }; downloadedAttachments = downloadRegistry.load(); status = "پاک‌سازی نسخه‌های محلی انجام شد." }) { Text("پاک‌سازی") } }, dismissButton = { TextButton(onClick = { confirmClearAllDownloads = false }) { Text("انصراف") } })
         if (showAbout) AlertDialog(onDismissRequest = { showAbout = false }, title = { Text("GConnect") }, text = { Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) { Text("Z", color = Color(0xFF25D366), style = MaterialTheme.typography.displayLarge); Text("GConnect Messenger", color = Color(0xFF111B21)); Text("ساخته‌شده توسط BAHRAM DIGITAL", color = Color(0xFF128C7E)); Text("توسعه‌دهنده: بهرام اصلانی", color = Color(0xFF667781)) } }, confirmButton = { TextButton(onClick = { showAbout = false }) { Text("بستن") } })
 
 
@@ -1042,7 +1042,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                         TextButton(onClick = { scope.launch { try { withContext(Dispatchers.IO) { privacyClient.reviewAdminReport(report.id, "closed") }; adminReports = adminReports.filterNot { it.id == report.id }; status = "اقدام روی گزارش ثبت شد." } catch (e: Exception) { status = e.message ?: "ثبت اقدام ناموفق بود." } } }) { Text("بستن گزارش") }
                         TextButton(onClick = { scope.launch { try { withContext(Dispatchers.IO) { privacyClient.reviewAdminReport(report.id, "closed") }; adminReports = adminReports.filterNot { it.id == report.id }; status = "گزارش رد شد." } catch (e: Exception) { status = e.message ?: "رد گزارش ناموفق بود." } } }) { Text("رد") }
                     }
-                    Divider(color = Color.DarkGray)
+                    Divider(color = Color(0xFFE9EDEF))
                 }
             } },
             confirmButton = { TextButton(onClick = { showAdminReports = false }) { Text("بستن") } }
