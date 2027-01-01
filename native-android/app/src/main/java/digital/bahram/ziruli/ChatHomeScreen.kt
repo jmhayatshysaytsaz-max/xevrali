@@ -668,7 +668,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                         }
                         Column(Modifier.weight(1f)) {
                             Text(conversation.title, color = Color(0xFF111B21))
-                            Text(if (conversation.kind == "group") "گروه" else "گفتگو", color = Color(0xFF667781))
+                            Text(when (conversation.kind) { "group" -> "گروه"; "channel" -> "کانال"; "community" -> "انجمن"; else -> "گفتگو" }, color = Color(0xFF667781))
                         }
                     }
                     Divider(color = Color(0xFFE9EDEF))
@@ -737,12 +737,21 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                     }
                 }) { Text("ساخت کد دعوت") }
                 if (inviteResult.isNotBlank()) Text("کد دعوت (اعتبار ۷ روز): $inviteResult", color = Color(0xFF128C7E))
-                if (inviteResult.isNotBlank()) Button(onClick = { val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "کد دعوت گروه GConnect: $inviteResult"); context.startActivity(Intent.createChooser(share, "اشتراک‌گذاری دعوت گروه")) }) { Text("اشتراک‌گذاری دعوت") }
+                if (inviteResult.isNotBlank()) Button(onClick = { val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "کد دعوت GConnect: $inviteResult"); context.startActivity(Intent.createChooser(share, "اشتراک‌گذاری دعوت گروه")) }) { Text("اشتراک‌گذاری دعوت") }
                 Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.revokeConversationInvites(selected!!.id) }; inviteResult = ""; status = "دعوت‌های فعال گروه لغو شدند." } catch (e: Exception) { status = e.message ?: "لغو دعوت‌ها ناموفق بود." } } }) { Text("لغو دعوت‌های فعال") }
             }
             LazyColumn(Modifier.weight(1f, fill = true)) {
                 items(messages.filter { messageSearch.isBlank() || (it.deletedAt == null && it.body.contains(messageSearch.trim(), ignoreCase = true)) }, key = { it.id }) { message ->
                     Column(Modifier.fillMaxWidth().padding(vertical = 5.dp).background(when (chatTheme) { "emerald" -> if (message.senderId == userId) Color(0xFFD9FDD3) else Color(0xFFFFFFFF); "midnight" -> if (message.senderId == userId) Color(0xFFD9FDD3) else Color(0xFFFFFFFF); "wood" -> if (message.senderId == userId) Color(0xFFD9FDD3) else Color(0xFFFFFFFF); "ocean" -> if (message.senderId == userId) Color(0xFFD9FDD3) else Color(0xFFFFFFFF); else -> if (message.senderId == userId) Color(0xFFD9FDD3) else Color(0xFFFFFFFF) }, RoundedCornerShape(16.dp)).padding(12.dp)) {
+                        if (message.replyToId != null) {
+                            val repliedMessage = messages.firstOrNull { it.id == message.replyToId }
+                            Text(
+                                "↳ پاسخ به: " + (repliedMessage?.body?.takeIf { it.isNotBlank() } ?: "پیام قبلی"),
+                                color = Color(0xFF128C7E),
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1
+                            )
+                        }
                         Text(
                             (if (message.senderId == userId) "من: " else "مخاطب: ") +
                                 (if (message.deletedAt != null) "این پیام حذف شده است" else
@@ -892,6 +901,18 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                     }
                 }
             }
+            if (replyingTo != null) {
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("در پاسخ به پیام", color = Color(0xFF128C7E), style = MaterialTheme.typography.labelMedium)
+                        Text(replyingTo?.body.orEmpty().ifBlank { "رسانه یا پیام حذف‌شده" }, color = Color(0xFF667781), maxLines = 1)
+                    }
+                    TextButton(onClick = { replyingTo = null }) { Text("لغو پاسخ") }
+                }
+            }
             Row(Modifier.fillMaxWidth()) {
                 OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f),
                     label = { Text("پیام") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text))
@@ -959,7 +980,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                         value = groupTitle,
                         onValueChange = { groupTitle = it },
                         modifier = Modifier.fillMaxWidth(),
-                        label = { Text("نام گروه") },
+                        label = { Text("نام گروه یا کانال") },
                         singleLine = true
                     )
                     Button(
@@ -979,6 +1000,25 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                         enabled = !busy && groupTitle.isNotBlank(),
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("ساخت گروه") }
+
+                    Button(
+                        onClick = {
+                            val title = groupTitle.trim()
+                            showNewConversationDialog = false
+                            scope.launch {
+                                busy = true
+                                try {
+                                    withContext(Dispatchers.IO) { client.createChannelConversation(title) }
+                                    groupTitle = ""
+                                    refreshConversations()
+                                    status = "کانال ساخته شد؛ فقط مدیران می‌توانند در آن منتشر کنند."
+                                } catch (e: Exception) { status = e.message ?: "ساخت کانال ناموفق بود." }
+                                finally { busy = false }
+                            }
+                        },
+                        enabled = !busy && groupTitle.trim().length in 1..80,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("ساخت کانال") }
 
                     Divider(color = Color(0xFFE9EDEF))
                     Text("پیوستن به گروه", color = Color(0xFF25D366))
