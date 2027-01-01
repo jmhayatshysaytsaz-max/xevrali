@@ -137,6 +137,11 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         return createDirectConversationByPublicCode(row.optString("public_id"))
     }
 
+    fun createGroupConversation(title:String):String {
+        require(title.trim().isNotEmpty()){"نام گروه را وارد کن."}
+        return rpc("gconnect_create_group",JSONObject().put("group_title",title.trim()).put("group_description",""))
+    }
+
     fun updateGroupDetails(conversationId: String, title: String, description: String) {
         require(title.trim().length in 2..80) { "نام گروه باید بین ۲ تا ۸۰ نویسه باشد." }
         require(description.length <= 500) { "توضیحات گروه حداکثر ۵۰۰ نویسه است." }
