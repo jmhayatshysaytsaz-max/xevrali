@@ -54,7 +54,8 @@ data class ZiruliProfile(
     val canSendVideos: Boolean = true,
     val canSendVoiceMessages: Boolean = true,
     val canStartGroupCalls: Boolean = true,
-    val canJoinGroupCalls: Boolean = true
+    val canJoinGroupCalls: Boolean = true,
+    val adminPermissions: Map<String, Boolean> = emptyMap()
 )
 data class ZiruliSearchResult(val kind: String, val title: String, val detail: String, val conversationId: String, val messageId: String? = null, val profileId: String? = null)
 
@@ -949,7 +950,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         loadProfileCards(listOf(profileId)).firstOrNull()
 
     fun loadConversationMembers(conversationId: String): List<ZiruliProfile> {
-        val membersUrl = baseUrl.trimEnd('/') + "/rest/v1/conversation_members?select=user_id,role,banned_at&conversation_id=eq.$conversationId&order=joined_at.asc"
+        val membersUrl = baseUrl.trimEnd('/') + "/rest/v1/conversation_members?select=user_id,role,banned_at,permissions&conversation_id=eq.$conversationId&order=joined_at.asc"
         val membersReq = auth(Request.Builder().url(membersUrl)).get().build()
         val members = http.newCall(membersReq).execute().use { response ->
             val raw = response.body?.string().orEmpty()
@@ -957,10 +958,19 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             val rows = JSONArray(raw)
             (0 until rows.length()).mapNotNull { index ->
                 rows.optJSONObject(index)?.let { row ->
-                    Triple(
+                    val adminPermissions = mutableMapOf<String,Boolean>()
+                    row.optJSONObject("permissions")?.let { permissionObject ->
+                        val keys = permissionObject.keys()
+                        while (keys.hasNext()) {
+                            val key = keys.next()
+                            adminPermissions[key] = permissionObject.optBoolean(key, false)
+                        }
+                    }
+                    listOf(
                         row.optString("user_id"),
                         row.optString("role", "member"),
-                        row.optString("banned_at").takeIf { it.isNotBlank() && it != "null" }
+                        row.optString("banned_at").takeIf { it.isNotBlank() && it != "null" },
+                        adminPermissions
                     )
                 }
             }
@@ -982,7 +992,12 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             }.toMap()
         }
         val profiles = loadProfileCards(members.map { it.first }).associateBy { it.id }
-        return members.mapNotNull { (id, role, bannedAt) ->
+        return members.mapNotNull { item ->
+            val id = item[0] as String
+            val role = item[1] as String
+            val bannedAt = item[2] as String?
+            @Suppress("UNCHECKED_CAST")
+            val adminPermissions = item[3] as Map<String,Boolean>
             val restriction = restrictions[id]
             profiles[id]?.copy(
                 role = role,
@@ -995,7 +1010,8 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
                 canSendVideos = restriction?.optBoolean("can_send_videos", true) ?: true,
                 canSendVoiceMessages = restriction?.optBoolean("can_send_voice_messages", true) ?: true,
                 canStartGroupCalls = restriction?.optBoolean("can_start_group_calls", true) ?: true,
-                canJoinGroupCalls = restriction?.optBoolean("can_join_group_calls", true) ?: true
+                canJoinGroupCalls = restriction?.optBoolean("can_join_group_calls", true) ?: true,
+                adminPermissions = adminPermissions
             )
         }
     }
@@ -1028,6 +1044,28 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
     fun manageGroupMember(conversationId: String, targetUserId: String, action: String) {
         require(action in setOf("promote_admin", "demote_admin", "remove_member", "ban_member", "unban_member"))
         rpc("manage_ziruli_group_member", JSONObject().put("p_conversation_id", conversationId).put("p_target_user_id", targetUserId).put("p_action", action))
+    }
+
+    fun setAdminPermissions(
+        conversationId: String,
+        targetUserId: String,
+        permissions: Map<String, Boolean>
+    ) {
+        val allowed = setOf(
+            "change_group_name","change_group_photo","change_group_description",
+            "add_members","remove_members","appoint_admin","restrict_members",
+            "manage_group_permissions","start_group_calls","join_group_calls",
+            "manage_call_participants"
+        )
+        require(permissions.keys.all { it in allowed }) { "مجوز مدیر شامل گزینه نامعتبر است." }
+        val values = JSONObject().apply { permissions.forEach { (key,value) -> put(key,value) } }
+        rpc(
+            "set_ziruli_admin_permissions",
+            JSONObject()
+                .put("p_conversation_id", conversationId)
+                .put("p_target_user_id", targetUserId)
+                .put("p_permissions", values)
+        )
     }
 
     fun loadBlockedUsers(userId: String): List<ZiruliProfile> {
