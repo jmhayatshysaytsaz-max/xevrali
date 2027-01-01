@@ -52,6 +52,7 @@ test("two identities share one inbox and exchange an encrypted DM with a second 
     const incoming = await clientA.conversations.createDm(clientC.inboxId);
     let received = [];
     for (let attempt = 0; attempt < 12; attempt += 1) {
+      await incoming.sync();
       received = await incoming.messages({ limit: 20 });
       if (received.some((message) => message.id === messageId)) break;
       await delay(1_000);
