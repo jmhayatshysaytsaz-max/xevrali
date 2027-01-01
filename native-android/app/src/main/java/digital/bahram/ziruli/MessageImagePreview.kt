@@ -31,15 +31,16 @@ fun MessageImagePreview(
     onOpen: (String) -> Unit,
     onError: (String) -> Unit = {}
 ) {
+    var failed by remember(objectPath) { mutableStateOf(false) }
     val imageUrl by produceState<String?>(initialValue = null, objectPath) {
         value = try {
             withContext(Dispatchers.IO) { client.createSignedAttachmentUrl(objectPath) }
         } catch (error: Exception) {
+            failed = true
             onError(error.message ?: "دریافت تصویر ناموفق بود.")
             null
         }
     }
-    var failed by remember(objectPath) { mutableStateOf(false) }
 
     if (imageUrl != null && !failed) {
         AsyncImage(
