@@ -327,3 +327,32 @@ $$;
 revoke all on function public.gconnect_list_inbox() from public, anon;
 grant execute on function public.gconnect_list_inbox() to authenticated;
 
+
+
+-- Prevent clients from self-joining arbitrary private conversations or
+-- creating orphan conversations through direct table writes.
+drop policy if exists "gconnect conversations creator insert" on public.gconnect_conversations;
+drop policy if exists "gconnect members self join" on public.gconnect_conversation_members;
+
+create or replace function public.gconnect_create_group(group_title text, group_description text default '')
+returns uuid
+language plpgsql
+security definer
+set search_path = public, auth, pg_temp
+as $$
+declare me uuid := auth.uid(); new_id uuid;
+begin
+  if me is null then raise exception 'Authentication required'; end if;
+  if length(trim(coalesce(group_title,''))) not between 1 and 80 then
+    raise exception 'نام گروه باید بین ۱ تا ۸۰ نویسه باشد';
+  end if;
+  insert into public.gconnect_conversations(kind,title,description,created_by)
+  values('group',trim(group_title),left(coalesce(group_description,''),500),me)
+  returning id into new_id;
+  insert into public.gconnect_conversation_members(conversation_id,user_id,role)
+  values(new_id,me,'owner');
+  return new_id;
+end;
+$$;
+revoke all on function public.gconnect_create_group(text,text) from public, anon;
+grant execute on function public.gconnect_create_group(text,text) to authenticated;
