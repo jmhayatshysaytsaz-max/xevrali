@@ -30,7 +30,6 @@ fun AuthScreen(
     onGoogleSignIn: () -> Unit,
     onAuthenticated: (SupabaseAuthClient.AuthResult) -> Unit
 ) {
-    var openingGoogle by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier.fillMaxSize()
@@ -56,10 +55,8 @@ fun AuthScreen(
         )
         Button(
             onClick = {
-                openingGoogle = true
                 onGoogleSignIn()
             },
-            enabled = !openingGoogle,
             modifier = Modifier.fillMaxWidth().padding(top = 28.dp),
             shape = RoundedCornerShape(12.dp)
         ) {
@@ -73,7 +70,7 @@ fun AuthScreen(
                 modifier = Modifier.padding(top = 16.dp)
             )
             OutlinedButton(
-                onClick = { openingGoogle = false },
+                onClick = onGoogleSignIn,
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
             ) { Text("تلاش دوباره") }
         }
