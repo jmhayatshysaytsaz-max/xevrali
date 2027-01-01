@@ -665,7 +665,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
 
     LaunchedEffect(userId, accessToken) {
         while (true) {
-            if (activeCallCoordinator == null && incomingCall == null) {
+            if (activeCallCoordinator == null && activeGroupCallCoordinator == null && incomingCall == null) {
                 try {
                     val calls = withContext(Dispatchers.IO) { callSignaling.incomingCalls(userId) }
                     incomingCall = calls.firstOrNull()
