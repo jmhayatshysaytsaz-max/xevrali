@@ -148,23 +148,11 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
     }
 
     fun ensureMyPublicCode(userId: String): String {
-        val url = baseUrl.trimEnd('/') + "/rest/v1/profiles?select=public_code,public_code_confirmed&id=eq.$userId"
-        val req = auth(Request.Builder().url(url)).get().build()
-        val existing = http.newCall(req).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "دریافت شناسه عمومی ناموفق بود (${response.code}). $raw" }
-            val row = JSONArray(raw).optJSONObject(0)
-            row?.optString("public_code")?.takeIf { it.isNotBlank() && it != "null" && row.optBoolean("public_code_confirmed") }
-        }
-        if (existing != null) return existing
-        repeat(5) {
-            val generated = rpc("generate_ziruli_public_code", JSONObject())
-            try {
-                rpc("set_my_public_code", JSONObject().put("p_code", generated))
-                return generated
-            } catch (_: Exception) { }
-        }
-        throw IllegalStateException("ساخت شناسه ۸ رقمی انجام نشد؛ دوباره تلاش کن.")
+        val raw = rpc("gconnect_ensure_profile", JSONObject().put("requested_name", ""))
+        val rows = JSONArray(raw)
+        val code = rows.optJSONObject(0)?.optString("public_id").orEmpty()
+        check(code.matches(Regex("[0-9]{8}"))) { "شناسهٔ ۸ رقمی از سرور دریافت نشد." }
+        return code
     }
 
     fun createDirectConversationByPublicCode(publicCode: String): String {
