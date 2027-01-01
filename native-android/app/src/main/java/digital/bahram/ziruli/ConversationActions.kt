@@ -23,6 +23,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -111,6 +112,33 @@ fun ConversationDetailsPage(
     var groupTitle by remember(conversation.id) { mutableStateOf(conversation.title) }
     var groupDescription by remember(conversation.id) { mutableStateOf(conversation.description) }
     var inviteCode by remember(conversation.id) { mutableStateOf("") }
+    var groupAllowMessages by remember(conversation.id, conversation.groupAllowMessages) { mutableStateOf(conversation.groupAllowMessages) }
+    var groupAllowMedia by remember(conversation.id, conversation.groupAllowMedia) { mutableStateOf(conversation.groupAllowMedia) }
+    var groupAllowFiles by remember(conversation.id, conversation.groupAllowFiles) { mutableStateOf(conversation.groupAllowFiles) }
+    var groupAllowGroupCalls by remember(conversation.id, conversation.groupAllowGroupCalls) { mutableStateOf(conversation.groupAllowGroupCalls) }
+
+    fun saveGroupPermissionChanges(
+        messages: Boolean = groupAllowMessages,
+        media: Boolean = groupAllowMedia,
+        files: Boolean = groupAllowFiles,
+        calls: Boolean = groupAllowGroupCalls
+    ) {
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    client.updateGroupPermissions(conversation.id, messages, media, files, calls)
+                }
+                groupAllowMessages = messages
+                groupAllowMedia = media
+                groupAllowFiles = files
+                groupAllowGroupCalls = calls
+                onConversationUpdated()
+                onStatus("مجوزهای گروه ذخیره شدند.")
+            } catch (error: Exception) {
+                onStatus(error.message ?: "ذخیره مجوزهای گروه ناموفق بود.")
+            }
+        }
+    }
     val canManageGroupInvites = members.firstOrNull { it.id == userId }?.role in setOf("owner", "admin")
 
     LaunchedEffect(conversation.id, page) {
@@ -180,6 +208,11 @@ fun ConversationDetailsPage(
                 OutlinedTextField(value = groupDescription, onValueChange = { groupDescription = it }, modifier = Modifier.fillMaxWidth(), label = { Text("توضیحات گروه") }, minLines = 2)
                 Button(onClick = { avatarPicker.launch(arrayOf("image/jpeg", "image/png", "image/webp")) }) { Text("تغییر تصویر گروه") }
                 Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.updateGroupDetails(conversation.id, groupTitle, groupDescription) }; onConversationUpdated(); onStatus("اطلاعات گروه ذخیره و به‌روزرسانی شد.") } catch (error: Exception) { onStatus(error.message ?: "ویرایش گروه ناموفق بود.") } } }) { Text("ذخیره مشخصات گروه") }
+                Text("مجوزهای کلی گروه", color = Color(0xFF9FE3C8), style = MaterialTheme.typography.titleSmall)
+                GroupPermissionSwitch("ارسال پیام", groupAllowMessages) { saveGroupPermissionChanges(messages = it) }
+                GroupPermissionSwitch("ارسال عکس و رسانه", groupAllowMedia) { saveGroupPermissionChanges(media = it) }
+                GroupPermissionSwitch("ارسال فایل", groupAllowFiles) { saveGroupPermissionChanges(files = it) }
+                GroupPermissionSwitch("تماس صوتی گروهی", groupAllowGroupCalls) { saveGroupPermissionChanges(calls = it) }
             }
         }
         if (page == "info" && conversation.kind != "direct" && canManageGroupInvites) {
@@ -255,15 +288,53 @@ fun ConversationDetailsPage(
                                 }
                                 if (member.bio.isNotBlank()) Text(member.bio, color = Color.LightGray)
                                 val myRole = members.firstOrNull { it.id == userId }?.role
-                                if (conversation.kind != "direct" && member.id != userId && (myRole == "owner" || myRole == "admin")) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.setMemberRestrictions(conversation.id, member.id, userId, false, false, false, false) }; onStatus("محدودیت‌های عضو اعمال شد.") } catch (error: Exception) { onStatus(error.message ?: "اعمال محدودیت ناموفق بود.") } } }) { Text("محدودسازی") }
-                                        Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.setMemberRestrictions(conversation.id, member.id, userId, true, true, true, true) }; onStatus("محدودیت‌های عضو برداشته شد.") } catch (error: Exception) { onStatus(error.message ?: "رفع محدودیت ناموفق بود.") } } }) { Text("رفع محدودیت") }
-                                        if (myRole == "owner" && member.role == "member") Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.manageGroupMember(conversation.id, member.id, "promote_admin") }; members = withContext(Dispatchers.IO) { client.loadConversationMembers(conversation.id) }; onStatus("عضو به مدیر ارتقا یافت.") } catch (error: Exception) { onStatus(error.message ?: "ارتقای مدیر ناموفق بود.") } } }) { Text("ارتقای مدیر") }
-                                        if (myRole == "owner" && member.role == "admin") Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.manageGroupMember(conversation.id, member.id, "demote_admin") }; members = withContext(Dispatchers.IO) { client.loadConversationMembers(conversation.id) }; onStatus("دسترسی مدیریت عضو برداشته شد.") } catch (error: Exception) { onStatus(error.message ?: "کاهش دسترسی ناموفق بود.") } } }) { Text("عزل مدیر") }
-                                        if (member.role != "admin" || myRole == "owner") Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.manageGroupMember(conversation.id, member.id, if (member.bannedAt == null) "ban_member" else "unban_member") }; members = withContext(Dispatchers.IO) { client.loadConversationMembers(conversation.id) }; onStatus(if (member.bannedAt == null) "عضو از گروه مسدود شد." else "مسدودیت عضو برداشته شد.") } catch (error: Exception) { onStatus(error.message ?: "تغییر وضعیت مسدودسازی ناموفق بود.") } } }) { Text(if (member.bannedAt == null) "مسدود کردن" else "رفع مسدودیت") }
-                                        if (member.role != "admin" || myRole == "owner") Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.manageGroupMember(conversation.id, member.id, "remove_member") }; members = withContext(Dispatchers.IO) { client.loadConversationMembers(conversation.id) }; onStatus("عضو از گروه حذف شد.") } catch (error: Exception) { onStatus(error.message ?: "حذف عضو ناموفق بود.") } } }) { Text("حذف عضو") }
+                                val canManageTarget = member.id != userId &&
+                                    (myRole == "owner" || (myRole == "admin" && member.role == "member"))
+                                if (conversation.kind != "direct" && canManageTarget) {
+                                    Text("مجوزهای مستقل این عضو", color = Color(0xFF9FE3C8), style = MaterialTheme.typography.labelLarge)
+                                    fun saveMemberRestrictions(
+                                        messages: Boolean = member.canSendMessages,
+                                        mediaAllowed: Boolean = member.canSendMedia,
+                                        filesAllowed: Boolean = member.canSendFiles,
+                                        linksAllowed: Boolean = member.canSendLinks
+                                    ) {
+                                        scope.launch {
+                                            try {
+                                                withContext(Dispatchers.IO) {
+                                                    client.setMemberRestrictions(
+                                                        conversation.id, member.id, userId,
+                                                        messages, mediaAllowed, filesAllowed, linksAllowed
+                                                    )
+                                                }
+                                                members = withContext(Dispatchers.IO) {
+                                                    client.loadConversationMembers(conversation.id)
+                                                }
+                                                onStatus("مجوز عضو به‌روزرسانی شد.")
+                                            } catch (error: Exception) {
+                                                onStatus(error.message ?: "تغییر مجوز عضو ناموفق بود.")
+                                            }
+                                        }
                                     }
+                                    GroupPermissionSwitch("ارسال پیام", member.canSendMessages) {
+                                        saveMemberRestrictions(messages = it)
+                                    }
+                                    GroupPermissionSwitch("ارسال عکس و رسانه", member.canSendMedia) {
+                                        saveMemberRestrictions(mediaAllowed = it)
+                                    }
+                                    GroupPermissionSwitch("ارسال فایل", member.canSendFiles) {
+                                        saveMemberRestrictions(filesAllowed = it)
+                                    }
+                                    GroupPermissionSwitch("ارسال پیوند", member.canSendLinks) {
+                                        saveMemberRestrictions(linksAllowed = it)
+                                    }
+                                    if (myRole == "owner" && member.role == "member") {
+                                        Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.manageGroupMember(conversation.id, member.id, "promote_admin") }; members = withContext(Dispatchers.IO) { client.loadConversationMembers(conversation.id) }; onStatus("عضو به مدیر ارتقا یافت.") } catch (error: Exception) { onStatus(error.message ?: "ارتقای مدیر ناموفق بود.") } } }) { Text("ارتقای مدیر") }
+                                    }
+                                    if (myRole == "owner" && member.role == "admin") {
+                                        Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.manageGroupMember(conversation.id, member.id, "demote_admin") }; members = withContext(Dispatchers.IO) { client.loadConversationMembers(conversation.id) }; onStatus("دسترسی مدیریت عضو برداشته شد.") } catch (error: Exception) { onStatus(error.message ?: "کاهش دسترسی ناموفق بود.") } } }) { Text("عزل مدیر") }
+                                    }
+                                    Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.manageGroupMember(conversation.id, member.id, if (member.bannedAt == null) "ban_member" else "unban_member") }; members = withContext(Dispatchers.IO) { client.loadConversationMembers(conversation.id) }; onStatus(if (member.bannedAt == null) "عضو از گروه مسدود شد." else "مسدودیت عضو برداشته شد.") } catch (error: Exception) { onStatus(error.message ?: "تغییر وضعیت مسدودسازی ناموفق بود.") } } }) { Text(if (member.bannedAt == null) "مسدود کردن" else "رفع مسدودیت") }
+                                    Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.manageGroupMember(conversation.id, member.id, "remove_member") }; members = withContext(Dispatchers.IO) { client.loadConversationMembers(conversation.id) }; onStatus("عضو از گروه حذف شد.") } catch (error: Exception) { onStatus(error.message ?: "حذف عضو ناموفق بود.") } } }) { Text("حذف عضو") }
                                 }
                             }
                         }
@@ -346,5 +417,23 @@ fun ClearConversationDialog(
             confirmButton = { TextButton(onClick = onConfirm) { Text("پاک کن") } },
             dismissButton = { TextButton(onClick = onDismiss) { Text("انصراف") } }
         )
+    }
+}
+
+
+@androidx.compose.runtime.Composable
+private fun GroupPermissionSwitch(
+    label: String,
+    allowed: Boolean,
+    enabled: Boolean = true,
+    onChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+    ) {
+        Text(label, color = Color.White, style = MaterialTheme.typography.bodyMedium)
+        Switch(checked = allowed, onCheckedChange = onChange, enabled = enabled)
     }
 }
