@@ -1,0 +1,20 @@
+[package]
+name = "gconnect_openmls_android"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.94"
+license = "MIT"
+
+[lib]
+name = "gconnect_openmls_android"
+crate-type = ["cdylib", "staticlib"]
+
+[dependencies]
+openmls = { version = "=0.10.0", default-features = false }
+openmls_rust_crypto = "=0.7.0"
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
