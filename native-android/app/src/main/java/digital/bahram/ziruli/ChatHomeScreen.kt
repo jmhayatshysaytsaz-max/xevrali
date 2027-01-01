@@ -493,6 +493,11 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                 Text("شناسه کاربری من", color = Color(0xFF9FE3C8))
                 Text(if (myPublicCode.isBlank()) "در حال دریافت شناسه…" else myPublicCode, color = Color.White, style = MaterialTheme.typography.headlineSmall)
                 Text("برای شروع گفت‌وگوی خصوصی، شناسه ۸ رقمی مخاطب را وارد کن.", color = Color.LightGray)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { showNewChatDialog = true }) { Text("جست‌وجوی کاربر") }
+                    TextButton(onClick = { showCreateGroupDialog = true }) { Text("ساخت گروه") }
+                    TextButton(onClick = { showJoinGroupDialog = true }) { Text("پیوستن به گروه") }
+                }
 
                 Text("حساب کاربری", color = Color(0xFF9FE3C8), modifier = Modifier.padding(top = 12.dp))
                 OutlinedTextField(value = profileFullName, onValueChange = { profileFullName = it }, modifier = Modifier.fillMaxWidth(), label = { Text("نام نمایشی") }, singleLine = true)
@@ -600,18 +605,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                     Text("گفت‌وگوها", color = Color.White, style = MaterialTheme.typography.headlineSmall)
                     Text("پیام‌ها و گروه‌های تو", color = Color(0xFF91A69D), style = MaterialTheme.typography.bodySmall)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(
-                        Modifier.size(44.dp).background(Color(0xFF123B2F), RoundedCornerShape(15.dp))
-                            .clickable { showNewChatDialog = true },
-                        contentAlignment = androidx.compose.ui.Alignment.Center
-                    ) { Text("+", color = Color(0xFF42D6A7), style = MaterialTheme.typography.headlineMedium) }
-                    Box(
-                        Modifier.size(44.dp).background(Color(0xFF123B2F), RoundedCornerShape(15.dp))
-                            .clickable { showCreateGroupDialog = true },
-                        contentAlignment = androidx.compose.ui.Alignment.Center
-                    ) { Text("👥", style = MaterialTheme.typography.titleMedium) }
-                }
+                Text(" ", color = Color.Transparent)
             }
             OutlinedTextField(
                 value = conversationSearch,
@@ -629,6 +623,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                     Text("پیوستن با کد دعوت", color = Color(0xFF42D6A7))
                 }
             }
+            if (showMore) {
             OutlinedTextField(
                 value = globalSearchQuery,
                 onValueChange = { globalSearchQuery = it },
@@ -691,6 +686,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                     }
                     Divider(color = Color(0xFF23342D))
                 }
+            }
             }
             Text("همه گفت‌وگوها", color = Color(0xFF9FE3C8), style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
