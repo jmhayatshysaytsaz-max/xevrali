@@ -2,18 +2,7 @@ package digital.bahram.xmtpidentitypoc
 
 import android.content.Context
 import org.json.JSONObject
-import uniffi.xmtp_sdk.BackendOptions
-import uniffi.xmtp_sdk.BackendSource
-import uniffi.xmtp_sdk.ClientOptions
-import uniffi.xmtp_sdk.LocalSigningKey
-import uniffi.xmtp_sdk.PublicIdentity
-import uniffi.xmtp_sdk.PublicIdentityKind
-import uniffi.xmtp_sdk.SDKClient
-import uniffi.xmtp_sdk.Signature
-import uniffi.xmtp_sdk.SignatureRequest
-import uniffi.xmtp_sdk.SigningRequest
-import uniffi.xmtp_sdk.StorageLocation
-import uniffi.xmtp_sdk.StorageOptions
+import uniffi.xmtp_sdk.*
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
