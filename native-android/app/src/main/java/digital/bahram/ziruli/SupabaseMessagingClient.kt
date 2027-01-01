@@ -428,7 +428,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         var messageCreated = false
         try {
             val upload = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/storage/v1/object/ziruli-media/$objectPath"))
-                .header("Content-Type", mimeType)
+                .header("Content-Type", normalizedMimeType)
                 .header("x-upsert", "true")
                 .post(bytes.toRequestBody(normalizedMimeType.toMediaType())).build()
             http.newCall(upload).execute().use { response ->
