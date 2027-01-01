@@ -503,7 +503,7 @@ fun ConversationDetailsPage(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
                         ) {
                             Column(Modifier.padding(14.dp)) {
-                                Text(member.fullName.ifBlank { member.handle.ifBlank { "کاربر" } }, color = Color.White, fontWeight = FontWeight.SemiBold)
+                                Text(member.displayName.ifBlank { member.fullName }.ifBlank { member.handle.ifBlank { "کاربر" } }, color = Color.White, fontWeight = FontWeight.SemiBold)
                                 if (member.handle.isNotBlank()) Text("@" + member.handle, color = Color(0xFF9FE3C8))
                                 if (conversation.kind != "direct") {
                                     Text(when (member.role) { "owner" -> "مدیر اصلی"; "admin" -> "مدیر"; else -> "عضو" }, color = Color.LightGray)
