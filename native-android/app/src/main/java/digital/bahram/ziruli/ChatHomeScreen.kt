@@ -236,8 +236,12 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                         withContext(Dispatchers.IO) { client.sendAttachment(target.id, userId, fileName, mimeType, bytes) }
                         val refreshed = withContext(Dispatchers.IO) { client.loadMessages(target.id) }
                         messages = refreshed
-                        try { withContext(Dispatchers.IO) { client.markMessagesRead(refreshed, userId) } }
-                        catch (_: Exception) { }
+                        try {
+                            withContext(Dispatchers.IO) {
+                                if (privacySettings.readReceipts) client.markMessagesRead(refreshed, userId)
+                                else client.markMessagesDelivered(refreshed, userId)
+                            }
+                        } catch (_: Exception) { }
                         status = "فایل ارسال شد."
                     }
                 } catch (e: Exception) { status = e.message ?: "ارسال فایل ناموفق بود" }
@@ -250,6 +254,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
             busy = true
             try {
                 conversations = withContext(Dispatchers.IO) { client.loadConversations(userId) }
+                selected = selected?.let { current -> conversations.firstOrNull { it.id == current.id } }
                 status = if (conversations.isEmpty()) "هنوز گفتگویی نداری." else ""
             } catch (e: Exception) { status = e.message ?: "خطا در دریافت گفتگوها" }
             finally { busy = false }
@@ -260,12 +265,31 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
             try {
                 val loaded = withContext(Dispatchers.IO) { client.loadMessages(conversation.id) }
                 messages = loaded
-                try { withContext(Dispatchers.IO) { client.markMessagesRead(loaded, userId) } }
-                catch (_: Exception) { }
+                try {
+                    withContext(Dispatchers.IO) {
+                        if (privacySettings.readReceipts) client.markMessagesRead(loaded, userId)
+                        else client.markMessagesDelivered(loaded, userId)
+                    }
+                } catch (_: Exception) { }
                 status = ""
             } catch (e: Exception) { status = e.message ?: "خطا در دریافت پیام‌ها" }
         }
     }
+    suspend fun openConversationById(conversationId: String) {
+        val refreshed = withContext(Dispatchers.IO) { client.loadConversations(userId) }
+        conversations = refreshed
+        val target = refreshed.firstOrNull { it.id == conversationId }
+            ?: throw IllegalStateException("گفتگوی ساخته‌شده در فهرست حساب پیدا نشد.")
+        selected = target
+        conversationPage = ""
+        messages = withContext(Dispatchers.IO) { client.loadMessages(target.id) }
+        withContext(Dispatchers.IO) {
+            if (privacySettings.readReceipts) client.markMessagesRead(messages, userId)
+            else client.markMessagesDelivered(messages, userId)
+        }
+        status = ""
+    }
+
     LaunchedEffect(userId, accessToken) {
         refreshConversations()
         try { myPublicCode = withContext(Dispatchers.IO) { client.ensureMyPublicCode(userId) } }
@@ -673,8 +697,8 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                         expanded = showChatMenu,
                         onDismiss = { showChatMenu = false },
                         onPage = { conversationPage = it },
-                        onFavorite = { scope.launch { try { withContext(Dispatchers.IO) { client.setConversationPreference(selected!!.id, userId, favorite = true) }; status = "گروه به فهرست اضافه شد." } catch (e: Exception) { status = e.message ?: "عملیات ناموفق بود" } } },
-                        onMute = { scope.launch { try { withContext(Dispatchers.IO) { client.setConversationPreference(selected!!.id, userId, muted = true) }; status = "اعلان‌های گروه بی‌صدا شد." } catch (e: Exception) { status = e.message ?: "عملیات ناموفق بود" } } },
+                        onFavorite = { scope.launch { try { val current = selected ?: return@launch; val next = !current.isFavorite; withContext(Dispatchers.IO) { client.setConversationPreference(current.id, userId, favorite = next) }; status = if (next) "گروه به فهرست اضافه شد." else "گروه از فهرست برداشته شد."; refreshConversations() } catch (e: Exception) { status = e.message ?: "عملیات ناموفق بود" } } },
+                        onMute = { scope.launch { try { val current = selected ?: return@launch; val next = !current.isMuted; withContext(Dispatchers.IO) { client.setConversationPreference(current.id, userId, muted = next) }; status = if (next) "اعلان‌های گروه بی‌صدا شد." else "اعلان‌های گروه دوباره فعال شد."; refreshConversations() } catch (e: Exception) { status = e.message ?: "عملیات ناموفق بود" } } },
                         onClear = { clearChatConfirm = true },
                         onLeave = { scope.launch { try { withContext(Dispatchers.IO) { client.leaveGroup(selected!!.id) }; selected = null; messages = emptyList(); conversationPage = ""; refreshConversations(); status = "از گروه خارج شدی." } catch (e: Exception) { status = e.message ?: "خروج از گروه ناموفق بود" } } },
                         onBlock = { scope.launch { try { val members = withContext(Dispatchers.IO) { client.loadConversationMembers(selected!!.id) }; val peer = members.firstOrNull { it.id != userId } ?: throw IllegalStateException("اطلاعات مخاطب پیدا نشد."); withContext(Dispatchers.IO) { client.blockUser(peer.id, userId) }; status = "کاربر مسدود شد." } catch (e: Exception) { status = e.message ?: "مسدودکردن ناموفق بود" } } },
@@ -927,9 +951,9 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                             scope.launch {
                                 busy = true
                                 try {
-                                    withContext(Dispatchers.IO) { client.createDirectConversationByPublicCode(target) }
+                                    val conversationId = withContext(Dispatchers.IO) { client.createDirectConversationByPublicCode(target) }
                                     targetUserId = ""
-                                    refreshConversations()
+                                    openConversationById(conversationId)
                                 } catch (e: Exception) { status = e.message ?: "ساخت گفتگوی خصوصی ناموفق بود." }
                                 finally { busy = false }
                             }
@@ -954,9 +978,9 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                             scope.launch {
                                 busy = true
                                 try {
-                                    withContext(Dispatchers.IO) { client.createGroupConversation(title) }
+                                    val conversationId = withContext(Dispatchers.IO) { client.createGroupConversation(title) }
                                     groupTitle = ""
-                                    refreshConversations()
+                                    openConversationById(conversationId)
                                 } catch (e: Exception) { status = e.message ?: "ساخت گروه ناموفق بود." }
                                 finally { busy = false }
                             }
@@ -981,9 +1005,9 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                             scope.launch {
                                 busy = true
                                 try {
-                                    withContext(Dispatchers.IO) { client.joinConversationByInvite(code) }
+                                    val conversationId = withContext(Dispatchers.IO) { client.joinConversationByInvite(code) }
                                     inviteCode = ""
-                                    refreshConversations()
+                                    openConversationById(conversationId)
                                 } catch (e: Exception) { status = e.message ?: "پیوستن به گروه ناموفق بود." }
                                 finally { busy = false }
                             }
@@ -1040,7 +1064,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         TextButton(onClick = { scope.launch { try { withContext(Dispatchers.IO) { privacyClient.reviewAdminReport(report.id, "reviewing") }; adminReports = adminReports.filterNot { it.id == report.id }; status = "گزارش بررسی شد." } catch (e: Exception) { status = e.message ?: "تغییر وضعیت گزارش ناموفق بود." } } }) { Text("در حال بررسی") }
                         TextButton(onClick = { scope.launch { try { withContext(Dispatchers.IO) { privacyClient.reviewAdminReport(report.id, "closed") }; adminReports = adminReports.filterNot { it.id == report.id }; status = "اقدام روی گزارش ثبت شد." } catch (e: Exception) { status = e.message ?: "ثبت اقدام ناموفق بود." } } }) { Text("بستن گزارش") }
-                        TextButton(onClick = { scope.launch { try { withContext(Dispatchers.IO) { privacyClient.reviewAdminReport(report.id, "closed") }; adminReports = adminReports.filterNot { it.id == report.id }; status = "گزارش رد شد." } catch (e: Exception) { status = e.message ?: "رد گزارش ناموفق بود." } } }) { Text("رد") }
+                        TextButton(onClick = { scope.launch { try { withContext(Dispatchers.IO) { privacyClient.reviewAdminReport(report.id, "closed", "رد شد توسط مدیر") }; adminReports = adminReports.filterNot { it.id == report.id }; status = "رد گزارش ثبت شد." } catch (e: Exception) { status = e.message ?: "رد گزارش ناموفق بود." } } }) { Text("رد") }
                     }
                     Divider(color = Color.DarkGray)
                 }
