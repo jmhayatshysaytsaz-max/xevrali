@@ -157,6 +157,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
     var pendingMediaMime by remember { mutableStateOf("") }
     var mediaCameraFile by remember { mutableStateOf<File?>(null) }
     var profileCameraBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var profileCameraFile by remember { mutableStateOf<File?>(null) }
     var pendingAvatarBytes by remember { mutableStateOf<ByteArray?>(null) }
     var pendingAvatarMime by remember { mutableStateOf<String?>(null) }
     var pendingAvatarBitmap by remember { mutableStateOf<Bitmap?>(null) }
@@ -287,20 +288,6 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                 status = e.message ?: "انتخاب تصویر پروفایل ناموفق بود."
             }
         }
-    }
-
-    val profileCameraPicker = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
-        if (bitmap != null) {
-            val stream = ByteArrayOutputStream()
-            bitmap.compress(CompressFormat.JPEG, 90, stream)
-            stageProfileAvatar(stream.toByteArray(), "image/jpeg")
-        } else {
-            status = "گرفتن عکس لغو شد."
-        }
-    }
-    val profileCameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) profileCameraPicker.launch(null)
-        else status = "برای گرفتن عکس پروفایل باید مجوز دوربین را بدهی."
     }
 
     fun hasValidatedInternet(): Boolean {
@@ -484,6 +471,42 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
         } else {
             mediaCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         }
+    }
+
+    val profileCameraPicker = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+        val file = profileCameraFile
+        profileCameraFile = null
+        if (success && file != null) scope.launch {
+            try {
+                val bytes = withContext(Dispatchers.IO) { file.readBytes() }
+                stageProfileAvatar(bytes, "image/jpeg")
+            } catch (error: Exception) {
+                status = error.message ?: "خواندن عکس دوربین ممکن نشد."
+            } finally {
+                file.delete()
+            }
+        } else {
+            file?.delete()
+            status = "گرفتن عکس لغو شد."
+        }
+    }
+
+    fun launchProfileCameraCapture() {
+        try {
+            val file = createCameraFile("jpg")
+            profileCameraFile = file
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            profileCameraPicker.launch(uri)
+        } catch (error: Exception) {
+            profileCameraFile?.delete()
+            profileCameraFile = null
+            status = error.message ?: "آماده‌سازی دوربین پروفایل ناموفق بود."
+        }
+    }
+
+    val profileCameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) launchProfileCameraCapture()
+        else status = "برای گرفتن عکس پروفایل باید مجوز دوربین را بدهی."
     }
 
     suspend fun sendCurrentLocation() {
