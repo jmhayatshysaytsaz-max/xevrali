@@ -78,23 +78,30 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             val raw=r.body?.string().orEmpty();check(r.isSuccessful){"دریافت پیام‌ها ناموفق بود (${r.code}). $raw"};JSONArray(raw)
         }
         val ids=(0 until rows.length()).mapNotNull{rows.optJSONObject(it)?.optString("id")?.takeIf{v->v.isNotBlank()}}
-        val attachments=if(ids.isEmpty()) emptyMap() else {
-            val idList=ids.joinToString(",")
-            val aurl=baseUrl.trimEnd('/')+"/rest/v1/gconnect_attachments?select=message_id,storage_path&message_id=in.($idList)"
-            http.newCall(auth(Request.Builder().url(aurl)).get().build()).execute().use{r->
-                val raw=r.body?.string().orEmpty();check(r.isSuccessful){"دریافت پیوست‌ها ناموفق بود (${r.code}). $raw"}
-                val a=JSONArray(raw);(0 until a.length()).mapNotNull{i->a.optJSONObject(i)?.let{it.optString("message_id") to it.optString("storage_path")}}.toMap()
-            }
+        if(ids.isEmpty()) return emptyList()
+        val inIds=ids.joinToString(",")
+        val attachmentUrl=baseUrl.trimEnd('/')+"/rest/v1/gconnect_attachments?select=message_id,storage_path,mime_type&message_id=in.($inIds)"
+        val attachments=http.newCall(auth(Request.Builder().url(attachmentUrl)).get().build()).execute().use{r->
+            val raw=r.body?.string().orEmpty();check(r.isSuccessful){"دریافت پیوست‌ها ناموفق بود (${r.code}). $raw"}
+            val a=JSONArray(raw);(0 until a.length()).mapNotNull{i->a.optJSONObject(i)?.let{it.optString("message_id") to (it.optString("storage_path") to it.optString("mime_type"))}}.toMap()
         }
+        val receiptUrl=baseUrl.trimEnd('/')+"/rest/v1/gconnect_message_receipts?select=message_id,delivered_at,read_at&message_id=in.($inIds)"
+        val receipts=http.newCall(auth(Request.Builder().url(receiptUrl)).get().build()).execute().use{r->
+            val raw=r.body?.string().orEmpty();check(r.isSuccessful){"دریافت وضعیت پیام‌ها ناموفق بود (${r.code}). $raw"}
+            val a=JSONArray(raw);(0 until a.length()).mapNotNull{i->a.optJSONObject(i)?.let{it.optString("message_id") to (it.optString("delivered_at").let{v->v.isNotBlank()&&v!="null"} to it.optString("read_at").let{v->v.isNotBlank()&&v!="null"})}}.groupBy({it.first},{it.second})
+        }
+        val currentUserId=loadCurrentUserId()
         return (0 until rows.length()).mapNotNull{i->rows.optJSONObject(i)?.let{row->
-            val id=row.optString("id")
-            ZiruliMessage(id,row.optString("sender_id"),row.optString("body"),row.optString("created_at"),
-                editedAt=row.optString("edited_at").takeIf{it.isNotBlank()&&it!="null"},
+            val id=row.optString("id");val sender=row.optString("sender_id");val att=attachments[id]
+            val status=receipts[id].orEmpty()
+            ZiruliMessage(id,sender,row.optString("body"),row.optString("created_at"),
+                attachmentPath=att?.first,editedAt=row.optString("edited_at").takeIf{it.isNotBlank()&&it!="null"},
                 deletedAt=row.optString("deleted_at").takeIf{it.isNotBlank()&&it!="null"},
-                messageType=row.optString("message_type","text"),
+                attachmentMimeType=att?.second,messageType=row.optString("message_type","text"),
                 replyToId=row.optString("reply_to_id").takeIf{it.isNotBlank()&&it!="null"},
                 forwardedFromId=row.optString("forwarded_from_id").takeIf{it.isNotBlank()&&it!="null"},
-                attachmentPath=attachments[id])
+                deliveredByOthers=sender==currentUserId&&status.any{it.first},
+                readByOthers=sender==currentUserId&&status.any{it.second})
         }}
     }
 
