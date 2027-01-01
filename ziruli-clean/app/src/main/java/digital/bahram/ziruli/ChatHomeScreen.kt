@@ -1,0 +1,372 @@
+package digital.bahram.ziruli
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.provider.OpenableColumns
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.Divider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+fun ChatHomeScreen(userId: String, accessToken: String, onSignOut: () -> Unit) {
+    val client = remember(accessToken) { SupabaseMessagingClient(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, accessToken) }
+    var conversations by remember { mutableStateOf<List<ZiruliConversation>>(emptyList()) }
+    var messages by remember { mutableStateOf<List<ZiruliMessage>>(emptyList()) }
+    var selected by remember { mutableStateOf<ZiruliConversation?>(null) }
+    var draft by remember { mutableStateOf("") }
+    var editingMessageId by remember { mutableStateOf<String?>(null) }
+    var editDraft by remember { mutableStateOf("") }
+    var targetUserId by remember { mutableStateOf("") }
+    var groupTitle by remember { mutableStateOf("") }
+    var inviteCode by remember { mutableStateOf("") }
+    var myHandle by remember { mutableStateOf<String?>(null) }
+    var newHandle by remember { mutableStateOf("") }
+    var inviteResult by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf("در حال دریافت گفتگوها…") }
+    var showMore by remember { mutableStateOf(false) }
+    var showChatMenu by remember { mutableStateOf(false) }
+    var conversationPage by remember { mutableStateOf("") }
+    var clearChatConfirm by remember { mutableStateOf(false) }
+    var chatTheme by remember { mutableStateOf("default") }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val target = selected
+        if (uri != null && target != null) {
+            scope.launch {
+                try {
+                    val fileName = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else "attachment" }
+                        ?: "attachment"
+                    val mimeType = context.contentResolver.getType(uri) ?: "application/octet-stream"
+                    val bytes = withContext(Dispatchers.IO) {
+                        context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                            ?: throw IllegalStateException("خواندن فایل ممکن نشد.")
+                    }
+                    withContext(Dispatchers.IO) { client.sendAttachment(target.id, userId, fileName, mimeType, bytes) }
+                    val refreshed = withContext(Dispatchers.IO) { client.loadMessages(target.id) }
+                    messages = refreshed
+                    try { withContext(Dispatchers.IO) { client.markMessagesRead(refreshed, userId) } }
+                    catch (_: Exception) { }
+                    status = "فایل ارسال شد."
+                } catch (e: Exception) { status = e.message ?: "ارسال فایل ناموفق بود" }
+            }
+        }
+    }
+
+    fun refreshConversations() {
+        scope.launch {
+            busy = true
+            try {
+                conversations = withContext(Dispatchers.IO) { client.loadConversations(userId) }
+                status = if (conversations.isEmpty()) "هنوز گفتگویی نداری." else ""
+            } catch (e: Exception) { status = e.message ?: "خطا در دریافت گفتگوها" }
+            finally { busy = false }
+        }
+    }
+    fun refreshMessages(conversation: ZiruliConversation) {
+        scope.launch {
+            try {
+                val loaded = withContext(Dispatchers.IO) { client.loadMessages(conversation.id) }
+                messages = loaded
+                try { withContext(Dispatchers.IO) { client.markMessagesRead(loaded, userId) } }
+                catch (_: Exception) { }
+                status = ""
+            } catch (e: Exception) { status = e.message ?: "خطا در دریافت پیام‌ها" }
+        }
+    }
+    LaunchedEffect(userId, accessToken) {
+        refreshConversations()
+        try { myHandle = withContext(Dispatchers.IO) { client.loadMyHandle(userId) } }
+        catch (_: Exception) { }
+    }
+    LaunchedEffect(selected?.id) {
+        val current = selected
+        if (current != null) {
+            try { chatTheme = withContext(Dispatchers.IO) { client.loadConversationTheme(current.id, userId) } }
+            catch (_: Exception) { chatTheme = "default" }
+        }
+        while (selected != null) {
+            delay(6000)
+            selected?.let { refreshMessages(it) }
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(when (chatTheme) { "emerald" -> Color(0xFF071D17); "midnight" -> Color(0xFF0B1422); "wood" -> Color(0xFF21170F); "ocean" -> Color(0xFF071923); else -> Color(0xFF080B0A) }).padding(16.dp)) {
+        Row(Modifier.fillMaxWidth().background(Color(0xFF101A16)).padding(horizontal = 16.dp, vertical = 14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("ZIRULI", color = Color(0xFF00B887), style = MaterialTheme.typography.titleLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { showMore = !showMore }) { Text("بیشتر") }
+                Button(onClick = onSignOut) { Text("خروج") }
+            }
+        }
+        if (showMore) {
+            Column(Modifier.fillMaxWidth().background(Color(0xFF101A16)).padding(12.dp)) {
+                Text("تنظیمات حساب", color = Color(0xFF9FE3C8))
+                OutlinedTextField(value = newHandle, onValueChange = { newHandle = it },
+                    modifier = Modifier.fillMaxWidth(), label = { Text("شناسه جدید (هر ۷ روز یک‌بار)") }, singleLine = true)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = {
+                        val handle = newHandle.trim()
+                        if (handle.isNotBlank()) scope.launch {
+                            try {
+                                withContext(Dispatchers.IO) { client.changeMyHandle(handle) }
+                                myHandle = handle
+                                newHandle = ""
+                                status = "شناسه با موفقیت تغییر کرد."
+                                showMore = false
+                            } catch (e: Exception) { status = e.message ?: "تغییر شناسه ناموفق بود" }
+                        }
+                    }, enabled = newHandle.matches(Regex("[A-Za-z0-9_]{3,24}"))) { Text("ذخیره شناسه") }
+                    Button(onClick = { showMore = false }) { Text("بستن") }
+                }
+            }
+        }
+        if (selected == null) {
+            Text("گفتگوهای من", color = Color.White, modifier = Modifier.padding(vertical = 12.dp))
+            Button(onClick = { refreshConversations() }, enabled = !busy) { Text("به‌روزرسانی") }
+            OutlinedTextField(value = targetUserId, onValueChange = { targetUserId = it },
+                modifier = Modifier.fillMaxWidth(), label = { Text("شناسه کاربر برای گفتگوی جدید (مثلاً @bahram)") }, singleLine = true)
+            Button(onClick = {
+                val target = targetUserId.trim()
+                if (target.isNotBlank()) scope.launch {
+                    busy = true
+                    try {
+                        withContext(Dispatchers.IO) { client.createDirectConversationByHandle(target) }
+                        targetUserId = ""
+                        refreshConversations()
+                    } catch (e: Exception) { status = e.message ?: "ساخت گفتگو ناموفق بود" }
+                    finally { busy = false }
+                }
+            }, enabled = targetUserId.isNotBlank() && !busy) { Text("شروع گفتگوی خصوصی") }
+            OutlinedTextField(value = groupTitle, onValueChange = { groupTitle = it },
+                modifier = Modifier.fillMaxWidth(), label = { Text("نام گروه جدید") }, singleLine = true)
+            Button(onClick = {
+                val title = groupTitle.trim()
+                if (title.isNotBlank()) scope.launch {
+                    busy = true
+                    try {
+                        withContext(Dispatchers.IO) { client.createGroupConversation(title) }
+                        groupTitle = ""
+                        refreshConversations()
+                    } catch (e: Exception) { status = e.message ?: "ساخت گروه ناموفق بود" }
+                    finally { busy = false }
+                }
+            }, enabled = groupTitle.isNotBlank() && !busy) { Text("ساخت گروه") }
+            OutlinedTextField(value = inviteCode, onValueChange = { inviteCode = it },
+                modifier = Modifier.fillMaxWidth(), label = { Text("کد دعوت گروه") }, singleLine = true)
+            Button(onClick = {
+                val code = inviteCode.trim()
+                if (code.isNotBlank()) scope.launch {
+                    busy = true
+                    try {
+                        withContext(Dispatchers.IO) { client.joinConversationByInvite(code) }
+                        inviteCode = ""
+                        refreshConversations()
+                    } catch (e: Exception) { status = e.message ?: "پیوستن به گروه ناموفق بود" }
+                    finally { busy = false }
+                }
+            }, enabled = inviteCode.isNotBlank() && !busy) { Text("پیوستن به گروه") }
+            LazyColumn {
+                items(conversations) { conversation ->
+                    Column(Modifier.fillMaxWidth().clickable { selected = conversation; refreshMessages(conversation) }.padding(vertical = 14.dp)) {
+                        Text(conversation.title, color = Color.White)
+                        Text(if (conversation.kind == "group") "گروه" else "گفتگو", color = Color.LightGray)
+                        Divider(color = Color.DarkGray)
+                    }
+                }
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(selected!!.title, color = Color.White, modifier = Modifier.weight(1f))
+                Box {
+                    Button(onClick = { showChatMenu = true }) { Text("⋮") }
+                    ConversationActionMenu(
+                        conversation = selected!!,
+                        expanded = showChatMenu,
+                        onDismiss = { showChatMenu = false },
+                        onPage = { conversationPage = it },
+                        onFavorite = { scope.launch { try { withContext(Dispatchers.IO) { client.setConversationPreference(selected!!.id, userId, favorite = true) }; status = "گروه به فهرست اضافه شد." } catch (e: Exception) { status = e.message ?: "عملیات ناموفق بود" } } },
+                        onMute = { scope.launch { try { withContext(Dispatchers.IO) { client.setConversationPreference(selected!!.id, userId, muted = true) }; status = "اعلان‌های گروه بی‌صدا شد." } catch (e: Exception) { status = e.message ?: "عملیات ناموفق بود" } } },
+                        onClear = { clearChatConfirm = true },
+                        onLeave = { scope.launch { try { withContext(Dispatchers.IO) { client.leaveGroup(selected!!.id) }; selected = null; messages = emptyList(); conversationPage = ""; refreshConversations(); status = "از گروه خارج شدی." } catch (e: Exception) { status = e.message ?: "خروج از گروه ناموفق بود" } } },
+                        onBlock = { scope.launch { try { val members = withContext(Dispatchers.IO) { client.loadConversationMembers(selected!!.id) }; val peer = members.firstOrNull { it.id != userId } ?: throw IllegalStateException("اطلاعات مخاطب پیدا نشد."); withContext(Dispatchers.IO) { client.blockUser(peer.id, userId) }; status = "کاربر مسدود شد." } catch (e: Exception) { status = e.message ?: "مسدودکردن ناموفق بود" } } }
+                    )
+                }
+                Button(onClick = { conversationPage = ""; selected = null; messages = emptyList(); refreshConversations() }) { Text("بازگشت") }
+            }
+            ClearConversationDialog(
+                visible = clearChatConfirm,
+                onDismiss = { clearChatConfirm = false },
+                onConfirm = {
+                    clearChatConfirm = false
+                    scope.launch { try { withContext(Dispatchers.IO) { client.setConversationPreference(selected!!.id, userId, hidden = true) }; selected = null; messages = emptyList(); conversationPage = ""; refreshConversations(); status = "گفت‌وگو از فهرست تو پاک شد." } catch (e: Exception) { status = e.message ?: "پاک‌کردن گفت‌وگو ناموفق بود" } }
+                }
+            )
+            if (conversationPage.isNotBlank()) {
+                ConversationDetailsPage(
+                    conversation = selected!!,
+                    page = conversationPage,
+                    client = client,
+                    userId = userId,
+                    onBack = { conversationPage = "" },
+                    onStatus = { status = it },
+                    onThemeChanged = { chatTheme = it }
+                )
+            } else {
+            Button(onClick = { refreshMessages(selected!!) }) { Text("تازه‌سازی پیام‌ها") }
+            if (selected!!.kind == "group" || selected!!.kind == "channel") {
+                Button(onClick = {
+                    val groupId = selected!!.id
+                    scope.launch {
+                        try {
+                            inviteResult = withContext(Dispatchers.IO) { client.createConversationInvite(groupId) }
+                            status = "کد دعوت ساخته شد."
+                        } catch (e: Exception) { status = e.message ?: "ساخت کد دعوت ناموفق بود" }
+                    }
+                }) { Text("ساخت کد دعوت") }
+                if (inviteResult.isNotBlank()) Text("کد دعوت: $inviteResult", color = Color(0xFF9FE3C8))
+            }
+            LazyColumn(Modifier.weight(1f, fill = true)) {
+                items(messages, key = { it.id }) { message ->
+                    Column(Modifier.fillMaxWidth().padding(vertical = 5.dp).background(when (chatTheme) { "emerald" -> if (message.senderId == userId) Color(0xFF0D4938) else Color(0xFF10352C); "midnight" -> if (message.senderId == userId) Color(0xFF26354A) else Color(0xFF1B2636); "wood" -> if (message.senderId == userId) Color(0xFF60452F) else Color(0xFF3C3028); "ocean" -> if (message.senderId == userId) Color(0xFF16465C) else Color(0xFF17313D); else -> if (message.senderId == userId) Color(0xFF123A2B) else Color(0xFF18211D) }, RoundedCornerShape(16.dp)).padding(12.dp)) {
+                        Text(
+                            (if (message.senderId == userId) "من: " else "مخاطب: ") +
+                                (if (message.deletedAt != null) "این پیام حذف شده است" else
+                                    (if (message.attachmentPath != null) "📎 " else "") + message.body) +
+                                (if (message.editedAt != null && message.deletedAt == null) "  • ویرایش‌شده" else ""),
+                            color = if (message.senderId == userId) Color(0xFF9FE3C8) else Color.White,
+                            modifier = Modifier.fillMaxWidth().then(
+                                if (message.attachmentPath != null && message.deletedAt == null) Modifier.clickable {
+                                    scope.launch {
+                                        try {
+                                            val url = withContext(Dispatchers.IO) { client.createSignedAttachmentUrl(message.attachmentPath) }
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                        } catch (e: Exception) { status = e.message ?: "بازکردن فایل ناموفق بود" }
+                                    }
+                                } else Modifier
+                            )
+                        )
+                        if (message.attachmentPath != null && message.attachmentMimeType?.startsWith("image/") == true && message.deletedAt == null) {
+                            MessageImagePreview(
+                                client = client,
+                                objectPath = message.attachmentPath,
+                                onOpen = { url -> context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                            )
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            Text(message.createdAt.substringAfter('T').take(5), color = Color(0xFF9AAEA4), style = MaterialTheme.typography.labelSmall)
+                            if (message.senderId == userId) Text("  ✓ ارسال شد", color = Color(0xFF9AAEA4), style = MaterialTheme.typography.labelSmall)
+                        }
+                        if (message.deletedAt == null) {
+                            Button(onClick = {
+                                scope.launch {
+                                    try {
+                                        withContext(Dispatchers.IO) { client.toggleReaction(message.id, userId) }
+                                        status = "واکنش ثبت شد."
+                                    } catch (e: Exception) { status = e.message ?: "ثبت واکنش ناموفق بود" }
+                                }
+                            }) { Text("❤️") }
+                        }
+                        if (message.senderId == userId && message.deletedAt == null) {
+                            if (editingMessageId == message.id) {
+                                OutlinedTextField(
+                                    value = editDraft,
+                                    onValueChange = { editDraft = it },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = { Text("ویرایش پیام") }
+                                )
+                                Row {
+                                    Button(onClick = {
+                                        val updated = editDraft.trim()
+                                        scope.launch {
+                                            try {
+                                                withContext(Dispatchers.IO) { client.editMessage(message.id, updated) }
+                                                editingMessageId = null
+                                                editDraft = ""
+                                                refreshMessages(selected!!)
+                                                status = "پیام ویرایش شد."
+                                            } catch (e: Exception) { status = e.message ?: "ویرایش پیام ناموفق بود" }
+                                        }
+                                    }, enabled = editDraft.isNotBlank()) { Text("ذخیره") }
+                                    Button(onClick = { editingMessageId = null; editDraft = "" }) { Text("لغو") }
+                                }
+                            } else {
+                                Row {
+                                    Button(onClick = { editingMessageId = message.id; editDraft = message.body }) { Text("ویرایش") }
+                                    Button(onClick = {
+                                        scope.launch {
+                                            try {
+                                                withContext(Dispatchers.IO) { client.deleteMessage(message.id) }
+                                                refreshMessages(selected!!)
+                                                status = "پیام حذف شد."
+                                            } catch (e: Exception) { status = e.message ?: "حذف پیام ناموفق بود" }
+                                        }
+                                    }) { Text("حذف") }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth()) {
+                OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f),
+                    label = { Text("پیام") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text))
+                Button(onClick = { attachmentPicker.launch(arrayOf("*/*")) }) { Text("پیوست") }
+                Button(onClick = {
+                    val target = selected ?: return@Button
+                    val text = draft.trim()
+                    if (text.isNotEmpty()) scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) { client.sendText(target.id, userId, text) }
+                            draft = ""
+                            refreshMessages(target)
+                        } catch (e: Exception) { status = e.message ?: "ارسال ناموفق بود" }
+                    }
+                }, enabled = draft.isNotBlank()) { Text("ارسال") }
+            }
+            }
+        }
+        if (status.isNotBlank()) Text(status, color = Color(0xFFB9E8D6), modifier = Modifier.padding(top = 8.dp))
+        Row(
+            Modifier.fillMaxWidth().background(Color(0xFF101A16)).padding(horizontal = 6.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            Button(onClick = { selected = null; messages = emptyList(); refreshConversations() }) {
+                Text("گفتگوها")
+            }
+            Button(onClick = {
+                if (selected != null) attachmentPicker.launch(arrayOf("*/*"))
+                else status = "برای انتخاب و ارسال فایل، ابتدا وارد یک گفتگو شو."
+            }) { Text("کتابخانه") }
+            Button(onClick = { showMore = !showMore }) { Text("بیشتر") }
+        }
+    }
+}
