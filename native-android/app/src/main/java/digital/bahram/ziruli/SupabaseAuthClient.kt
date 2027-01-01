@@ -90,7 +90,7 @@ class SupabaseAuthClient(context: Context) {
 
     private fun callbackFragment(uri: Uri): Uri? {
         val raw = uri.encodedFragment?.takeIf { it.isNotBlank() } ?: return null
-        return Uri.parse("https://ziruli.invalid/?$raw")
+        return Uri.parse("https://gconnect.invalid/?$raw")
     }
 
     fun updatePassword(accessToken: String, newPassword: String) {
