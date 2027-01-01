@@ -1020,8 +1020,6 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
             }
             Row(Modifier.fillMaxWidth()) {
                 OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f),
-                    label = { Text("پیام") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text))
-                OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f),
                     label = { Text("پیام") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text), minLines = 1, maxLines = 5)
                 Button(onClick = { attachmentPicker.launch(arrayOf("*/*")) }, modifier = Modifier.size(44.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text("＋") }
                 if (draft.isBlank()) {
