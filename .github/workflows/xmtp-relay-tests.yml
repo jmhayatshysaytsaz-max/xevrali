@@ -1,0 +1,30 @@
+name: XMTP pairing relay tests
+
+on:
+  push:
+    branches:
+      - xmtp-identity-poc
+    paths:
+      - "experiments/xmtp-identity-poc/relay/**"
+      - ".github/workflows/xmtp-relay-tests.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xmtp-relay-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Run relay security tests
+        working-directory: experiments/xmtp-identity-poc/relay
+        run: npm test
