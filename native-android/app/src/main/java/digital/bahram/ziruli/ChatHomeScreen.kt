@@ -778,6 +778,14 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                                 maxLines = 1
                             )
                         }
+                        if (message.forwardedFromId != null) {
+                            Text(
+                                "↪ فورواردشده",
+                                color = Color(0xFF667781),
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(bottom = 2.dp)
+                            )
+                        }
                         Text(
                             (if (message.senderId == userId) "من: " else "مخاطب: ") +
                                 (if (message.deletedAt != null) "این پیام حذف شده است" else
@@ -809,7 +817,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                         if (message.messageType == "video" && !message.attachmentPath.isNullOrBlank() && message.deletedAt == null) {
                             MessageVideoPreview(client = client, objectPath = message.attachmentPath) { error -> status = error }
                         }
-                        if (message.messageType == "file" && !message.attachmentPath.isNullOrBlank() && message.deletedAt == null) {
+                        if (message.messageType in setOf("document", "file") && !message.attachmentPath.isNullOrBlank() && message.deletedAt == null) {
                             Text("سند پیوست: ${message.body}", color = Color(0xFF128C7E), modifier = Modifier.padding(vertical = 4.dp))
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
