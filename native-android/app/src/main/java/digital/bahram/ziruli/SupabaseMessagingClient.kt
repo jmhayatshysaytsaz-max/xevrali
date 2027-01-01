@@ -24,18 +24,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
     private fun nowIsoUtc(): String = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
         .apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
 
-    private fun requestMessagePush(messageId: String) {
-        runCatching {
-            val payload = JSONObject().put("message_id", messageId).toString()
-            val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/functions/v1/ziruli-send-push"))
-                .header("Content-Type", "application/json")
-                .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
-            http.newCall(req).enqueue(object : okhttp3.Callback {
-                override fun onFailure(call: okhttp3.Call, error: java.io.IOException) = Unit
-                override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) { response.close() }
-            })
-        }
-    }
+
 
     fun loadConversations(userId: String): List<ZiruliConversation> {
         val raw = rpc("gconnect_list_inbox", JSONObject())
