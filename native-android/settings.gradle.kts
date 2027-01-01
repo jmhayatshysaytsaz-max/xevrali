@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "Ziruli"
+rootProject.name = "GConnect Messenger"
 include(":app")
