@@ -52,10 +52,10 @@ jobs:
           FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
           FIREBASE_SENDER_ID: ${{ secrets.FIREBASE_SENDER_ID }}
         run: |
-          gradle :app:assembleDebug --no-daemon \
-            -PFIREBASE_APP_ID="$FIREBASE_APP_ID" \
-            -PFIREBASE_API_KEY="$FIREBASE_API_KEY" \
-            -PFIREBASE_PROJECT_ID="$FIREBASE_PROJECT_ID" \
+          gradle :app:assembleDebug --no-daemon \\
+            -PFIREBASE_APP_ID="$FIREBASE_APP_ID" \\
+            -PFIREBASE_API_KEY="$FIREBASE_API_KEY" \\
+            -PFIREBASE_PROJECT_ID="$FIREBASE_PROJECT_ID" \\
             -PFIREBASE_SENDER_ID="$FIREBASE_SENDER_ID"
 
       - name: Upload debug APK
@@ -65,6 +65,15 @@ jobs:
           path: native-android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
+
+      - name: Enable KVM group permissions
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo chmod 666 /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          ls -l /dev/kvm
 
       - name: Run Android Keystore and offline queue tests
         uses: reactivecircus/android-emulator-runner@v2
