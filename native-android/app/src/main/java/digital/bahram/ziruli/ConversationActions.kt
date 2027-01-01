@@ -102,6 +102,7 @@ fun ConversationDetailsPage(
     var loading by remember(conversation.id, page) { mutableStateOf(true) }
     var groupTitle by remember(conversation.id) { mutableStateOf(conversation.title) }
     var groupDescription by remember(conversation.id) { mutableStateOf(conversation.description) }
+    var inviteCode by remember(conversation.id) { mutableStateOf("") }
 
     LaunchedEffect(conversation.id, page) {
         loading = true
@@ -138,6 +139,59 @@ fun ConversationDetailsPage(
                 OutlinedTextField(value = groupDescription, onValueChange = { groupDescription = it }, modifier = Modifier.fillMaxWidth(), label = { Text("توضیحات گروه") }, minLines = 2)
                 Button(onClick = { avatarPicker.launch(arrayOf("image/jpeg", "image/png", "image/webp")) }) { Text("تغییر تصویر گروه") }
                 Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.updateGroupDetails(conversation.id, groupTitle, groupDescription) }; onStatus("اطلاعات گروه ذخیره شد.") } catch (error: Exception) { onStatus(error.message ?: "ویرایش گروه ناموفق بود.") } } }) { Text("ذخیره مشخصات گروه") }
+            }
+        }
+        if (page == "info" && conversation.kind != "direct") {
+            Column(
+                Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp)
+                    .background(Color(0xFF10261E), RoundedCornerShape(16.dp)).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("مدیریت دعوت‌های گروه", color = Color(0xFF9FE3C8), style = MaterialTheme.typography.titleSmall)
+                Button(
+                    onClick = {
+                        scope.launch {
+                            try {
+                                inviteCode = withContext(Dispatchers.IO) {
+                                    client.createConversationInvite(conversation.id, 168)
+                                }
+                                onStatus("کد دعوت گروه ساخته شد.")
+                            } catch (error: Exception) {
+                                onStatus(error.message ?: "ساخت کد دعوت ناموفق بود.")
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(50.dp)
+                ) { Text("ساخت کد دعوت · اعتبار ۷ روز") }
+                if (inviteCode.isNotBlank()) {
+                    Text("کد دعوت: $inviteCode", color = Color.White)
+                    Button(
+                        onClick = {
+                            val share = Intent(Intent.ACTION_SEND)
+                                .setType("text/plain")
+                                .putExtra(Intent.EXTRA_TEXT, "کد دعوت گروه زیورالی: $inviteCode")
+                            context.startActivity(Intent.createChooser(share, "اشتراک‌گذاری دعوت گروه"))
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(50.dp)
+                    ) { Text("اشتراک‌گذاری دعوت") }
+                }
+                Button(
+                    onClick = {
+                        scope.launch {
+                            try {
+                                withContext(Dispatchers.IO) { client.revokeConversationInvites(conversation.id) }
+                                inviteCode = ""
+                                onStatus("دعوت‌های فعال گروه لغو شدند.")
+                            } catch (error: Exception) {
+                                onStatus(error.message ?: "لغو دعوت‌ها ناموفق بود.")
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(50.dp)
+                ) { Text("لغو دعوت‌های فعال") }
             }
         }
         when (page) {
