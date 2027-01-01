@@ -129,7 +129,7 @@ class SupabaseAuthClient(context: Context) {
 
     fun createGoogleOAuthUrl(): String {
         val baseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
-        require(baseUrl.startsWith("https://")) { "آدرس سرور زیورالی معتبر نیست." }
+        require(baseUrl.startsWith("https://")) { "آدرس سرور GConnect معتبر نیست." }
 
         val verifierBytes = ByteArray(64).also { SecureRandom().nextBytes(it) }
         val verifier = Base64.encodeToString(verifierBytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
@@ -275,6 +275,6 @@ class SupabaseAuthClient(context: Context) {
     }
 
     companion object {
-        const val OAUTH_REDIRECT_URI = "digital.bahram.ziruli://login-callback"
+        const val OAUTH_REDIRECT_URI = "digital.bahram.gconnect://login-callback"
     }
 }
