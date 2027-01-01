@@ -645,7 +645,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                         }.padding(vertical = 7.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text(when (result.kind) { "person" -> "👤"; "group" -> "👥"; "file" -> "📎"; else -> "💬" }, color = Color(0xFF25D366))
+                        Text(when (result.kind) { "person" -> "👤"; "group" -> "👥"; "channel" -> "📢"; "file" -> "📎"; else -> "💬" }, color = Color(0xFF25D366))
                         Column(Modifier.weight(1f)) {
                             Text(result.title, color = Color(0xFF111B21), maxLines = 2)
                             Text(result.detail, color = Color(0xFF667781), style = MaterialTheme.typography.labelSmall, maxLines = 2)
