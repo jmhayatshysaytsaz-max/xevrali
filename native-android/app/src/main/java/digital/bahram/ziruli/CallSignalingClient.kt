@@ -55,18 +55,7 @@ class CallSignalingClient(
         raw
     }
 
-    private fun notifyIncomingCall(callId: String) {
-        runCatching {
-            val payload = JSONObject().put("call_id", callId).toString()
-            val req = request("$root/functions/v1/ziruli-send-push")
-                .header("Content-Type", "application/json")
-                .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
-            http.newCall(req).enqueue(object : okhttp3.Callback {
-                override fun onFailure(call: okhttp3.Call, error: java.io.IOException) = Unit
-                override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) { response.close() }
-            })
-        }
-    }
+
 
     fun otherParticipant(conversationId: String, myUserId: String): String {
         val url = "$root/rest/v1/gconnect_conversation_members?select=user_id&conversation_id=eq.$conversationId&user_id=neq.$myUserId&limit=2"
