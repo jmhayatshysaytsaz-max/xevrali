@@ -1,28 +1,13 @@
-name: GConnect Android CI
+name: GConnect Debug APK (manual only)
 
 concurrency:
   group: gconnect-android-${{ github.ref }}
   cancel-in-progress: true
 
 
+# APK packaging is intentionally manual. Routine pushes run validation only.
 on:
   workflow_dispatch:
-  pull_request:
-    branches:
-      - main
-      - gconnect-foundation
-    paths:
-      - "native-android/**"
-      - "supabase/**"
-      - ".github/workflows/ziruli-android.yml"
-  push:
-    branches:
-      - main
-      - gconnect-foundation
-    paths:
-      - "native-android/**"
-      - "supabase/**"
-      - ".github/workflows/ziruli-android.yml"
 
 jobs:
   debug-apk:
