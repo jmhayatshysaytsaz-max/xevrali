@@ -932,6 +932,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                             try {
                                 withContext(Dispatchers.IO) { client.sendText(target.id, userId, text, replyingTo?.id) }
                                 draft = ""
+                                replyingTo = null
                                 refreshMessages(target)
                             } catch (e: Exception) { status = e.message ?: "ارسال ناموفق بود" }
                         }
