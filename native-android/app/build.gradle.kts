@@ -1,17 +1,17 @@
 import java.util.Base64
 
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
 // Escape Gradle-provided secrets and endpoints before embedding them in generated Java strings.
 fun buildConfigString(value: String): String =
     "\"" + value.replace("\\", "\\\\")
         .replace("\"", "\\\"")
         .replace("\n", "\\n")
         .replace("\r", "\\r") + "\""
-
-plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.android")
-    id("org.jetbrains.kotlin.plugin.compose")
-}
 
 android {
     namespace = "digital.bahram.ziruli"
