@@ -66,45 +66,20 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
 
     /** Searches only conversations and member profiles visible to the signed-in user. */
     fun searchAccount(userId: String, query: String): List<ZiruliSearchResult> {
-        val term = query.trim()
-        if (term.length < 2) return emptyList()
-        val results = mutableListOf<ZiruliSearchResult>()
-        val encodedTerm = URLEncoder.encode(term, "UTF-8")
-        val peopleUrl = baseUrl.trimEnd('/') + "/rest/v1/profiles?select=id,handle,full_name,bio&or=(handle.ilike.*$encodedTerm*,full_name.ilike.*$encodedTerm*)&id=neq.$userId&limit=30"
-        val peopleRequest = auth(Request.Builder().url(peopleUrl)).get().build()
-        val people = http.newCall(peopleRequest).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "جست‌وجوی کاربران ناموفق بود (${response.code}). $raw" }
-            val rows = JSONArray(raw)
-            (0 until rows.length()).mapNotNull { index ->
-                val row = rows.optJSONObject(index) ?: return@mapNotNull null
-                val id = row.optString("id")
-                if (id.isBlank()) return@mapNotNull null
-                ZiruliSearchResult(
-                    "person",
-                    row.optString("full_name").ifBlank { row.optString("handle").ifBlank { "کاربر زیورالی" } },
-                    row.optString("handle").takeIf { it.isNotBlank() }?.let { "@$it" } ?: "کاربر زیورالی",
-                    "",
-                    profileId = id
-                )
+        val term=query.trim(); if(term.length<2) return emptyList()
+        val encoded=URLEncoder.encode(term,"UTF-8")
+        val url=baseUrl.trimEnd('/')+"/rest/v1/gconnect_profiles?select=id,public_id,username,display_name,about&or=(username.ilike.*$encoded*,display_name.ilike.*$encoded*,public_id.eq.$encoded)&id=neq.$userId&limit=30"
+        val req=auth(Request.Builder().url(url)).get().build()
+        return http.newCall(req).execute().use { response ->
+            val raw=response.body?.string().orEmpty(); check(response.isSuccessful) { "جست‌وجوی کاربران ناموفق بود (${response.code}). $raw" }
+            val rows=JSONArray(raw); (0 until rows.length()).mapNotNull { i ->
+                val row=rows.optJSONObject(i) ?: return@mapNotNull null
+                val id=row.optString("id"); if(id.isBlank()) return@mapNotNull null
+                val username=row.optString("username"); val publicId=row.optString("public_id")
+                ZiruliSearchResult("person",row.optString("display_name").ifBlank { "کاربر GConnect" },
+                    if(username.isNotBlank() && username!="null") "@$username" else "شناسه: $publicId","",profileId=id)
             }
         }
-        results += people
-        val chats = loadConversations(userId)
-        chats.forEach { conversation ->
-            val isGroup = conversation.kind == "group" || conversation.kind == "channel"
-            if (isGroup && (conversation.title.contains(term, true) || conversation.description.contains(term, true))) {
-                results += ZiruliSearchResult("group", conversation.title, "گروه · ${conversation.description.take(90)}", conversation.id)
-            }
-            val members = runCatching { loadConversationMembers(conversation.id) }.getOrDefault(emptyList())
-            members.filter { it.id != userId && (it.fullName.contains(term, true) || it.handle.contains(term, true)) }
-                .forEach { member -> results += ZiruliSearchResult("person", member.fullName.ifBlank { member.handle.ifBlank { "کاربر زیورالی" } }, if (member.handle.isBlank()) "مخاطب این گفتگو" else "@${member.handle}", conversation.id) }
-            searchMessages(conversation.id, term).forEach { message ->
-                val file = !message.attachmentPath.isNullOrBlank()
-                results += ZiruliSearchResult(if (file) "file" else "message", if (file) message.body.ifBlank { "فایل پیوست" } else message.body.take(120), "${conversation.title} · ${message.createdAt.replace('T', ' ').take(16)}", conversation.id, message.id)
-            }
-        }
-        return results.distinctBy { "${it.kind}:${it.profileId ?: it.conversationId}:${it.messageId ?: it.title}" }.take(100)
     }
 
     fun loadMessages(conversationId: String, limit: Int = 100): List<ZiruliMessage> {
@@ -224,43 +199,17 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         rpc("gconnect_join_conversation_by_invite", JSONObject().put("invite_code", code.trim()))
 
     fun markMessagesDelivered(messages: List<ZiruliMessage>, userId: String) {
-        val incoming = messages.filter { it.senderId != userId && it.deletedAt == null }
-        if (incoming.isEmpty()) return
-        val stamp = nowIsoUtc()
-        val payload = JSONArray()
-        incoming.forEach { message ->
-            payload.put(JSONObject().put("message_id", message.id).put("user_id", userId).put("delivered_at", stamp))
-        }
-        val request = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/message_receipts?on_conflict=message_id,user_id"))
-            .header("Content-Type", "application/json")
-            .header("Prefer", "resolution=merge-duplicates,return=minimal")
-            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-            .build()
-        http.newCall(request).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "ثبت رسید تحویل پیام‌ها ناموفق بود (${response.code}). $raw" }
-        }
+        val incoming=messages.filter { it.senderId!=userId && it.deletedAt==null }; if(incoming.isEmpty()) return
+        val payload=JSONArray(); incoming.forEach { payload.put(JSONObject().put("message_id",it.id).put("user_id",userId).put("delivered_at",nowIsoUtc())) }
+        val req=auth(Request.Builder().url(baseUrl.trimEnd('/')+"/rest/v1/gconnect_message_receipts?on_conflict=message_id,user_id")).header("Content-Type","application/json").header("Prefer","resolution=merge-duplicates,return=minimal").post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+        http.newCall(req).execute().use { r->val raw=r.body?.string().orEmpty();check(r.isSuccessful){"ثبت رسید تحویل ناموفق بود (${r.code}). $raw"}}
     }
 
     fun markMessagesRead(messages: List<ZiruliMessage>, userId: String) {
-        val unread = messages.filter { it.senderId != userId }
-        if (unread.isEmpty()) return
-        val stamp = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
-            .apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
-        val payload = JSONArray()
-        unread.forEach { message ->
-            payload.put(JSONObject().put("message_id", message.id).put("user_id", userId)
-                .put("delivered_at", stamp).put("read_at", stamp))
-        }
-        val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/message_receipts?on_conflict=message_id,user_id"))
-            .header("Content-Type", "application/json")
-            .header("Prefer", "resolution=merge-duplicates,return=minimal")
-            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-            .build()
-        http.newCall(req).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "ثبت رسید خواندن پیام‌ها ناموفق بود (${response.code}). $raw" }
-        }
+        val incoming=messages.filter { it.senderId!=userId && it.deletedAt==null }; if(incoming.isEmpty()) return
+        val payload=JSONArray(); incoming.forEach { payload.put(JSONObject().put("message_id",it.id).put("user_id",userId).put("delivered_at",nowIsoUtc()).put("read_at",nowIsoUtc())) }
+        val req=auth(Request.Builder().url(baseUrl.trimEnd('/')+"/rest/v1/gconnect_message_receipts?on_conflict=message_id,user_id")).header("Content-Type","application/json").header("Prefer","resolution=merge-duplicates,return=minimal").post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+        http.newCall(req).execute().use { r->val raw=r.body?.string().orEmpty();check(r.isSuccessful){"ثبت رسید خواندن ناموفق بود (${r.code}). $raw"}}
     }
 
     fun createSignedAttachmentUrl(objectPath: String): String {
@@ -404,54 +353,23 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
     }
 
     fun toggleReaction(messageId: String, userId: String, reaction: String = "❤️") {
-        val root = baseUrl.trimEnd('/') + "/rest/v1/message_reactions"
-        val query = "?select=message_id&message_id=eq.$messageId&user_id=eq.$userId&reaction=eq.${URLEncoder.encode(reaction, "UTF-8")}"
-        val get = auth(Request.Builder().url(root + query)).get().build()
-        val exists = http.newCall(get).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "بررسی واکنش ناموفق بود (${response.code}). $raw" }
-            JSONArray(raw).length() > 0
-        }
-        val request = if (exists) {
-            auth(Request.Builder().url(root + "?message_id=eq.$messageId&user_id=eq.$userId&reaction=eq.${URLEncoder.encode(reaction, "UTF-8")}"))
-                .delete().build()
-        } else {
-            val payload = JSONObject().put("message_id", messageId).put("user_id", userId)
-                .put("reaction", reaction).toString()
-            auth(Request.Builder().url(root)).header("Content-Type", "application/json")
-                .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
-        }
-        http.newCall(request).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "ثبت واکنش ناموفق بود (${response.code}). $raw" }
-        }
+        val root=baseUrl.trimEnd('/')+"/rest/v1/gconnect_message_reactions"; val encoded=URLEncoder.encode(reaction,"UTF-8")
+        val q="?select=message_id&message_id=eq.$messageId&user_id=eq.$userId&emoji=eq.$encoded"
+        val exists=http.newCall(auth(Request.Builder().url(root+q)).get().build()).execute().use { r->val raw=r.body?.string().orEmpty();check(r.isSuccessful){"بررسی واکنش ناموفق بود (${r.code}). $raw"};JSONArray(raw).length()>0}
+        val req=if(exists) auth(Request.Builder().url(root+"?message_id=eq.$messageId&user_id=eq.$userId&emoji=eq.$encoded")).delete().build()
+        else auth(Request.Builder().url(root)).header("Content-Type","application/json").post(JSONObject().put("message_id",messageId).put("user_id",userId).put("emoji",reaction).toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+        http.newCall(req).execute().use { r->val raw=r.body?.string().orEmpty();check(r.isSuccessful){"ثبت واکنش ناموفق بود (${r.code}). $raw"}}
     }
 
     fun editMessage(messageId: String, newText: String) {
-        require(newText.isNotBlank()) { "متن پیام نمی‌تواند خالی باشد." }
-        val payload = JSONObject().put("body", newText.trim())
-            .put("edited_at", nowIsoUtc()).toString()
-        val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/messages?id=eq.$messageId"))
-            .header("Content-Type", "application/json")
-            .header("Prefer", "return=minimal")
-            .patch(payload.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
-        http.newCall(req).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "ویرایش پیام ناموفق بود (${response.code}). $raw" }
-        }
+        require(newText.isNotBlank()){"متن پیام نمی‌تواند خالی باشد."}
+        val req=auth(Request.Builder().url(baseUrl.trimEnd('/')+"/rest/v1/gconnect_messages?id=eq.$messageId")).header("Content-Type","application/json").header("Prefer","return=minimal").patch(JSONObject().put("body",newText.trim()).put("edited_at",nowIsoUtc()).toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+        http.newCall(req).execute().use { r->val raw=r.body?.string().orEmpty();check(r.isSuccessful){"ویرایش پیام ناموفق بود (${r.code}). $raw"}}
     }
 
     fun deleteMessage(messageId: String) {
-        val payload = JSONObject().put("deleted_at", nowIsoUtc())
-            .put("body", "این پیام حذف شده است").toString()
-        val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/messages?id=eq.$messageId"))
-            .header("Content-Type", "application/json")
-            .header("Prefer", "return=minimal")
-            .patch(payload.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
-        http.newCall(req).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "حذف پیام ناموفق بود (${response.code}). $raw" }
-        }
+        val req=auth(Request.Builder().url(baseUrl.trimEnd('/')+"/rest/v1/gconnect_messages?id=eq.$messageId")).header("Content-Type","application/json").header("Prefer","return=minimal").patch(JSONObject().put("deleted_at",nowIsoUtc()).put("body","این پیام حذف شده است").toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+        http.newCall(req).execute().use { r->val raw=r.body?.string().orEmpty();check(r.isSuccessful){"حذف پیام ناموفق بود (${r.code}). $raw"}}
     }
 
     fun forwardMessage(messageId: String, targetConversationId: String, userId: String) {
