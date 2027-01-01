@@ -1005,8 +1005,8 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             val id = item.userId
             val restriction = restrictions[id]
             profiles[id]?.copy(
-                role = role,
-                bannedAt = bannedAt,
+                role = item.role,
+                bannedAt = item.bannedAt,
                 canSendMessages = restriction?.optBoolean("can_send_messages", true) ?: true,
                 canSendMedia = restriction?.optBoolean("can_send_media", true) ?: true,
                 canSendFiles = restriction?.optBoolean("can_send_files", true) ?: true,
