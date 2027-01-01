@@ -64,6 +64,9 @@ class DeviceKeyVault(context: Context) {
             validateRecordId(recordId)
             val file = recordFile(recordId)
             if (!file.exists()) return null
+            if (file.length() > MAX_SECRET_BYTES + MAX_ENVELOPE_OVERHEAD) {
+                throw VaultIntegrityException("Encrypted key record exceeds the supported size limit.")
+            }
             val envelope = AtomicFile(file).openRead().use { it.readBytes() }
             return decrypt(recordId, envelope)
         }
@@ -230,6 +233,7 @@ class DeviceKeyVault(context: Context) {
         private const val GCM_TAG_BITS = 128
         private const val GCM_TAG_BYTES = GCM_TAG_BITS / 8
         private const val MAX_SECRET_BYTES = 4 * 1024 * 1024
+        private const val MAX_ENVELOPE_OVERHEAD = 64L
         private val MAGIC = byteArrayOf(0x47, 0x43, 0x4b, 0x56) // GCKV
         private val RECORD_ID_PATTERN = Regex("[A-Za-z0-9._-]{1,96}")
     }
