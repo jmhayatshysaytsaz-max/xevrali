@@ -250,7 +250,7 @@ fun ConversationDetailsPage(
                                 val output = ByteArrayOutputStream()
                                 selectedBitmap.compress(CompressFormat.JPEG, 90, output)
                                 withContext(Dispatchers.IO) {
-                                    client.updateGroupAvatar(conversation.id, userId, "image/jpeg", output.toByteArray())
+                                    client.updateGroupAvatar(conversation.id, userId, "image/jpeg", output.toByteArray(), conversation.avatarPath)
                                 }
                                 showGroupAvatarPreview = false
                                 pendingGroupAvatar = null
@@ -333,6 +333,23 @@ fun ConversationDetailsPage(
                             groupCameraPicker.launch(null)
                         } else groupCameraPermission.launch(Manifest.permission.CAMERA)
                     }) { Text("گرفتن عکس") }
+                }
+                if (!conversation.avatarPath.isNullOrBlank()) {
+                    TextButton(
+                        onClick = {
+                            scope.launch {
+                                try {
+                                    withContext(Dispatchers.IO) {
+                                        client.removeGroupAvatar(conversation.id, conversation.avatarPath)
+                                    }
+                                    onConversationUpdated()
+                                    onStatus("عکس گروه حذف شد.")
+                                } catch (error: Exception) {
+                                    onStatus(error.message ?: "حذف عکس گروه ناموفق بود.")
+                                }
+                            }
+                        }
+                    ) { Text("حذف عکس گروه") }
                 }
                 Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.updateGroupDetails(conversation.id, groupTitle, groupDescription) }; onConversationUpdated(); onStatus("اطلاعات گروه ذخیره و به‌روزرسانی شد.") } catch (error: Exception) { onStatus(error.message ?: "ویرایش گروه ناموفق بود.") } } }) { Text("ذخیره مشخصات گروه") }
                 Text("مجوزهای کلی گروه", color = Color(0xFF9FE3C8), style = MaterialTheme.typography.titleSmall)
