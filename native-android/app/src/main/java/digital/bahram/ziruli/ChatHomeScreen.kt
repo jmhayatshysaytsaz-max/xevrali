@@ -1491,6 +1491,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                         pendingVoiceFile = null
                         status = "ویس لغو شد."
                     },
+                    sending = sendingVoice,
                     onError = { error -> status = error }
                 )
             }
