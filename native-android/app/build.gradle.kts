@@ -32,6 +32,50 @@ android {
                 buildConfigField("String", "FIREBASE_SENDER_ID", "\"${providers.gradleProperty("FIREBASE_SENDER_ID").orElse("").get()}\"")
     }
 
+
+    val releaseRequested = gradle.startParameter.taskNames.any {
+        it.contains("assembleRelease", ignoreCase = true) ||
+            it.contains("bundleRelease", ignoreCase = true) ||
+            it.endsWith(":app:packageRelease", ignoreCase = true)
+    }
+    val keystoreBase64 = providers.environmentVariable("GCONNECT_KEYSTORE_BASE64").orNull
+    val keystorePassword = providers.environmentVariable("GCONNECT_KEYSTORE_PASSWORD").orNull
+    val keyAliasValue = providers.environmentVariable("GCONNECT_KEY_ALIAS").orNull
+    val keyPasswordValue = providers.environmentVariable("GCONNECT_KEY_PASSWORD").orNull
+    val signingValuesPresent = listOf(
+        keystoreBase64, keystorePassword, keyAliasValue, keyPasswordValue
+    ).all { !it.isNullOrBlank() }
+
+    if (releaseRequested && !signingValuesPresent) {
+        throw GradleException(
+            "Signed GConnect release requires GCONNECT_KEYSTORE_BASE64, " +
+                "GCONNECT_KEYSTORE_PASSWORD, GCONNECT_KEY_ALIAS and GCONNECT_KEY_PASSWORD."
+        )
+    }
+
+    val releaseKeystore = layout.buildDirectory.file("secure/gconnect-release.jks").get().asFile
+    if (signingValuesPresent) {
+        releaseKeystore.parentFile.mkdirs()
+        releaseKeystore.writeBytes(java.util.Base64.getDecoder().decode(keystoreBase64))
+    }
+
+    signingConfigs {
+        create("release") {
+            if (signingValuesPresent) {
+                storeFile = releaseKeystore
+                storePassword = keystorePassword
+                keyAlias = keyAliasValue
+                keyPassword = keyPasswordValue
+            }
+        }
+    }
+    buildTypes {
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = false
+        }
+    }
+
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
