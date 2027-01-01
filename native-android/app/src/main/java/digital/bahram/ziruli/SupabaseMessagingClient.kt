@@ -55,21 +55,21 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         return loadConversations(userId).filter { it.title.contains(term, ignoreCase = true) || it.description.contains(term, ignoreCase = true) }
     }
 
-    /** Searches only conversations and member profiles visible to the signed-in user. */
+    /** Searches profiles, visible conversations, messages and attachment names through an authenticated RPC. */
     fun searchAccount(userId: String, query: String): List<ZiruliSearchResult> {
-        val term=query.trim(); if(term.length<2) return emptyList()
-        val encoded=URLEncoder.encode(term,"UTF-8")
-        val url=baseUrl.trimEnd('/')+"/rest/v1/gconnect_profiles?select=id,public_id,username,display_name,about&or=(username.ilike.*$encoded*,display_name.ilike.*$encoded*,public_id.eq.$encoded)&id=neq.$userId&limit=30"
-        val req=auth(Request.Builder().url(url)).get().build()
-        return http.newCall(req).execute().use { response ->
-            val raw=response.body?.string().orEmpty(); check(response.isSuccessful) { "جست‌وجوی کاربران ناموفق بود (${response.code}). $raw" }
-            val rows=JSONArray(raw); (0 until rows.length()).mapNotNull { i ->
-                val row=rows.optJSONObject(i) ?: return@mapNotNull null
-                val id=row.optString("id"); if(id.isBlank()) return@mapNotNull null
-                val username=row.optString("username"); val publicId=row.optString("public_id")
-                ZiruliSearchResult("person",row.optString("display_name").ifBlank { "کاربر GConnect" },
-                    if(username.isNotBlank() && username!="null") "@$username" else "شناسه: $publicId","",profileId=id)
-            }
+        val term = query.trim()
+        if (term.length < 2) return emptyList()
+        val rows = JSONArray(rpc("gconnect_search_account", JSONObject().put("search_term", term)))
+        return (0 until rows.length()).mapNotNull { index ->
+            val row = rows.optJSONObject(index) ?: return@mapNotNull null
+            val kind = row.optString("result_kind")
+            val title = row.optString("title")
+            val detail = row.optString("detail")
+            val conversationId = row.optString("conversation_id").takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+            val messageId = row.optString("message_id").takeIf { it.isNotBlank() && it != "null" }
+            val profileId = row.optString("profile_id").takeIf { it.isNotBlank() && it != "null" }
+            if (title.isBlank()) return@mapNotNull null
+            ZiruliSearchResult(kind, title, detail, conversationId, messageId, profileId)
         }
     }
 
