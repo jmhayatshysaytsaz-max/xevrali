@@ -177,6 +177,15 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
     var activeCallType by remember { mutableStateOf("audio") }
     var callStatus by remember { mutableStateOf("") }
     var remoteVideoTrack by remember { mutableStateOf<VideoTrack?>(null) }
+    var activeGroupCallCoordinator by remember { mutableStateOf<ZiruliGroupCallCoordinator?>(null) }
+    var activeGroupCallId by remember { mutableStateOf<String?>(null) }
+    var groupCallStatus by remember { mutableStateOf("") }
+    var groupCallParticipants by remember { mutableStateOf<List<CallSignalingClient.GroupCallParticipant>>(emptyList()) }
+    var groupCallProfiles by remember { mutableStateOf<Map<String, ZiruliProfile>>(emptyMap()) }
+    var groupCallPeerStates by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var groupCallMicMuted by remember { mutableStateOf(false) }
+    var groupCallSpeakerEnabled by remember { mutableStateOf(true) }
+    var groupCallCanEnd by remember { mutableStateOf(false) }
     DisposableEffect(voiceRecorder) { onDispose { voiceRecorder.cancel() } }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -681,9 +690,11 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
     }
 
     val latestCallCoordinator = rememberUpdatedState(activeCallCoordinator)
+    val latestGroupCallCoordinator = rememberUpdatedState(activeGroupCallCoordinator)
     DisposableEffect(Unit) {
         onDispose {
             latestCallCoordinator.value?.close()
+            latestGroupCallCoordinator.value?.closeLocal()
             ZiruliCallForegroundService.stop(context)
         }
     }
@@ -731,6 +742,81 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                 remoteVideoTrack = null
                 callStatus = ""
                 status = e.message ?: "شروع تماس ناموفق بود."
+            }
+        }
+    }
+
+    fun beginGroupCall() {
+        val conversation = selected
+        if (conversation == null || conversation.kind != "group") {
+            status = "تماس صوتی گروهی فقط در گفت‌وگوی گروهی فعال است."
+            return
+        }
+        if (!conversation.groupAllowGroupCalls) {
+            status = "مدیر گروه هنوز تماس صوتی گروهی را فعال نکرده است."
+            return
+        }
+        if (activeCallCoordinator != null || activeGroupCallCoordinator != null) {
+            status = "پیش از شروع تماس گروهی، تماس فعلی را پایان بده."
+            return
+        }
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            pendingCallPermissionAction = "group_outgoing"
+            callPermissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+            return
+        }
+        scope.launch {
+            try {
+                groupCallStatus = "در حال ورود به تماس گروهی…"
+                val callId = withContext(Dispatchers.IO) {
+                    callSignaling.startGroupCall(conversation.id)
+                }
+                val callInfo = withContext(Dispatchers.IO) { callSignaling.loadGroupCall(callId) }
+                val members = withContext(Dispatchers.IO) {
+                    client.loadConversationMembers(conversation.id)
+                }
+                groupCallProfiles = members.associateBy { it.id }
+                groupCallParticipants = emptyList()
+                groupCallPeerStates = emptyMap()
+                groupCallMicMuted = false
+                groupCallSpeakerEnabled = true
+                val myRole = members.firstOrNull { it.id == userId }?.role
+                groupCallCanEnd = callInfo.startedBy == userId || myRole == "owner" || myRole == "admin"
+                val coordinator = ZiruliGroupCallCoordinator(
+                    context = context,
+                    signaling = callSignaling,
+                    callId = callId,
+                    userId = userId,
+                    onParticipants = { participants ->
+                        Handler(Looper.getMainLooper()).post {
+                            groupCallParticipants = participants
+                        }
+                    },
+                    onPeerState = { peerId, peerState ->
+                        Handler(Looper.getMainLooper()).post {
+                            groupCallPeerStates = groupCallPeerStates + (peerId to peerState)
+                        }
+                    },
+                    onState = { value ->
+                        Handler(Looper.getMainLooper()).post { groupCallStatus = value }
+                    }
+                )
+                activeGroupCallId = callId
+                activeGroupCallCoordinator = coordinator
+                ZiruliCallForegroundService.start(context, false)
+                coordinator.run()
+            } catch (error: Exception) {
+                status = error.message ?: "شروع تماس صوتی گروهی ناموفق بود."
+            } finally {
+                ZiruliCallForegroundService.stop(context)
+                activeGroupCallCoordinator = null
+                activeGroupCallId = null
+                groupCallParticipants = emptyList()
+                groupCallProfiles = emptyMap()
+                groupCallPeerStates = emptyMap()
+                groupCallStatus = ""
+                groupCallMicMuted = false
+                groupCallCanEnd = false
             }
         }
     }
@@ -793,6 +879,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                     try { voiceRecorder.start(); isRecordingVoice = true; status = "در حال ضبط پیام صوتی…" }
                     catch (e: Exception) { status = e.message ?: "شروع ضبط صدا ناموفق بود." }
                 }
+                else if (action == "group_outgoing") beginGroupCall()
                 else if (action.startsWith("outgoing:")) beginOutgoingCall(action.substringAfter(':'))
             } else status = "مجوز لازم برای تماس داده نشد."
         }
@@ -1308,10 +1395,17 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                 title = selected!!.title,
                 kind = selected!!.kind,
                 onBack = { conversationPage = ""; selected = null; messages = emptyList(); refreshConversations() },
-                onVoice = { beginOutgoingCall("audio") },
+                onVoice = {
+                    if (selected!!.kind == "group") beginGroupCall() else beginOutgoingCall("audio")
+                },
                 onVideo = { beginOutgoingCall("video") },
                 onMenu = { showChatMenu = true },
-                callsEnabled = selected!!.kind == "direct" && activeCallCoordinator == null,
+                callsEnabled = if (selected!!.kind == "group") {
+                    selected!!.groupAllowGroupCalls &&
+                        activeCallCoordinator == null && activeGroupCallCoordinator == null
+                } else {
+                    activeCallCoordinator == null && activeGroupCallCoordinator == null
+                },
                 avatarUrl = selectedPeerAvatarUrl ?: conversationAvatarUrls[selected!!.id],
                 onProfile = {
                     if (selected!!.kind == "direct") {
@@ -1965,6 +2059,54 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                         try { withContext(Dispatchers.IO) { callSignaling.setCallStatus(call.id, "rejected") } }
                         catch (e: Exception) { status = e.message ?: "رد تماس ناموفق بود." }
                         incomingCall = null
+                    }
+                }
+            )
+        }
+        if (activeGroupCallCoordinator != null) {
+            val coordinator = activeGroupCallCoordinator!!
+            val groupDisplayParticipants = groupCallParticipants.map { participant ->
+                val profile = groupCallProfiles[participant.userId]
+                ZiruliGroupCallMemberDisplay(
+                    userId = participant.userId,
+                    displayName = profile?.fullName?.ifBlank { profile.handle }
+                        ?.ifBlank { if (participant.userId == userId) "شما" else "عضو گروه" }
+                        ?: if (participant.userId == userId) "شما" else "عضو گروه",
+                    microphoneMuted = participant.micMuted,
+                    connectionState = if (participant.userId == userId) "این دستگاه" else
+                        groupCallPeerStates[participant.userId] ?: "در حال اتصال…"
+                )
+            }
+            ZiruliGroupCallDialog(
+                groupName = selected?.title ?: "گروه زیورالی",
+                callStatus = groupCallStatus,
+                participants = groupDisplayParticipants,
+                currentUserId = userId,
+                microphoneMuted = groupCallMicMuted,
+                speakerEnabled = groupCallSpeakerEnabled,
+                canEndForEveryone = groupCallCanEnd,
+                onToggleMicrophone = {
+                    val next = !groupCallMicMuted
+                    coordinator.setMicrophoneMuted(next)
+                    groupCallMicMuted = next
+                },
+                onToggleSpeaker = {
+                    val next = !groupCallSpeakerEnabled
+                    coordinator.setSpeakerEnabled(next)
+                    groupCallSpeakerEnabled = next
+                },
+                onLeave = {
+                    scope.launch {
+                        runCatching { coordinator.leave() }.onFailure {
+                            status = it.message ?: "خروج از تماس گروهی ناموفق بود."
+                        }
+                    }
+                },
+                onEndForEveryone = {
+                    scope.launch {
+                        runCatching { coordinator.endForEveryone() }.onFailure {
+                            status = it.message ?: "پایان تماس برای همه ناموفق بود."
+                        }
                     }
                 }
             )
