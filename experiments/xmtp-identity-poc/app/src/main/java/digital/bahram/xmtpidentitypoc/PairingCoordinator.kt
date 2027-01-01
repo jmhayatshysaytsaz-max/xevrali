@@ -129,15 +129,19 @@ internal class PairingCoordinator(
         }
     }
 
-    suspend fun joinPairingFromQr(pairingQr: String, expectedBackendUrl: String, expectedBackendId: String): String {
+    suspend fun joinPairingFromQr(pairingQr: String, expectedBackendUrl: String, expectedRelayUrl: String, expectedBackendId: String): String {
         requireHttps(expectedBackendUrl, "XMTP backend")
         val qr = JSONObject(pairingQr)
         require(qr.optString("type") == "gconnect-xmtp-pairing-v1") {
             "This QR is not an XMTP pairing request"
         }
 
-        val relayUrl = qr.getString("relay")
+        val relayUrl = qr.getString("relay").trimEnd('/')
         requireHttps(relayUrl, "Pairing relay")
+        requireHttps(expectedRelayUrl, "Expected pairing relay")
+        require(relayUrl == expectedRelayUrl.trimEnd('/')) {
+            "The QR points to a different relay. Check the relay URL you entered before signing."
+        }
         val qrBackendId = qr.getString("backendId")
         require(qrBackendId == expectedBackendId) { "Backend identifier mismatch" }
         val qrBackendUrl = qr.optString("backendUrl", expectedBackendUrl).trimEnd('/')
@@ -158,7 +162,8 @@ internal class PairingCoordinator(
             bearer = joinToken,
         )
         val challenge = response.getJSONObject("challenge")
-        require(response.getString("requestDigest") == qr.getString("requestDigest")) {
+        val requestDigest = response.getString("requestDigest")
+        require(requestDigest == qr.getString("requestDigest")) {
             "Pairing request digest does not match the QR"
         }
         require(challenge.getString("backendId") == expectedBackendId) { "Challenge backend mismatch" }
@@ -166,6 +171,9 @@ internal class PairingCoordinator(
         require(challenge.getString("newIdentity").equals(identity, ignoreCase = true)) {
             "Challenge is not addressed to this device identity"
         }
+        require(response.getLong("expiresAt") > System.currentTimeMillis()) { "Pairing QR has expired." }
+        val recomputedDigest = digestChallenge(challenge)
+        require(recomputedDigest == requestDigest) { "The relayed signature request was altered." }
 
         val signature = signer.sign(SigningRequest(challenge.getString("signatureText")))
         require(signature is Signature.Ecdsa) { "This proof of concept supports ECDSA identities only." }
@@ -334,6 +342,18 @@ internal class PairingCoordinator(
 
     private fun isText(value: String, min: Int, max: Int): Boolean =
         value.length in min..max && value.none { it.code < 0x20 }
+
+    private fun digestChallenge(challenge: JSONObject): String {
+        val fields = org.json.JSONArray()
+            .put(challenge.getString("backendId"))
+            .put(challenge.getString("inboxId"))
+            .put(challenge.getString("newIdentity").lowercase())
+            .put(challenge.getString("signatureText"))
+            .put(challenge.getString("existingMemberSignatureHex").lowercase())
+        return MessageDigest.getInstance("SHA-256")
+            .digest(fields.toString().encodeToByteArray())
+            .toHex()
+    }
 
     private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
 
