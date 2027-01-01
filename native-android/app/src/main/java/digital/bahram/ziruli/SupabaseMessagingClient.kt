@@ -11,6 +11,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.net.URLEncoder
+import java.io.ByteArrayOutputStream
+import java.io.InterruptedIOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -410,12 +412,34 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         }
     }
 
-    fun downloadAttachmentBytes(objectPath: String): ByteArray {
+    fun downloadAttachmentBytes(
+        objectPath: String,
+        onProgress: (Long, Long) -> Unit = { _, _ -> },
+        shouldCancel: () -> Boolean = { false }
+    ): ByteArray {
         val signedUrl = createSignedAttachmentUrl(objectPath)
         val request = Request.Builder().url(signedUrl).get().build()
         http.newCall(request).execute().use { response ->
             check(response.isSuccessful) { "دریافت فایل ناموفق بود (${response.code})." }
-            return response.body?.bytes() ?: throw IllegalStateException("فایل خالی یا در دسترس نیست.")
+            val body = response.body ?: throw IllegalStateException("فایل خالی یا در دسترس نیست.")
+            val total = body.contentLength()
+            val output = ByteArrayOutputStream()
+            body.byteStream().use { input ->
+                val buffer = ByteArray(16 * 1024)
+                var received = 0L
+                onProgress(0L, total)
+                while (true) {
+                    if (shouldCancel()) throw InterruptedIOException("دریافت فایل به درخواست کاربر لغو شد.")
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    if (count == 0) continue
+                    output.write(buffer, 0, count)
+                    received += count
+                    onProgress(received, total)
+                }
+                if (received == 0L) throw IllegalStateException("فایل خالی یا در دسترس نیست.")
+            }
+            return output.toByteArray()
         }
     }
     fun sendAttachment(
