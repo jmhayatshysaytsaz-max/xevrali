@@ -31,7 +31,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install Rust stable and Android target
+      - name: Run isolated two-client MLS protocol tests\n        working-directory: experiments/supabase-e2ee-poc/native/openmls-android\n        run: cargo test --locked\n\n      - name: Install Rust stable and Android target
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
