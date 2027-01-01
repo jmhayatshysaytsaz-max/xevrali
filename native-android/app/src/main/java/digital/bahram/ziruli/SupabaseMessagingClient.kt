@@ -321,8 +321,25 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         http.newCall(req).execute().use { r->val raw=r.body?.string().orEmpty();check(r.isSuccessful){"حذف پیام ناموفق بود (${r.code}). $raw"}}
     }
 
-    fun forwardMessage(messageId:String,targetConversationId:String,userId:String): String {
-        val forwardedId = rpc("gconnect_forward_text",JSONObject().put("source_message",messageId)
+    fun forwardMessage(message: ZiruliMessage,targetConversationId:String,userId:String): String {
+        val sourcePath = message.attachmentPath
+        if (!sourcePath.isNullOrBlank() && message.deletedAt == null) {
+            val mime = message.attachmentMimeType?.takeIf { it.isNotBlank() }
+                ?: "application/octet-stream"
+            val bytes = downloadAttachmentBytes(sourcePath)
+            require(bytes.isNotEmpty()) { "فایل اصلی خالی یا در دسترس نیست." }
+            require(bytes.size <= 20 * 1024 * 1024) { "حجم فایل برای فوروارد بیشتر از ۲۰ مگابایت است." }
+            val kind = message.messageType.takeIf { it in setOf("image", "video", "audio", "voice") } ?: "file"
+            return sendAttachment(
+                conversationId = targetConversationId,
+                userId = userId,
+                fileName = message.body.ifBlank { "gconnect-forwarded-file" },
+                mimeType = mime,
+                bytes = bytes,
+                messageType = kind
+            )
+        }
+        val forwardedId = rpc("gconnect_forward_text",JSONObject().put("source_message",message.id)
             .put("target_conversation",targetConversationId).put("request_nonce",UUID.randomUUID().toString()))
         notifyMessageSent(forwardedId)
         return forwardedId
