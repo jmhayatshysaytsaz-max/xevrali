@@ -157,6 +157,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
     var pendingAvatarMime by remember { mutableStateOf<String?>(null) }
     var pendingAvatarBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var showAvatarPreview by remember { mutableStateOf(false) }
+    var showAvatarCropDialog by remember { mutableStateOf(false) }
     var showAvatarSourceDialog by remember { mutableStateOf(false) }
     var ownProfile by remember { mutableStateOf<ZiruliProfile?>(null) }
     var ownAvatarUrl by remember { mutableStateOf<String?>(null) }
@@ -256,7 +257,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
         pendingAvatarBytes = bytes
         pendingAvatarMime = mimeType
         pendingAvatarBitmap = bitmap
-        showAvatarPreview = true
+        showAvatarCropDialog = true
     }
 
     val profileAvatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -1687,6 +1688,24 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                 }
             },
             confirmButton = { TextButton(onClick = { showAvatarSourceDialog = false }) { Text("لغو") } }
+        )
+        if (showAvatarCropDialog && pendingAvatarBitmap != null) AvatarCropDialog(
+            sourceBitmap = pendingAvatarBitmap!!,
+            onDismiss = {
+                showAvatarCropDialog = false
+                pendingAvatarBytes = null
+                pendingAvatarMime = null
+                pendingAvatarBitmap = null
+            },
+            onConfirm = { cropped ->
+                val output = ByteArrayOutputStream()
+                cropped.compress(CompressFormat.JPEG, 90, output)
+                pendingAvatarBytes = output.toByteArray()
+                pendingAvatarMime = "image/jpeg"
+                pendingAvatarBitmap = cropped
+                showAvatarCropDialog = false
+                showAvatarPreview = true
+            }
         )
         if (showAvatarPreview && pendingAvatarBitmap != null) AlertDialog(
             onDismissRequest = {
