@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -151,6 +152,9 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
     var sendingVoice by remember { mutableStateOf(false) }
     var showAttachmentMenu by remember { mutableStateOf(false) }
     var showMediaOptions by remember { mutableStateOf(false) }
+    var showAttachmentPreview by remember { mutableStateOf(false) }
+    var pendingMediaUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingMediaMime by remember { mutableStateOf("") }
     var mediaCameraFile by remember { mutableStateOf<File?>(null) }
     var profileCameraBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var pendingAvatarBytes by remember { mutableStateOf<ByteArray?>(null) }
@@ -379,15 +383,18 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
         }
     }
     val mediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) scope.launch {
+        if (uri != null) {
             try {
                 val mime = context.contentResolver.getType(uri).orEmpty().lowercase()
                 if (!mime.startsWith("image/") && !mime.startsWith("video/")) {
                     throw IllegalStateException("از بخش رسانه فقط عکس یا ویدیو انتخاب کن.")
                 }
-                uploadSelectedAttachment(uri, "file")
+                runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                pendingMediaUri = uri
+                pendingMediaMime = mime
+                showAttachmentPreview = true
             } catch (e: Exception) {
-                status = e.message ?: "ارسال رسانه ناموفق بود."
+                status = e.message ?: "انتخاب رسانه ناموفق بود."
             }
         }
     }
@@ -1690,6 +1697,47 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                 }
             },
             confirmButton = { TextButton(onClick = { showMediaOptions = false }) { Text("لغو") } }
+        )
+        if (showAttachmentPreview && pendingMediaUri != null) AlertDialog(
+            onDismissRequest = {
+                showAttachmentPreview = false
+                pendingMediaUri = null
+                pendingMediaMime = ""
+            },
+            title = { Text("پیش‌نمایش پیش از ارسال") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (pendingMediaMime.startsWith("image/")) {
+                        AsyncImage(
+                            model = pendingMediaUri,
+                            contentDescription = "پیش‌نمایش عکس انتخاب‌شده",
+                            modifier = Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(16.dp))
+                        )
+                    } else {
+                        Text("ویدیوی انتخاب‌شده آماده ارسال است. پخش خودکار انجام نمی‌شود.", color = Color.LightGray)
+                    }
+                    Text("نوع فایل: ${pendingMediaMime.ifBlank { "رسانه" }}", color = Color(0xFF9FE3C8))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val uri = pendingMediaUri ?: return@TextButton
+                    showAttachmentPreview = false
+                    pendingMediaUri = null
+                    pendingMediaMime = ""
+                    scope.launch {
+                        try { uploadSelectedAttachment(uri, "file") }
+                        catch (e: Exception) { status = e.message ?: "ارسال رسانه ناموفق بود." }
+                    }
+                }) { Text("ارسال رسانه") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showAttachmentPreview = false
+                    pendingMediaUri = null
+                    pendingMediaMime = ""
+                }) { Text("لغو") }
+            }
         )
         if (showAvatarSourceDialog) AlertDialog(
             onDismissRequest = { showAvatarSourceDialog = false },
