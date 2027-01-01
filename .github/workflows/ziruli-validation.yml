@@ -1,20 +1,20 @@
-name: ZIRULI Android Validation
+name: GConnect Android Validation
 
 on:
   push:
     branches:
-      - feature/ziruli-complete-v1
+      - gconnect-foundation
   pull_request:
     branches:
       - main
-      - feature/ziruli-complete-v1
+      - gconnect-foundation
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ziruli-validation-${{ github.ref }}-${{ github.event_name }}
+  group: gconnect-validation-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
@@ -45,12 +45,22 @@ jobs:
           FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
           FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
           FIREBASE_SENDER_ID: ${{ secrets.FIREBASE_SENDER_ID }}
+          TURN_URL: ${{ secrets.TURN_URL }}
+          TURN_URLS: ${{ secrets.TURN_URLS }}
+          TURN_USERNAME: ${{ secrets.TURN_USERNAME }}
+          TURN_PASSWORD: ${{ secrets.TURN_PASSWORD }}
+          TURN_ONLY: ${{ vars.TURN_ONLY }}
         run: |
           gradle :app:testDebugUnitTest --no-daemon \
             -PFIREBASE_APP_ID="$FIREBASE_APP_ID" \
             -PFIREBASE_API_KEY="$FIREBASE_API_KEY" \
             -PFIREBASE_PROJECT_ID="$FIREBASE_PROJECT_ID" \
-            -PFIREBASE_SENDER_ID="$FIREBASE_SENDER_ID"
+            -PFIREBASE_SENDER_ID="$FIREBASE_SENDER_ID" \
+            -PTURN_URL="$TURN_URL" \
+            -PTURN_URLS="$TURN_URLS" \
+            -PTURN_USERNAME="$TURN_USERNAME" \
+            -PTURN_PASSWORD="$TURN_PASSWORD" \
+            -PTURN_ONLY="${TURN_ONLY:-false}"
       - name: Compile debug Android app
         working-directory: native-android
         env:
@@ -58,9 +68,19 @@ jobs:
           FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
           FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
           FIREBASE_SENDER_ID: ${{ secrets.FIREBASE_SENDER_ID }}
+          TURN_URL: ${{ secrets.TURN_URL }}
+          TURN_URLS: ${{ secrets.TURN_URLS }}
+          TURN_USERNAME: ${{ secrets.TURN_USERNAME }}
+          TURN_PASSWORD: ${{ secrets.TURN_PASSWORD }}
+          TURN_ONLY: ${{ vars.TURN_ONLY }}
         run: |
           gradle :app:assembleDebug --no-daemon \
             -PFIREBASE_APP_ID="$FIREBASE_APP_ID" \
             -PFIREBASE_API_KEY="$FIREBASE_API_KEY" \
             -PFIREBASE_PROJECT_ID="$FIREBASE_PROJECT_ID" \
-            -PFIREBASE_SENDER_ID="$FIREBASE_SENDER_ID"
+            -PFIREBASE_SENDER_ID="$FIREBASE_SENDER_ID" \
+            -PTURN_URL="$TURN_URL" \
+            -PTURN_URLS="$TURN_URLS" \
+            -PTURN_USERNAME="$TURN_USERNAME" \
+            -PTURN_PASSWORD="$TURN_PASSWORD" \
+            -PTURN_ONLY="${TURN_ONLY:-false}"

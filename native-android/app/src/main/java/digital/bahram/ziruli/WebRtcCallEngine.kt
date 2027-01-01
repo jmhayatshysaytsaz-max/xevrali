@@ -76,6 +76,9 @@ class WebRtcCallEngine(
             .split(',', ';')
             .map { it.trim() }
             .filter { it.startsWith("turn:", true) || it.startsWith("turns:", true) }
+        if (BuildConfig.TURN_ONLY && configuredTurnUrls.isEmpty()) {
+            throw IllegalStateException("حالت TURN اجباری فعال است، اما آدرس TURN در تنظیمات نسخه وجود ندارد.")
+        }
         if (configuredTurnUrls.isNotEmpty()) {
             val turnBuilder = PeerConnection.IceServer.builder(configuredTurnUrls)
             if (BuildConfig.TURN_USERNAME.isNotBlank()) turnBuilder.setUsername(BuildConfig.TURN_USERNAME)
@@ -86,7 +89,9 @@ class WebRtcCallEngine(
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
             continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
             iceCandidatePoolSize = 4
-            iceTransportsType = if (BuildConfig.TURN_ONLY) PeerConnection.IceTransportsType.RELAY
+            // Never silently force relay mode without a configured TURN endpoint.
+            iceTransportsType = if (BuildConfig.TURN_ONLY && configuredTurnUrls.isNotEmpty())
+                PeerConnection.IceTransportsType.RELAY
                 else PeerConnection.IceTransportsType.ALL
         }
         peer = factory.createPeerConnection(config, object : PeerConnection.Observer {

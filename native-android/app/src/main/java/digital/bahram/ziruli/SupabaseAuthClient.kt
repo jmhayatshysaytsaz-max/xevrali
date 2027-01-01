@@ -90,7 +90,7 @@ class SupabaseAuthClient(context: Context) {
 
     private fun callbackFragment(uri: Uri): Uri? {
         val raw = uri.encodedFragment?.takeIf { it.isNotBlank() } ?: return null
-        return Uri.parse("https://ziruli.invalid/?$raw")
+        return Uri.parse("https://gconnect.invalid/?$raw")
     }
 
     fun updatePassword(accessToken: String, newPassword: String) {
@@ -106,9 +106,30 @@ class SupabaseAuthClient(context: Context) {
             check(response.isSuccessful) { "تغییر رمز عبور ناموفق بود (${response.code}). $raw" }
         }
     }
+
+    fun ensureGConnectProfile(accessToken: String, displayName: String = ""): String {
+        val baseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
+        val request = Request.Builder()
+            .url("$baseUrl/rest/v1/rpc/gconnect_ensure_profile")
+            .header("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
+            .header("Authorization", "Bearer $accessToken")
+            .header("Content-Type", "application/json")
+            .post(JSONObject().put("requested_name", displayName).toString()
+                .toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        http.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "ساخت شناسه GConnect ناموفق بود (${response.code}). $raw" }
+            val rows = org.json.JSONArray(raw)
+            check(rows.length() > 0) { "سرور شناسه GConnect را برنگرداند." }
+            return rows.getJSONObject(0).optString("public_id")
+                .also { check(it.matches(Regex("[0-9]{8}"))) { "شناسه دریافتی معتبر نیست." } }
+        }
+    }
+
     fun createGoogleOAuthUrl(): String {
         val baseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
-        require(baseUrl.startsWith("https://")) { "آدرس سرور زیورالی معتبر نیست." }
+        require(baseUrl.startsWith("https://")) { "آدرس سرور GConnect معتبر نیست." }
 
         val verifierBytes = ByteArray(64).also { SecureRandom().nextBytes(it) }
         val verifier = Base64.encodeToString(verifierBytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
@@ -128,14 +149,24 @@ class SupabaseAuthClient(context: Context) {
 
     fun completeGoogleOAuth(callbackUrl: String): AuthResult {
         val uri = Uri.parse(callbackUrl)
+        if (uri.scheme != OAUTH_REDIRECT_SCHEME || uri.host != OAUTH_REDIRECT_HOST) {
+            throw IllegalStateException("نشانی بازگشت ورود گوگل معتبر نیست.")
+        }
+        val fragment = callbackFragment(uri)
+        val prefs = appContext.getSharedPreferences("ziruli_session", Context.MODE_PRIVATE)
         val providerError = uri.getQueryParameter("error_description")
+            ?: fragment?.getQueryParameter("error_description")
             ?: uri.getQueryParameter("error")
+            ?: fragment?.getQueryParameter("error")
+            ?: uri.getQueryParameter("error_code")
+            ?: fragment?.getQueryParameter("error_code")
         if (!providerError.isNullOrBlank()) {
+            prefs.edit().remove("oauth_code_verifier").apply()
             throw IllegalStateException("ورود گوگل کامل نشد: $providerError")
         }
         val code = uri.getQueryParameter("code")
+            ?: fragment?.getQueryParameter("code")
             ?: throw IllegalStateException("کد بازگشت از گوگل دریافت نشد.")
-        val prefs = appContext.getSharedPreferences("ziruli_session", Context.MODE_PRIVATE)
         val verifier = prefs.getString("oauth_code_verifier", null)
             ?: throw IllegalStateException("درخواست ورود منقضی شده است؛ دوباره ورود با گوگل را بزن.")
         val json = requestAuth(
@@ -254,6 +285,8 @@ class SupabaseAuthClient(context: Context) {
     }
 
     companion object {
-        const val OAUTH_REDIRECT_URI = "digital.bahram.ziruli://login-callback"
+        const val OAUTH_REDIRECT_SCHEME = "digital.bahram.gconnect"
+        const val OAUTH_REDIRECT_HOST = "login-callback"
+        const val OAUTH_REDIRECT_URI = "${OAUTH_REDIRECT_SCHEME}://${OAUTH_REDIRECT_HOST}"
     }
 }

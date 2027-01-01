@@ -11,6 +11,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import kotlin.concurrent.thread
 
 /**
  * Authenticated Supabase signaling transport for 1:1 WebRTC calls.
@@ -55,21 +56,10 @@ class CallSignalingClient(
         raw
     }
 
-    private fun notifyIncomingCall(callId: String) {
-        runCatching {
-            val payload = JSONObject().put("call_id", callId).toString()
-            val req = request("$root/functions/v1/ziruli-send-push")
-                .header("Content-Type", "application/json")
-                .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
-            http.newCall(req).enqueue(object : okhttp3.Callback {
-                override fun onFailure(call: okhttp3.Call, error: java.io.IOException) = Unit
-                override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) { response.close() }
-            })
-        }
-    }
+
 
     fun otherParticipant(conversationId: String, myUserId: String): String {
-        val url = "$root/rest/v1/conversation_members?select=user_id&conversation_id=eq.$conversationId&user_id=neq.$myUserId&limit=2"
+        val url = "$root/rest/v1/gconnect_conversation_members?select=user_id&conversation_id=eq.$conversationId&user_id=neq.$myUserId&limit=2"
         val rows = JSONArray(execute(request(url).get().build()))
         check(rows.length() == 1) { "تماس فقط در گفت‌وگوی خصوصی دونفره فعال است." }
         return rows.getJSONObject(0).getString("user_id")
@@ -78,17 +68,17 @@ class CallSignalingClient(
     fun startCall(conversationId: String, callerId: String, calleeId: String, type: String, offer: JSONObject): String {
         require(type == "audio" || type == "video")
         val pairFilter = "or=(and(caller_id.eq.$callerId,callee_id.eq.$calleeId),and(caller_id.eq.$calleeId,callee_id.eq.$callerId))"
-        val staleUrl = "$root/rest/v1/ziruli_calls?select=id&status=eq.ringing&created_at=lt.${nowIsoUtc(-60_000L)}&$pairFilter"
+        val staleUrl = "$root/rest/v1/gconnect_calls?select=id&status=eq.ringing&started_at=lt.${nowIsoUtc(-60_000L)}&$pairFilter"
         val staleRows = JSONArray(execute(request(staleUrl).get().build()))
         for (index in 0 until staleRows.length()) {
             setCallStatus(staleRows.getJSONObject(index).getString("id"), "ended")
         }
-        val staleAcceptedUrl = "$root/rest/v1/ziruli_calls?select=id&status=eq.accepted&created_at=lt.${nowIsoUtc(-6 * 60 * 60 * 1000L)}&$pairFilter"
+        val staleAcceptedUrl = "$root/rest/v1/gconnect_calls?select=id&status=eq.accepted&started_at=lt.${nowIsoUtc(-6 * 60 * 60 * 1000L)}&$pairFilter"
         val staleAcceptedRows = JSONArray(execute(request(staleAcceptedUrl).get().build()))
         for (index in 0 until staleAcceptedRows.length()) {
             setCallStatus(staleAcceptedRows.getJSONObject(index).getString("id"), "ended")
         }
-        val activeUrl = "$root/rest/v1/ziruli_calls?select=id,status&status=in.(ringing,accepted)&$pairFilter&limit=5"
+        val activeUrl = "$root/rest/v1/gconnect_calls?select=id,status&status=in.(ringing,accepted)&$pairFilter&limit=5"
         val activeRows = JSONArray(execute(request(activeUrl).get().build()))
         if (activeRows.length() > 0) {
             throw IllegalStateException("بین این دو حساب یک تماس فعال یا در انتظار پاسخ وجود دارد.")
@@ -96,29 +86,32 @@ class CallSignalingClient(
         val payload = JSONObject()
             .put("conversation_id", conversationId)
             .put("caller_id", callerId)
+            .put("started_by", callerId)
             .put("callee_id", calleeId)
             .put("call_type", type)
             .put("offer", offer)
             .put("status", "ringing")
-        val req = request("$root/rest/v1/ziruli_calls")
+        val req = request("$root/rest/v1/gconnect_calls")
             .header("Content-Type", "application/json")
             .header("Prefer", "return=representation")
             .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
         val callId = JSONArray(execute(req)).getJSONObject(0).getString("id")
-        notifyIncomingCall(callId)
+        thread(name = "GConnectCallPush", isDaemon = true) {
+            runCatching { PushNotificationClient(baseUrl, publishableKey, accessToken).sendCallNotification(callId) }
+        }
         return callId
     }
 
     fun incomingCalls(userId: String): List<Call> {
         val cutoff = nowIsoUtc(-60_000L)
-        val url = "$root/rest/v1/ziruli_calls?select=id,conversation_id,caller_id,callee_id,call_type,status,offer,answer&callee_id=eq.$userId&status=eq.ringing&created_at=gte.$cutoff&order=created_at.desc&limit=10"
+        val url = "$root/rest/v1/gconnect_calls?select=id,conversation_id,caller_id,callee_id,call_type,status,offer,answer&callee_id=eq.$userId&status=eq.ringing&started_at=gte.$cutoff&order=started_at.desc&limit=10"
         val rows = JSONArray(execute(request(url).get().build()))
         return (0 until rows.length()).map { parse(rows.getJSONObject(it)) }
     }
 
     fun getCall(callId: String): Call {
-        val url = "$root/rest/v1/ziruli_calls?select=id,conversation_id,caller_id,callee_id,call_type,status,offer,answer&id=eq.$callId&limit=1"
+        val url = "$root/rest/v1/gconnect_calls?select=id,conversation_id,caller_id,callee_id,call_type,status,offer,answer&id=eq.$callId&limit=1"
         val rows = JSONArray(execute(request(url).get().build()))
         check(rows.length() == 1) { "تماس پیدا نشد یا دیگر در دسترس نیست." }
         return parse(rows.getJSONObject(0))
@@ -134,7 +127,7 @@ class CallSignalingClient(
     }
 
     private fun patchCall(callId: String, payload: JSONObject) {
-        val req = request("$root/rest/v1/ziruli_calls?id=eq.$callId")
+        val req = request("$root/rest/v1/gconnect_calls?id=eq.$callId")
             .header("Content-Type", "application/json")
             .header("Prefer", "return=minimal")
             .patch(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
@@ -144,7 +137,7 @@ class CallSignalingClient(
 
     fun addIceCandidate(callId: String, senderId: String, candidate: JSONObject) {
         val payload = JSONObject().put("call_id", callId).put("sender_id", senderId).put("candidate", candidate)
-        val req = request("$root/rest/v1/ziruli_call_ice_candidates")
+        val req = request("$root/rest/v1/gconnect_call_ice_candidates")
             .header("Content-Type", "application/json")
             .header("Prefer", "return=minimal")
             .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
@@ -154,7 +147,7 @@ class CallSignalingClient(
 
     fun loadIceCandidates(callId: String, afterId: String? = null): List<IceCandidate> {
         val after = afterId?.let { "&id=gt.$it" }.orEmpty()
-        val url = "$root/rest/v1/ziruli_call_ice_candidates?select=id,sender_id,candidate&call_id=eq.$callId&order=created_at.asc&limit=100$after"
+        val url = "$root/rest/v1/gconnect_call_ice_candidates?select=id,sender_id,candidate&call_id=eq.$callId&order=created_at.asc&limit=100$after"
         val rows = JSONArray(execute(request(url).get().build()))
         return (0 until rows.length()).map {
             val row = rows.getJSONObject(it)

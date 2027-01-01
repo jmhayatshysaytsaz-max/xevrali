@@ -51,15 +51,16 @@ fun ConversationActionMenu(
     onBlock: () -> Unit,
     onReport: () -> Unit
 ) {
+    val containerLabel = if (conversation.kind == "channel") "کانال" else "گروه"
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         if (conversation.kind == "group" || conversation.kind == "channel") {
             DropdownMenuItem(text = { Text("افزودن به فهرست") }, onClick = { onDismiss(); onFavorite() })
-            DropdownMenuItem(text = { Text("رسانه گروه") }, onClick = { onDismiss(); onPage("media") })
-            DropdownMenuItem(text = { Text("اطلاعات گروه") }, onClick = { onDismiss(); onPage("info") })
-            DropdownMenuItem(text = { Text("بی‌صدا کردن اعلان‌های این گروه") }, onClick = { onDismiss(); onMute() })
+            DropdownMenuItem(text = { Text("رسانه $containerLabel") }, onClick = { onDismiss(); onPage("media") })
+            DropdownMenuItem(text = { Text("اطلاعات $containerLabel") }, onClick = { onDismiss(); onPage("info") })
+            DropdownMenuItem(text = { Text("بی‌صدا کردن اعلان‌های این $containerLabel") }, onClick = { onDismiss(); onMute() })
             DropdownMenuItem(text = { Text("تغییر زمینه این گفت‌وگو") }, onClick = { onDismiss(); onPage("theme") })
             DropdownMenuItem(text = { Text("پاک کردن گفت‌وگو") }, onClick = { onDismiss(); onClear() })
-            DropdownMenuItem(text = { Text("خروج از گروه") }, onClick = { onDismiss(); onLeave() })
+            DropdownMenuItem(text = { Text("خروج از $containerLabel") }, onClick = { onDismiss(); onLeave() })
         } else {
             DropdownMenuItem(text = { Text("اطلاعات کاربر") }, onClick = { onDismiss(); onPage("info") })
             DropdownMenuItem(text = { Text("تغییر زمینه این گفت‌وگو") }, onClick = { onDismiss(); onPage("theme") })
@@ -119,11 +120,11 @@ fun ConversationDetailsPage(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(
                 when (page) {
-                    "info" -> if (conversation.kind == "direct") "اطلاعات کاربر" else "اطلاعات گروه"
-                    "media" -> "رسانه گروه"
+                    "info" -> if (conversation.kind == "direct") "اطلاعات کاربر" else "اطلاعات " + if (conversation.kind == "channel") "کانال" else "گروه"
+                    "media" -> "رسانه " + if (conversation.kind == "channel") "کانال" else "گروه"
                     else -> "زمینه گفت‌وگو"
                 },
-                color = Color(0xFF00B887),
+                color = Color(0xFF128C7E),
                 style = MaterialTheme.typography.titleMedium
             )
             TextButton(onClick = onBack) { Text("بازگشت به چت") }
@@ -131,35 +132,35 @@ fun ConversationDetailsPage(
         if (page == "info" && conversation.kind != "direct") {
             val myRole = members.firstOrNull { it.id == userId }?.role
             if (myRole == "owner" || myRole == "admin") {
-                Text("ویرایش مشخصات گروه", color = Color(0xFF9FE3C8))
-                OutlinedTextField(value = groupTitle, onValueChange = { groupTitle = it }, modifier = Modifier.fillMaxWidth(), label = { Text("نام گروه") }, singleLine = true)
-                OutlinedTextField(value = groupDescription, onValueChange = { groupDescription = it }, modifier = Modifier.fillMaxWidth(), label = { Text("توضیحات گروه") }, minLines = 2)
-                Button(onClick = { avatarPicker.launch(arrayOf("image/jpeg", "image/png", "image/webp")) }) { Text("تغییر تصویر گروه") }
-                Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.updateGroupDetails(conversation.id, groupTitle, groupDescription) }; onStatus("اطلاعات گروه ذخیره شد.") } catch (error: Exception) { onStatus(error.message ?: "ویرایش گروه ناموفق بود.") } } }) { Text("ذخیره مشخصات گروه") }
+                Text("ویرایش مشخصات " + if (conversation.kind == "channel") "کانال" else "گروه", color = Color(0xFF667781))
+                OutlinedTextField(value = groupTitle, onValueChange = { groupTitle = it }, modifier = Modifier.fillMaxWidth(), label = { Text(if (conversation.kind == "channel") "نام کانال" else "نام گروه") }, singleLine = true)
+                OutlinedTextField(value = groupDescription, onValueChange = { groupDescription = it }, modifier = Modifier.fillMaxWidth(), label = { Text("توضیحات " + if (conversation.kind == "channel") "کانال" else "گروه") }, minLines = 2)
+                Button(onClick = { avatarPicker.launch(arrayOf("image/jpeg", "image/png", "image/webp")) }) { Text("تغییر تصویر " + if (conversation.kind == "channel") "کانال" else "گروه") }
+                Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.updateGroupDetails(conversation.id, groupTitle, groupDescription) }; onStatus("اطلاعات " + (if (conversation.kind == "channel") "کانال" else "گروه") + " ذخیره شد.") } catch (error: Exception) { onStatus(error.message ?: "ویرایش گروه ناموفق بود.") } } }) { Text("ذخیره مشخصات " + if (conversation.kind == "channel") "کانال" else "گروه") }
             }
         }
         when (page) {
             "info" -> {
-                if (loading) Text("در حال دریافت اطلاعات…", color = Color.LightGray)
+                if (loading) Text("در حال دریافت اطلاعات…", color = Color(0xFF667781))
                 else LazyColumn {
                     items(members, key = { it.id }) { member ->
                         Surface(
-                            color = Color(0xFF14201B),
+                            color = Color(0xFFFFFFFF),
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
                         ) {
                             Column(Modifier.padding(14.dp)) {
-                                Text(member.fullName.ifBlank { member.handle.ifBlank { "کاربر" } }, color = Color.White, fontWeight = FontWeight.SemiBold)
-                                if (member.handle.isNotBlank()) Text("@" + member.handle, color = Color(0xFF9FE3C8))
+                                Text(member.fullName.ifBlank { member.handle.ifBlank { "کاربر" } }, color = Color(0xFF111B21), fontWeight = FontWeight.SemiBold)
+                                if (member.handle.isNotBlank()) Text("@" + member.handle, color = Color(0xFF667781))
                                 if (conversation.kind != "direct") {
-                                    Text(when (member.role) { "owner" -> "مدیر اصلی"; "admin" -> "مدیر"; else -> "عضو" }, color = Color.LightGray)
+                                    Text(when (member.role) { "owner" -> "مدیر اصلی"; "admin" -> "مدیر"; else -> "عضو" }, color = Color(0xFF667781))
                                 }
-                                if (member.bio.isNotBlank()) Text(member.bio, color = Color.LightGray)
+                                if (member.bio.isNotBlank()) Text(member.bio, color = Color(0xFF667781))
                                 val myRole = members.firstOrNull { it.id == userId }?.role
                                 if (conversation.kind != "direct" && member.id != userId && (myRole == "owner" || myRole == "admin")) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.setMemberRestrictions(conversation.id, member.id, userId, false, false, false, false) }; onStatus("محدودیت‌های عضو اعمال شد.") } catch (error: Exception) { onStatus(error.message ?: "اعمال محدودیت ناموفق بود.") } } }) { Text("محدودسازی") }
-                                        Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.setMemberRestrictions(conversation.id, member.id, userId, true, true, true, true) }; onStatus("محدودیت‌های عضو برداشته شد.") } catch (error: Exception) { onStatus(error.message ?: "رفع محدودیت ناموفق بود.") } } }) { Text("رفع محدودیت") }
+                                        Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.setMemberRestrictions(conversation.id, member.id, userId, true, true, true, true) }; onStatus("محدودیت‌های عضو اعمال شد.") } catch (error: Exception) { onStatus(error.message ?: "اعمال محدودیت ناموفق بود.") } } }) { Text("محدودسازی") }
+                                        Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.setMemberRestrictions(conversation.id, member.id, userId, false, false, false, false) }; onStatus("محدودیت‌های عضو برداشته شد.") } catch (error: Exception) { onStatus(error.message ?: "رفع محدودیت ناموفق بود.") } } }) { Text("رفع محدودیت") }
                                         if (myRole == "owner" && member.role == "member") Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.manageGroupMember(conversation.id, member.id, "promote_admin") }; members = withContext(Dispatchers.IO) { client.loadConversationMembers(conversation.id) }; onStatus("عضو به مدیر ارتقا یافت.") } catch (error: Exception) { onStatus(error.message ?: "ارتقای مدیر ناموفق بود.") } } }) { Text("ارتقای مدیر") }
                                         if (myRole == "owner" && member.role == "admin") Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.manageGroupMember(conversation.id, member.id, "demote_admin") }; members = withContext(Dispatchers.IO) { client.loadConversationMembers(conversation.id) }; onStatus("دسترسی مدیریت عضو برداشته شد.") } catch (error: Exception) { onStatus(error.message ?: "کاهش دسترسی ناموفق بود.") } } }) { Text("عزل مدیر") }
                                         if (member.role != "admin" || myRole == "owner") Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.manageGroupMember(conversation.id, member.id, if (member.bannedAt == null) "ban_member" else "unban_member") }; members = withContext(Dispatchers.IO) { client.loadConversationMembers(conversation.id) }; onStatus(if (member.bannedAt == null) "عضو از گروه مسدود شد." else "مسدودیت عضو برداشته شد.") } catch (error: Exception) { onStatus(error.message ?: "تغییر وضعیت مسدودسازی ناموفق بود.") } } }) { Text(if (member.bannedAt == null) "مسدود کردن" else "رفع مسدودیت") }
@@ -172,12 +173,12 @@ fun ConversationDetailsPage(
                 }
             }
             "media" -> {
-                if (loading) Text("در حال دریافت رسانه‌ها…", color = Color.LightGray)
-                else if (media.isEmpty()) Text("هنوز رسانه‌ای در این گروه ارسال نشده است.", color = Color.LightGray)
+                if (loading) Text("در حال دریافت رسانه‌ها…", color = Color(0xFF667781))
+                else if (media.isEmpty()) Text("هنوز رسانه‌ای در این گروه ارسال نشده است.", color = Color(0xFF667781))
                 else LazyColumn {
                     items(media, key = { it.id }) { item ->
                         Surface(
-                            color = Color(0xFF14201B),
+                            color = Color(0xFFFFFFFF),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable {
                                 scope.launch {
@@ -191,10 +192,10 @@ fun ConversationDetailsPage(
                             }
                         ) {
                             Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text(if (item.attachmentMimeType?.startsWith("image/") == true) "▧" else "📎", color = Color(0xFF00B887))
+                                Text(if (item.attachmentMimeType?.startsWith("image/") == true) "▧" else "📎", color = Color(0xFF128C7E))
                                 Column {
-                                    Text(item.body, color = Color.White)
-                                    Text(item.createdAt, color = Color.Gray, style = MaterialTheme.typography.labelSmall)
+                                    Text(item.body, color = Color(0xFF111B21))
+                                    Text(item.createdAt, color = Color(0xFF667781), style = MaterialTheme.typography.labelSmall)
                                 }
                             }
                         }
@@ -202,13 +203,9 @@ fun ConversationDetailsPage(
                 }
             }
             "theme" -> {
-                Text("زمینه موردنظرت را انتخاب کن:", color = Color.LightGray)
+                Text("زمینه موردنظرت را انتخاب کن:", color = Color(0xFF667781))
                 listOf(
-                    "default" to "پیش‌فرض",
-                    "emerald" to "زمردی",
-                    "midnight" to "نیمه‌شب",
-                    "wood" to "چوبی",
-                    "ocean" to "اقیانوسی"
+                    "default" to "زمینه روشن استاندارد"
                 ).forEach { (key, label) ->
                     Button(
                         onClick = {

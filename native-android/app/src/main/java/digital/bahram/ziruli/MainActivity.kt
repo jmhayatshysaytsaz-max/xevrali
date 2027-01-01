@@ -15,7 +15,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.*
@@ -39,12 +39,14 @@ class MainActivity : ComponentActivity() {
     private var passwordResetToken by mutableStateOf<String?>(null)
     private var notificationCallId by mutableStateOf<String?>(null)
     private var notificationCallAction by mutableStateOf<String?>(null)
+    private var notificationConversationId by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         pendingOAuthUrl = intent?.dataString
         notificationCallId = intent?.getStringExtra("ziruli_call_id")
         notificationCallAction = intent?.getStringExtra("ziruli_call_action")
+        notificationConversationId = intent?.getStringExtra("ziruli_conversation_id")
         configureFirebaseMessaging()
         val prefs = getSharedPreferences("ziruli_session", MODE_PRIVATE)
         val authClient = SupabaseAuthClient(applicationContext)
@@ -70,6 +72,9 @@ class MainActivity : ComponentActivity() {
                     try {
                         val isRecovery = authClient.isPasswordRecoveryCallback(callback)
                         val session = withContext(Dispatchers.IO) { if (isRecovery) authClient.completePasswordRecovery(callback) else authClient.completeGoogleOAuth(callback) }
+                        if (!isRecovery) withContext(Dispatchers.IO) {
+                            authClient.ensureGConnectProfile(session.accessToken)
+                        }
                         accessToken = session.accessToken
                         userId = session.userId
                         if (isRecovery) passwordResetToken = session.accessToken
@@ -88,6 +93,7 @@ class MainActivity : ComponentActivity() {
                     try {
                         val session = withContext(Dispatchers.IO) { authClient.refreshSession() }
                         if (session != null) {
+                            withContext(Dispatchers.IO) { authClient.ensureGConnectProfile(session.accessToken) }
                             accessToken = session.accessToken
                             userId = session.userId
                         } else if (cached != null) {
@@ -95,7 +101,20 @@ class MainActivity : ComponentActivity() {
                             userId = ""
                         }
                     } catch (error: Exception) {
-                        if (cached == null) authError = error.message ?: "اتصال به سرور برقرار نشد."
+                        if (cached != null) {
+                            runCatching {
+                                withContext(Dispatchers.IO) { authClient.ensureGConnectProfile(cached.accessToken) }
+                            }.onSuccess {
+                                accessToken = cached.accessToken
+                                userId = cached.userId
+                            }.onFailure {
+                                accessToken = ""
+                                userId = ""
+                                authError = it.message ?: "بازیابی حساب GConnect ناموفق بود."
+                            }
+                        } else {
+                            authError = error.message ?: "اتصال به سرور برقرار نشد."
+                        }
                     } finally {
                         restoring = false
                     }
@@ -103,7 +122,7 @@ class MainActivity : ComponentActivity() {
             }
 
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF00A878), background = Color(0xFF080B0A), surface = Color(0xFF101513), onBackground = Color.White, onSurface = Color.White)) {
+                MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF25D366), secondary = Color(0xFF128C7E), background = Color(0xFFFFFFFF), surface = Color(0xFFFFFFFF), onBackground = Color(0xFF111B21), onSurface = Color(0xFF111B21))) {
                     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                     when {
                         restoring -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -112,6 +131,8 @@ class MainActivity : ComponentActivity() {
                             userId = userId, accessToken = accessToken,
                             notificationCallId = notificationCallId,
                             notificationCallAction = notificationCallAction,
+                            notificationConversationId = notificationConversationId,
+                            onNotificationConversationConsumed = { notificationConversationId = null },
                             onNotificationCallActionConsumed = { notificationCallId = null; notificationCallAction = null },
                             onChangePassword = { newPassword -> withContext(Dispatchers.IO) { authClient.updatePassword(accessToken, newPassword) } },
                             onSignOut = {
@@ -149,8 +170,8 @@ class MainActivity : ComponentActivity() {
                                 getSharedPreferences("ziruli_first_run", MODE_PRIVATE).edit().putBoolean("permission_intro_seen", true).apply()
                                 showPermissionIntro = false
                             },
-                            title = { Text("مجوزهای اولیه زیورالی") },
-                            text = { Text("برای اعلان پیام‌ها، تماس صوتی و تصویری و ثبت عکس، زیورالی به مجوز اعلان، دوربین و میکروفون نیاز دارد. انتخابت قابل تغییر است و می‌توانی بدون دادن مجوز هم وارد برنامه شوی.") },
+                            title = { Text("مجوزهای اولیه GConnect") },
+                            text = { Text("برای اعلان پیام‌ها، تماس صوتی و تصویری و ثبت عکس، GConnect به مجوز اعلان، دوربین و میکروفون نیاز دارد. انتخابت قابل تغییر است و می‌توانی بدون دادن مجوز هم وارد برنامه شوی.") },
                             confirmButton = {
                                 Button(onClick = {
                                     getSharedPreferences("ziruli_first_run", MODE_PRIVATE).edit().putBoolean("permission_intro_seen", true).apply()
@@ -204,5 +225,6 @@ class MainActivity : ComponentActivity() {
         intent.dataString?.let { pendingOAuthUrl = it }
         notificationCallId = intent.getStringExtra("ziruli_call_id")
         notificationCallAction = intent.getStringExtra("ziruli_call_action")
+        notificationConversationId = intent.getStringExtra("ziruli_conversation_id")
     }
 }

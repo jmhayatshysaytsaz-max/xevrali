@@ -20,33 +20,42 @@ class PushNotificationClient(
         .header("Accept", "application/json")
 
     fun registerToken(userId: String, token: String, deviceId: String) {
-        require(token.isNotBlank())
-        val root = baseUrl.trimEnd('/')
-        val safeDevice = URLEncoder.encode(deviceId, "UTF-8")
-        http.newCall(request("$root/rest/v1/ziruli_push_tokens?user_id=eq.$userId&device_id=eq.$safeDevice").delete().build())
-            .execute().use { response ->
-                val raw = response.body?.string().orEmpty()
-                check(response.isSuccessful) { "پاک‌سازی توکن قدیمی اعلان ناموفق بود (${response.code}). $raw" }
-            }
-        val payload = JSONObject().put("token", token).put("user_id", userId)
-            .put("platform", "android").put("device_id", deviceId).put("enabled", true).toString()
-        val req = request("$root/rest/v1/ziruli_push_tokens?on_conflict=token")
+        require(userId.isNotBlank()) { "حساب کاربری برای ثبت اعلان مشخص نیست." }
+        require(token.length in 20..4096) { "توکن اعلان معتبر نیست." }
+        require(deviceId.isNotBlank()) { "شناسهٔ دستگاه مشخص نیست." }
+        val payload = JSONObject()
+            .put("target_user_id", userId)
+            .put("target_device_name", deviceId.take(100))
+            .put("target_platform", "android")
+            .put("target_push_token", token)
+        val req = request(baseUrl.trimEnd('/') + "/rest/v1/rpc/gconnect_register_device_token")
             .header("Content-Type", "application/json")
-            .header("Prefer", "resolution=merge-duplicates,return=minimal")
-            .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
         http.newCall(req).execute().use { response ->
             val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "ثبت توکن اعلان ناموفق بود (${response.code}). $raw" }
+            check(response.isSuccessful) { "ثبت امن توکن اعلان ناموفق بود (${response.code}). $raw" }
+        }
+    }
+
+    fun sendMessageNotification(messageId: String) = sendNotification(JSONObject().put("message_id", messageId))
+
+    fun sendCallNotification(callId: String) = sendNotification(JSONObject().put("call_id", callId))
+
+    private fun sendNotification(payload: JSONObject) {
+        val req = request(baseUrl.trimEnd('/') + "/functions/v1/gconnect-send-push")
+            .header("Content-Type", "application/json")
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        http.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "ارسال اعلان ناموفق بود (${response.code}). $raw" }
         }
     }
 
     fun removeToken(token: String) {
-        val safe = URLEncoder.encode(token, "UTF-8")
-        val req = request(baseUrl.trimEnd('/') + "/rest/v1/ziruli_push_tokens?token=eq.$safe")
-            .delete().build()
-        http.newCall(req).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "حذف توکن اعلان ناموفق بود (${response.code}). $raw" }
-        }
+        val safe=URLEncoder.encode(token,"UTF-8")
+        val req=request(baseUrl.trimEnd('/')+"/rest/v1/gconnect_devices?push_token=eq.$safe").delete().build()
+        http.newCall(req).execute().use{r->val raw=r.body?.string().orEmpty();check(r.isSuccessful){"حذف توکن اعلان ناموفق بود (${r.code}). $raw"}}
     }
 }

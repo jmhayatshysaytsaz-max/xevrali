@@ -12,9 +12,10 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
+import kotlin.concurrent.thread
 
 data class ZiruliConversation(val id: String, val title: String, val kind: String, val description: String = "", val avatarPath: String? = null)
-data class ZiruliMessage(val id: String, val senderId: String, val body: String, val createdAt: String, val attachmentPath: String? = null, val editedAt: String? = null, val deletedAt: String? = null, val attachmentMimeType: String? = null, val messageType: String = "text", val replyToId: String? = null, val forwardedFromId: String? = null, val deliveredByOthers: Boolean = false, val readByOthers: Boolean = false)
+data class ZiruliMessage(val id: String, val senderId: String, val body: String, val createdAt: String, val attachmentPath: String? = null, val editedAt: String? = null, val deletedAt: String? = null, val attachmentMimeType: String? = null, val messageType: String = "text", val replyToId: String? = null, val forwardedFromId: String? = null, val deliveredByOthers: Boolean = false, val readByOthers: Boolean = false, val reactionSummary: String = "", val deliveredCount: Int = 0, val readCount: Int = 0, val recipientCount: Int = 0)
 data class ZiruliProfile(val id: String, val handle: String, val fullName: String, val avatarPath: String?, val bio: String, val role: String = "member", val bannedAt: String? = null)
 data class ZiruliSearchResult(val kind: String, val title: String, val detail: String, val conversationId: String, val messageId: String? = null, val profileId: String? = null)
 
@@ -24,34 +25,18 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
     private fun nowIsoUtc(): String = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
         .apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
 
-    private fun requestMessagePush(messageId: String) {
-        runCatching {
-            val payload = JSONObject().put("message_id", messageId).toString()
-            val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/functions/v1/ziruli-send-push"))
-                .header("Content-Type", "application/json")
-                .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
-            http.newCall(req).enqueue(object : okhttp3.Callback {
-                override fun onFailure(call: okhttp3.Call, error: java.io.IOException) = Unit
-                override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) { response.close() }
-            })
-        }
-    }
+
 
     fun loadConversations(userId: String): List<ZiruliConversation> {
-        val url = baseUrl.trimEnd('/') + "/rest/v1/conversation_members?select=conversation_id,conversations(id,kind,title,description,avatar_path,last_message_at)&user_id=eq.$userId"
-        val req = auth(Request.Builder().url(url)).get().build()
-        http.newCall(req).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "دریافت گفتگوها ناموفق بود (${response.code}). $raw" }
-            val rows = JSONArray(raw)
-            val hiddenIds = loadHiddenConversationIds(userId)
-            val favoriteIds = loadFavoriteConversationIds(userId)
-            return (0 until rows.length()).mapNotNull { i ->
-                val conversation = rows.optJSONObject(i)?.optJSONObject("conversations") ?: return@mapNotNull null
-                val id = conversation.optString("id")
-                if (id.isBlank() || id in hiddenIds) return@mapNotNull null
-                ZiruliConversation(id, conversation.optString("title").ifBlank { "گفتگوی خصوصی" }, conversation.optString("kind"), conversation.optString("description"), conversation.optString("avatar_path").takeIf { it.isNotBlank() && it != "null" })
-            }.sortedByDescending { it.id in favoriteIds }
+        val raw = rpc("gconnect_list_inbox", JSONObject())
+        val rows = JSONArray(raw)
+        return (0 until rows.length()).mapNotNull { index ->
+            val row = rows.optJSONObject(index) ?: return@mapNotNull null
+            val id = row.optString("conversation_id")
+            if (id.isBlank() || id == "null") return@mapNotNull null
+            ZiruliConversation(id, row.optString("title").ifBlank { "گفتگوی خصوصی" },
+                row.optString("kind"), row.optString("description"),
+                row.optString("avatar_path").takeIf { it.isNotBlank() && it != "null" })
         }
     }
 
@@ -70,85 +55,76 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         return loadConversations(userId).filter { it.title.contains(term, ignoreCase = true) || it.description.contains(term, ignoreCase = true) }
     }
 
-    /** Searches only conversations and member profiles visible to the signed-in user. */
+    /** Searches profiles, visible conversations, messages and attachment names through an authenticated RPC. */
     fun searchAccount(userId: String, query: String): List<ZiruliSearchResult> {
         val term = query.trim()
         if (term.length < 2) return emptyList()
-        val results = mutableListOf<ZiruliSearchResult>()
-        val encodedTerm = URLEncoder.encode(term, "UTF-8")
-        val peopleUrl = baseUrl.trimEnd('/') + "/rest/v1/profiles?select=id,handle,full_name,bio&or=(handle.ilike.*$encodedTerm*,full_name.ilike.*$encodedTerm*)&id=neq.$userId&limit=30"
-        val peopleRequest = auth(Request.Builder().url(peopleUrl)).get().build()
-        val people = http.newCall(peopleRequest).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "جست‌وجوی کاربران ناموفق بود (${response.code}). $raw" }
-            val rows = JSONArray(raw)
-            (0 until rows.length()).mapNotNull { index ->
-                val row = rows.optJSONObject(index) ?: return@mapNotNull null
-                val id = row.optString("id")
-                if (id.isBlank()) return@mapNotNull null
-                ZiruliSearchResult(
-                    "person",
-                    row.optString("full_name").ifBlank { row.optString("handle").ifBlank { "کاربر زیورالی" } },
-                    row.optString("handle").takeIf { it.isNotBlank() }?.let { "@$it" } ?: "کاربر زیورالی",
-                    "",
-                    profileId = id
-                )
-            }
+        val rows = JSONArray(rpc("gconnect_search_account", JSONObject().put("search_term", term)))
+        return (0 until rows.length()).mapNotNull { index ->
+            val row = rows.optJSONObject(index) ?: return@mapNotNull null
+            val kind = row.optString("result_kind")
+            val title = row.optString("title")
+            val detail = row.optString("detail")
+            val conversationId = row.optString("conversation_id").takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+            val messageId = row.optString("message_id").takeIf { it.isNotBlank() && it != "null" }
+            val profileId = row.optString("profile_id").takeIf { it.isNotBlank() && it != "null" }
+            if (title.isBlank()) return@mapNotNull null
+            ZiruliSearchResult(kind, title, detail, conversationId, messageId, profileId)
         }
-        results += people
-        val chats = loadConversations(userId)
-        chats.forEach { conversation ->
-            val isGroup = conversation.kind == "group" || conversation.kind == "channel"
-            if (isGroup && (conversation.title.contains(term, true) || conversation.description.contains(term, true))) {
-                results += ZiruliSearchResult("group", conversation.title, "گروه · ${conversation.description.take(90)}", conversation.id)
-            }
-            val members = runCatching { loadConversationMembers(conversation.id) }.getOrDefault(emptyList())
-            members.filter { it.id != userId && (it.fullName.contains(term, true) || it.handle.contains(term, true)) }
-                .forEach { member -> results += ZiruliSearchResult("person", member.fullName.ifBlank { member.handle.ifBlank { "کاربر زیورالی" } }, if (member.handle.isBlank()) "مخاطب این گفتگو" else "@${member.handle}", conversation.id) }
-            searchMessages(conversation.id, term).forEach { message ->
-                val file = !message.attachmentPath.isNullOrBlank()
-                results += ZiruliSearchResult(if (file) "file" else "message", if (file) message.body.ifBlank { "فایل پیوست" } else message.body.take(120), "${conversation.title} · ${message.createdAt.replace('T', ' ').take(16)}", conversation.id, message.id)
-            }
-        }
-        return results.distinctBy { "${it.kind}:${it.profileId ?: it.conversationId}:${it.messageId ?: it.title}" }.take(100)
     }
 
-    fun loadMessages(conversationId: String, limit: Int = 100): List<ZiruliMessage> {
-        val safeLimit = limit.coerceIn(1, 500)
-        val url = baseUrl.trimEnd('/') + "/rest/v1/messages?select=id,sender_id,body,created_at,metadata,edited_at,deleted_at,reply_to_id,forwarded_from_id&conversation_id=eq.$conversationId&order=created_at.desc&limit=$safeLimit"
-        val req = auth(Request.Builder().url(url)).get().build()
-        http.newCall(req).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "دریافت پیام‌ها ناموفق بود (${response.code}). $raw" }
-            val rows = JSONArray(raw)
-            val parsed = (0 until rows.length()).mapNotNull { i ->
-                val row = rows.optJSONObject(i) ?: return@mapNotNull null
-                ZiruliMessage(row.optString("id"), row.optString("sender_id"), row.optString("body"), row.optString("created_at"), row.optJSONObject("metadata")?.optString("path")?.takeIf { it.isNotBlank() }, row.optString("edited_at").takeIf { it.isNotBlank() && it != "null" }, row.optString("deleted_at").takeIf { it.isNotBlank() && it != "null" }, row.optJSONObject("metadata")?.optString("mime_type")?.takeIf { it.isNotBlank() }, row.optString("message_type", "text"), row.optString("reply_to_id").takeIf { it.isNotBlank() && it != "null" }, row.optString("forwarded_from_id").takeIf { it.isNotBlank() && it != "null" })
-            }.reversed()
-            if (parsed.isEmpty()) return parsed
-            val ids = parsed.joinToString(",") { it.id }
-            val receiptsUrl = baseUrl.trimEnd('/') + "/rest/v1/message_receipts?select=message_id,delivered_at,read_at&message_id=in.($ids)"
-            val receiptsRequest = auth(Request.Builder().url(receiptsUrl)).get().build()
-            val states = http.newCall(receiptsRequest).execute().use { receiptResponse ->
-                val receiptRaw = receiptResponse.body?.string().orEmpty()
-                check(receiptResponse.isSuccessful) { "دریافت وضعیت تحویل پیام‌ها ناموفق بود (${receiptResponse.code}). $receiptRaw" }
-                val receiptRows = JSONArray(receiptRaw)
-                val result = mutableMapOf<String, Pair<Boolean, Boolean>>()
-                for (index in 0 until receiptRows.length()) {
-                    val receipt = receiptRows.optJSONObject(index) ?: continue
-                    val id = receipt.optString("message_id")
-                    val delivered = receipt.optString("delivered_at").let { it.isNotBlank() && it != "null" }
-                    val read = receipt.optString("read_at").let { it.isNotBlank() && it != "null" }
-                    val previous = result[id] ?: (false to false)
-                    result[id] = (previous.first || delivered) to (previous.second || read)
-                }
-                result
-            }
-            return parsed.map { message ->
-                val state = states[message.id] ?: (false to false)
-                message.copy(deliveredByOthers = state.first, readByOthers = state.second)
-            }
+    fun loadMessages(conversationId:String,limit:Int=100):List<ZiruliMessage> {
+        val safeLimit=limit.coerceIn(1,500)
+        val url=baseUrl.trimEnd('/')+"/rest/v1/gconnect_messages?select=id,sender_id,body,created_at,edited_at,deleted_at,reply_to_id,forwarded_from_id,message_type&conversation_id=eq.$conversationId&order=created_at.asc&limit=$safeLimit"
+        val rows=http.newCall(auth(Request.Builder().url(url)).get().build()).execute().use{r->
+            val raw=r.body?.string().orEmpty();check(r.isSuccessful){"دریافت پیام‌ها ناموفق بود (${r.code}). $raw"};JSONArray(raw)
         }
+        val ids=(0 until rows.length()).mapNotNull{rows.optJSONObject(it)?.optString("id")?.takeIf{v->v.isNotBlank()}}
+        if(ids.isEmpty()) return emptyList()
+        val inIds=ids.joinToString(",")
+        val attachmentUrl=baseUrl.trimEnd('/')+"/rest/v1/gconnect_attachments?select=message_id,storage_path,mime_type&message_id=in.($inIds)"
+        val attachments=http.newCall(auth(Request.Builder().url(attachmentUrl)).get().build()).execute().use{r->
+            val raw=r.body?.string().orEmpty();check(r.isSuccessful){"دریافت پیوست‌ها ناموفق بود (${r.code}). $raw"}
+            val a=JSONArray(raw);(0 until a.length()).mapNotNull{i->a.optJSONObject(i)?.let{it.optString("message_id") to (it.optString("storage_path") to it.optString("mime_type"))}}.toMap()
+        }
+        val receiptUrl=baseUrl.trimEnd('/')+"/rest/v1/gconnect_message_receipts?select=message_id,user_id,delivered_at,read_at&message_id=in.($inIds)"
+        val receipts=http.newCall(auth(Request.Builder().url(receiptUrl)).get().build()).execute().use{r->
+            val raw=r.body?.string().orEmpty();check(r.isSuccessful){"دریافت وضعیت پیام‌ها ناموفق بود (${r.code}). $raw"}
+            val a=JSONArray(raw)
+            (0 until a.length()).mapNotNull{i->a.optJSONObject(i)?.let{row->
+                row.optString("message_id") to Triple(row.optString("user_id"),
+                    row.optString("delivered_at").let{v->v.isNotBlank()&&v!="null"},
+                    row.optString("read_at").let{v->v.isNotBlank()&&v!="null"})
+            }}.groupBy({it.first},{it.second})
+        }
+        val activeMemberIds=loadConversationMembers(conversationId).filter{it.bannedAt==null}.map{it.id}.toSet()
+        val reactionUrl=baseUrl.trimEnd('/')+"/rest/v1/gconnect_message_reactions?select=message_id,emoji&message_id=in.($inIds)"
+        val reactionSummary=http.newCall(auth(Request.Builder().url(reactionUrl)).get().build()).execute().use{r->
+            val raw=r.body?.string().orEmpty();check(r.isSuccessful){"دریافت واکنش‌ها ناموفق بود (${r.code}). $raw"}
+            val a=JSONArray(raw)
+            (0 until a.length()).mapNotNull{i->a.optJSONObject(i)?.let{it.optString("message_id") to it.optString("emoji")}}
+                .groupBy({it.first},{it.second})
+                .mapValues { (_, emojis) -> emojis.groupingBy { it }.eachCount().entries
+                    .sortedByDescending { it.value }.joinToString(" · ") { "${it.key} ${it.value}" } }
+        }
+        val currentUserId=loadCurrentUserId()
+        return (0 until rows.length()).mapNotNull{i->rows.optJSONObject(i)?.let{row->
+            val id=row.optString("id");val sender=row.optString("sender_id");val att=attachments[id]
+            val status=receipts[id].orEmpty().filter{it.first!=sender}
+            val deliveredCount=status.count{it.second}
+            val readCount=status.count{it.third}
+            val recipientCount=if(sender==currentUserId) activeMemberIds.count{it!=sender} else 0
+            ZiruliMessage(id,sender,row.optString("body"),row.optString("created_at"),
+                attachmentPath=att?.first,editedAt=row.optString("edited_at").takeIf{it.isNotBlank()&&it!="null"},
+                deletedAt=row.optString("deleted_at").takeIf{it.isNotBlank()&&it!="null"},
+                attachmentMimeType=att?.second,messageType=row.optString("message_type","text"),
+                replyToId=row.optString("reply_to_id").takeIf{it.isNotBlank()&&it!="null"},
+                forwardedFromId=row.optString("forwarded_from_id").takeIf{it.isNotBlank()&&it!="null"},
+                deliveredByOthers=sender==currentUserId&&deliveredCount>0,
+                readByOthers=sender==currentUserId&&readCount>0,
+                reactionSummary=reactionSummary[id].orEmpty(),
+                deliveredCount=deliveredCount,readCount=readCount,recipientCount=recipientCount)
+        }}
     }
 
     fun loadConversationMedia(conversationId: String, limit: Int = 500): List<ZiruliMessage> =
@@ -169,52 +145,45 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
     }
 
     fun ensureMyPublicCode(userId: String): String {
-        val url = baseUrl.trimEnd('/') + "/rest/v1/profiles?select=public_code,public_code_confirmed&id=eq.$userId"
-        val req = auth(Request.Builder().url(url)).get().build()
-        val existing = http.newCall(req).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "دریافت شناسه عمومی ناموفق بود (${response.code}). $raw" }
-            val row = JSONArray(raw).optJSONObject(0)
-            row?.optString("public_code")?.takeIf { it.isNotBlank() && it != "null" && row.optBoolean("public_code_confirmed") }
-        }
-        if (existing != null) return existing
-        repeat(5) {
-            val generated = rpc("generate_ziruli_public_code", JSONObject())
-            try {
-                rpc("set_my_public_code", JSONObject().put("p_code", generated))
-                return generated
-            } catch (_: Exception) { }
-        }
-        throw IllegalStateException("ساخت شناسه ۸ رقمی انجام نشد؛ دوباره تلاش کن.")
+        val raw = rpc("gconnect_ensure_profile", JSONObject().put("requested_name", ""))
+        val rows = JSONArray(raw)
+        val code = rows.optJSONObject(0)?.optString("public_id").orEmpty()
+        check(code.matches(Regex("[0-9]{8}"))) { "شناسهٔ ۸ رقمی از سرور دریافت نشد." }
+        return code
     }
 
     fun createDirectConversationByPublicCode(publicCode: String): String {
         val code = publicCode.trim()
         require(code.matches(Regex("[0-9]{8}"))) { "شناسه کاربر باید دقیقاً ۸ رقم باشد." }
-        val otherUserId = rpc("find_user_by_public_code", JSONObject().put("p_code", code))
-        check(otherUserId.isNotBlank() && otherUserId != "null") { "کاربری با این شناسه پیدا نشد." }
-        return createDirectConversation(otherUserId)
+        return rpc("gconnect_open_direct", JSONObject().put("target_public_id", code))
     }
 
-    fun createDirectConversation(otherUserId: String): String =
-        rpc("create_direct_conversation", JSONObject().put("p_other_user", otherUserId.trim()))
+    fun createDirectConversation(otherUserId:String):String {
+        val url=baseUrl.trimEnd('/')+"/rest/v1/gconnect_profiles?select=public_id&id=eq.$otherUserId&limit=1"
+        val row=http.newCall(auth(Request.Builder().url(url)).get().build()).execute().use{r->
+            val raw=r.body?.string().orEmpty();check(r.isSuccessful){"یافتن حساب مقصد ناموفق بود (${r.code}). $raw"};JSONArray(raw).optJSONObject(0)?:throw IllegalArgumentException("کاربر پیدا نشد.")
+        }
+        return createDirectConversationByPublicCode(row.optString("public_id"))
+    }
 
-    fun createGroupConversation(title: String): String =
-        rpc("create_group_conversation", JSONObject().put("p_title", title.trim())
-            .put("p_kind", "group").put("p_description", ""))
+    fun createGroupConversation(title:String):String {
+        require(title.trim().isNotEmpty()){"نام گروه را وارد کن."}
+        return rpc("gconnect_create_group",JSONObject().put("group_title",title.trim()).put("group_description",""))
+    }
 
-    fun createConversationInvite(conversationId: String, expiresInHours: Int? = 168): String {
-        require(expiresInHours == null || expiresInHours in 1..720) { "اعتبار دعوت باید بین ۱ تا ۷۲۰ ساعت باشد." }
-        val payload = JSONObject().put("p_conversation_id", conversationId)
-            .put("p_expires_in_hours", expiresInHours ?: JSONObject.NULL)
-        return rpc("create_conversation_invite", payload)
+    fun createChannelConversation(title: String, description: String = ""): String {
+        require(title.trim().length in 1..80) { "نام کانال باید بین ۱ تا ۸۰ نویسه باشد." }
+        require(description.length <= 500) { "توضیحات کانال حداکثر ۵۰۰ نویسه است." }
+        return rpc("gconnect_create_channel", JSONObject()
+            .put("channel_title", title.trim())
+            .put("channel_description", description.trim()))
     }
 
     fun updateGroupDetails(conversationId: String, title: String, description: String) {
         require(title.trim().length in 2..80) { "نام گروه باید بین ۲ تا ۸۰ نویسه باشد." }
         require(description.length <= 500) { "توضیحات گروه حداکثر ۵۰۰ نویسه است." }
         val payload = JSONObject().put("title", title.trim()).put("description", description.trim()).put("updated_at", nowIsoUtc())
-        val request = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/conversations?id=eq.$conversationId"))
+        val request = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/gconnect_conversations?id=eq.$conversationId"))
             .header("Content-Type", "application/json")
             .header("Prefer", "return=minimal")
             .patch(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
@@ -230,7 +199,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         require(bytes.isNotEmpty() && bytes.size <= 5 * 1024 * 1024) { "حجم تصویر گروه باید حداکثر ۵ مگابایت باشد." }
         val extension = when (mimeType) { "image/png" -> "png"; "image/webp" -> "webp"; else -> "jpg" }
         val objectPath = "$conversationId/$userId/group_avatar_${System.currentTimeMillis()}.$extension"
-        val upload = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/storage/v1/object/ziruli-media/$objectPath"))
+        val upload = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/storage/v1/object/gconnect-media/$objectPath"))
             .header("Content-Type", mimeType)
             .header("x-upsert", "false")
             .post(bytes.toRequestBody(mimeType.toMediaType()))
@@ -240,7 +209,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             check(response.isSuccessful) { "بارگذاری تصویر گروه ناموفق بود (${response.code}). $raw" }
         }
         val payload = JSONObject().put("avatar_path", objectPath).put("updated_at", nowIsoUtc())
-        val update = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/conversations?id=eq.$conversationId"))
+        val update = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/gconnect_conversations?id=eq.$conversationId"))
             .header("Content-Type", "application/json")
             .header("Prefer", "return=minimal")
             .patch(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
@@ -251,79 +220,47 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         }
     }
 
+    fun createConversationInvite(conversationId: String, validHours: Int = 168): String =
+        rpc("gconnect_create_conversation_invite", JSONObject()
+            .put("target_conversation", conversationId)
+            .put("valid_hours", validHours.coerceIn(1, 720)))
+
     fun revokeConversationInvites(conversationId: String) {
-        val payload = JSONObject().put("revoked_at", nowIsoUtc()).toString()
-        val url = baseUrl.trimEnd('/') + "/rest/v1/conversation_invites?conversation_id=eq.$conversationId&revoked_at=is.null"
-        val request = auth(Request.Builder().url(url))
-            .header("Content-Type", "application/json")
-            .header("Prefer", "return=minimal")
-            .patch(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
-            .build()
-        http.newCall(request).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "لغو دعوت‌های گروه ناموفق بود (${response.code}). $raw" }
-        }
+        rpc("gconnect_revoke_conversation_invites", JSONObject().put("target_conversation", conversationId))
     }
     fun joinConversationByInvite(code: String): String =
-        rpc("join_conversation_by_invite", JSONObject().put("p_code", code.trim()))
+        rpc("gconnect_join_conversation_by_invite", JSONObject().put("invite_code", code.trim()))
 
-    fun updatePresence(userId: String, online: Boolean) {
-        val payload = JSONObject().put("presence", if (online) "online" else "offline")
-        if (!online) payload.put("last_seen_at", nowIsoUtc())
-        val request = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/profiles?id=eq.$userId"))
-            .header("Content-Type", "application/json")
-            .header("Prefer", "return=minimal")
-            .patch(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-            .build()
-        http.newCall(request).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "به‌روزرسانی وضعیت آنلاین ناموفق بود (${response.code}). $raw" }
-        }
+    fun updatePresence(userId:String,online:Boolean) {
+        val payload=JSONObject().put("presence",if(online)"online" else "offline")
+        if(!online) payload.put("last_seen_at",nowIsoUtc())
+        val req=auth(Request.Builder().url(baseUrl.trimEnd('/')+"/rest/v1/gconnect_profiles?id=eq.$userId")
+            .header("Content-Type","application/json").header("Prefer","return=minimal")
+            .patch(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))).build()
+        http.newCall(req).execute().use{r->val raw=r.body?.string().orEmpty();check(r.isSuccessful){"به‌روزرسانی وضعیت آنلاین ناموفق بود (${r.code}). $raw"}}
     }
 
     fun markMessagesDelivered(messages: List<ZiruliMessage>, userId: String) {
-        val incoming = messages.filter { it.senderId != userId && it.deletedAt == null }
-        if (incoming.isEmpty()) return
-        val stamp = nowIsoUtc()
-        val payload = JSONArray()
-        incoming.forEach { message ->
-            payload.put(JSONObject().put("message_id", message.id).put("user_id", userId).put("delivered_at", stamp))
-        }
-        val request = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/message_receipts?on_conflict=message_id,user_id"))
-            .header("Content-Type", "application/json")
-            .header("Prefer", "resolution=merge-duplicates,return=minimal")
-            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-            .build()
-        http.newCall(request).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "ثبت رسید تحویل پیام‌ها ناموفق بود (${response.code}). $raw" }
-        }
+        recordMessageReceipts(messages, userId, markRead = false)
     }
 
     fun markMessagesRead(messages: List<ZiruliMessage>, userId: String) {
-        val unread = messages.filter { it.senderId != userId }
-        if (unread.isEmpty()) return
-        val stamp = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
-            .apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
-        val payload = JSONArray()
-        unread.forEach { message ->
-            payload.put(JSONObject().put("message_id", message.id).put("user_id", userId)
-                .put("delivered_at", stamp).put("read_at", stamp))
-        }
-        val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/message_receipts?on_conflict=message_id,user_id"))
-            .header("Content-Type", "application/json")
-            .header("Prefer", "resolution=merge-duplicates,return=minimal")
-            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-            .build()
-        http.newCall(req).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "ثبت رسید خواندن پیام‌ها ناموفق بود (${response.code}). $raw" }
-        }
+        recordMessageReceipts(messages, userId, markRead = true)
+    }
+
+    private fun recordMessageReceipts(messages: List<ZiruliMessage>, userId: String, markRead: Boolean) {
+        val incoming=messages.filter { it.senderId!=userId && it.deletedAt==null }
+        if(incoming.isEmpty()) return
+        val ids=JSONArray()
+        incoming.forEach { ids.put(it.id) }
+        rpc("gconnect_record_message_receipts", JSONObject()
+            .put("target_message_ids", ids)
+            .put("mark_read", markRead))
     }
 
     fun createSignedAttachmentUrl(objectPath: String): String {
         val payload = JSONObject().put("expiresIn", 3600).toString()
-        val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/storage/v1/object/sign/ziruli-media/$objectPath"))
+        val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/storage/v1/object/sign/gconnect-media/$objectPath"))
             .header("Content-Type", "application/json")
             .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
@@ -344,375 +281,176 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             return response.body?.bytes() ?: throw IllegalStateException("فایل خالی یا در دسترس نیست.")
         }
     }
-    fun sendAttachment(
-        conversationId: String,
-        userId: String,
-        fileName: String,
-        mimeType: String,
-        bytes: ByteArray,
-        messageType: String = "file",
-        clientMessageId: String = UUID.randomUUID().toString()
-    ) {
-        require(bytes.isNotEmpty()) { "فایل خالی است." }
-        require(bytes.size <= 20 * 1024 * 1024) { "حداکثر حجم فایل ۲۰ مگابایت است." }
-        val allowedMimeTypes = setOf(
-            "image/jpeg", "image/png", "image/webp", "image/gif",
-            "video/mp4", "video/webm", "audio/mpeg", "audio/mp4",
-            "audio/ogg", "audio/webm", "application/pdf", "text/plain",
-            "application/zip", "application/octet-stream"
-        )
-        require(mimeType in allowedMimeTypes) { "این نوع فایل فعلاً پشتیبانی نمی‌شود: $mimeType" }
-        require(messageType in setOf("file", "image", "video", "audio", "voice")) { "نوع پیام پیوست معتبر نیست." }
-        require(messageType != "image" || mimeType.startsWith("image/")) { "نوع فایل با پیام تصویری هماهنگ نیست." }
-        require(messageType != "video" || mimeType.startsWith("video/")) { "نوع فایل با پیام ویدئویی هماهنگ نیست." }
-        require(messageType !in setOf("audio", "voice") || mimeType.startsWith("audio/")) { "نوع فایل با پیام صوتی هماهنگ نیست." }
-        val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(100).ifBlank { "attachment" }
-        val effectiveMessageType = if (messageType != "file") messageType else when {
-            mimeType.startsWith("image/") -> "image"
-            mimeType.startsWith("video/") -> "video"
-            mimeType.startsWith("audio/") -> "audio"
-            else -> "file"
-        }
-        val objectPath = "$conversationId/$userId/${clientMessageId}_$safeName"
-        var messageId: String? = null
-        var uploaded = false
-        var messageCreated = false
-        try {
-            val upload = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/storage/v1/object/ziruli-media/$objectPath"))
-                .header("Content-Type", mimeType)
-                .header("x-upsert", "true")
-                .post(bytes.toRequestBody(mimeType.toMediaType())).build()
-            http.newCall(upload).execute().use { response ->
-                val raw = response.body?.string().orEmpty()
-                check(response.isSuccessful) { "بارگذاری فایل ناموفق بود (${response.code}). $raw" }
-                uploaded = true
-            }
-
-            val messagePayload = JSONObject()
-                .put("conversation_id", conversationId)
-                .put("sender_id", userId)
-                .put("body", safeName)
-                .put("message_type", effectiveMessageType)
-                .put("client_message_id", clientMessageId)
-                .put("metadata", JSONObject().put("bucket", "ziruli-media").put("path", objectPath)
-                    .put("mime_type", mimeType).put("size", bytes.size))
-                .toString()
-            val messageRequest = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/messages?on_conflict=sender_id,client_message_id"))
-                .header("Content-Type", "application/json")
-                .header("Prefer", "resolution=ignore-duplicates,return=representation")
-                .post(messagePayload.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
-            val insertedId = http.newCall(messageRequest).execute().use { response ->
-                val raw = response.body?.string().orEmpty()
-                check(response.isSuccessful) { "ثبت پیام فایل ناموفق بود (${response.code}). $raw" }
-                JSONArray(raw).optJSONObject(0)?.optString("id")?.takeIf { it.isNotBlank() }
-            }
-            if (insertedId != null) {
-                messageId = insertedId
-                messageCreated = true
-            } else {
-                val lookupUrl = baseUrl.trimEnd('/') + "/rest/v1/messages?select=id&sender_id=eq.$userId&client_message_id=eq.$clientMessageId&limit=1"
-                messageId = http.newCall(auth(Request.Builder().url(lookupUrl)).get().build()).execute().use { response ->
-                    val raw = response.body?.string().orEmpty()
-                    check(response.isSuccessful) { "بازیابی پیام تکراری ناموفق بود (${response.code}). $raw" }
-                    JSONArray(raw).optJSONObject(0)?.optString("id")?.takeIf { it.isNotBlank() }
-                        ?: throw IllegalStateException("شناسه پیام فایل دریافت نشد.")
-                }
-            }
-
-            val attachmentLookup = baseUrl.trimEnd('/') + "/rest/v1/message_attachments?select=id&message_id=eq.$messageId&limit=1"
-            val attachmentExists = http.newCall(auth(Request.Builder().url(attachmentLookup)).get().build()).execute().use { response ->
-                val raw = response.body?.string().orEmpty()
-                check(response.isSuccessful) { "بررسی مشخصات فایل ناموفق بود (${response.code}). $raw" }
-                JSONArray(raw).length() > 0
-            }
-            if (!attachmentExists) {
-                val attachmentPayload = JSONObject()
-                    .put("message_id", messageId)
-                    .put("uploaded_by", userId)
-                    .put("bucket_id", "ziruli-media")
-                    .put("object_path", objectPath)
-                    .put("file_name", safeName)
-                    .put("mime_type", mimeType)
-                    .put("byte_size", bytes.size)
-                    .toString()
-                http.newCall(
-                    auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/message_attachments"))
-                        .header("Content-Type", "application/json")
-                        .header("Prefer", "return=minimal")
-                        .post(attachmentPayload.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
-                ).execute().use { response ->
-                    val raw = response.body?.string().orEmpty()
-                    check(response.isSuccessful) { "ثبت مشخصات فایل ناموفق بود (${response.code}). $raw" }
-                }
-            }
-            messageId?.let { requestMessagePush(it) }
-        } catch (error: Exception) {
-            if (messageCreated) messageId?.let { id ->
-                runCatching {
-                    http.newCall(auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/messages?id=eq.$id")).delete().build())
-                        .execute().use { }
-                }
-            }
-            if (uploaded && messageCreated) runCatching {
-                http.newCall(auth(Request.Builder().url(baseUrl.trimEnd('/') + "/storage/v1/object/ziruli-media/$objectPath")).delete().build())
-                    .execute().use { }
-            }
-            throw error
+    fun sendAttachment(conversationId:String,userId:String,fileName:String,mimeType:String,bytes:ByteArray,messageType:String="file",clientMessageId:String=UUID.randomUUID().toString()): String {
+        require(bytes.isNotEmpty()){"فایل خالی است."}; require(bytes.size<=20*1024*1024){"حداکثر حجم فایل ۲۰ مگابایت است."}
+        val allowed=setOf("image/jpeg","image/png","image/webp","image/gif","video/mp4","video/webm","audio/mpeg","audio/mp4","audio/ogg","audio/webm","application/pdf","text/plain","application/zip","application/octet-stream")
+        require(mimeType in allowed){"این نوع فایل پشتیبانی نمی‌شود: $mimeType"}
+        require(messageType in setOf("file","image","video","audio","voice")){"نوع پیوست معتبر نیست."}
+        val safeName=fileName.replace(Regex("[^A-Za-z0-9._-]"),"_").take(100).ifBlank{"attachment"}
+        val objectPath="$conversationId/$userId/${clientMessageId}_$safeName"
+        val upload=auth(Request.Builder().url(baseUrl.trimEnd('/')+"/storage/v1/object/gconnect-media/$objectPath")
+            .header("Content-Type",mimeType).header("x-upsert","true").post(bytes.toRequestBody(mimeType.toMediaType()))).build()
+        http.newCall(upload).execute().use{r->val raw=r.body?.string().orEmpty();check(r.isSuccessful){"بارگذاری فایل ناموفق بود (${r.code}). $raw"}}
+        return try {
+            val messageId = rpc("gconnect_register_attachment",JSONObject().put("target_conversation",conversationId)
+                .put("display_file_name",safeName).put("object_path",objectPath).put("file_mime_type",mimeType)
+                .put("file_byte_size",bytes.size).put("attachment_type",messageType).put("request_nonce",clientMessageId))
+            notifyMessageSent(messageId)
+            messageId
+        } catch(e:Exception) {
+            runCatching { http.newCall(auth(Request.Builder().url(baseUrl.trimEnd('/')+"/storage/v1/object/gconnect-media/$objectPath").delete()).build()).execute().use{} }
+            throw e
         }
     }
 
     fun toggleReaction(messageId: String, userId: String, reaction: String = "❤️") {
-        val root = baseUrl.trimEnd('/') + "/rest/v1/message_reactions"
-        val query = "?select=message_id&message_id=eq.$messageId&user_id=eq.$userId&reaction=eq.${URLEncoder.encode(reaction, "UTF-8")}"
-        val get = auth(Request.Builder().url(root + query)).get().build()
-        val exists = http.newCall(get).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "بررسی واکنش ناموفق بود (${response.code}). $raw" }
-            JSONArray(raw).length() > 0
-        }
-        val request = if (exists) {
-            auth(Request.Builder().url(root + "?message_id=eq.$messageId&user_id=eq.$userId&reaction=eq.${URLEncoder.encode(reaction, "UTF-8")}"))
-                .delete().build()
-        } else {
-            val payload = JSONObject().put("message_id", messageId).put("user_id", userId)
-                .put("reaction", reaction).toString()
-            auth(Request.Builder().url(root)).header("Content-Type", "application/json")
-                .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
-        }
-        http.newCall(request).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "ثبت واکنش ناموفق بود (${response.code}). $raw" }
-        }
+        require(reaction in setOf("❤️", "👍", "😂", "😮", "😢", "🙏")) { "واکنش انتخاب‌شده معتبر نیست." }
+        rpc("gconnect_toggle_message_reaction", JSONObject()
+            .put("target_message", messageId)
+            .put("target_emoji", reaction))
     }
 
     fun editMessage(messageId: String, newText: String) {
-        require(newText.isNotBlank()) { "متن پیام نمی‌تواند خالی باشد." }
-        val payload = JSONObject().put("body", newText.trim())
-            .put("edited_at", nowIsoUtc()).toString()
-        val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/messages?id=eq.$messageId"))
-            .header("Content-Type", "application/json")
-            .header("Prefer", "return=minimal")
-            .patch(payload.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
-        http.newCall(req).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "ویرایش پیام ناموفق بود (${response.code}). $raw" }
-        }
+        require(newText.isNotBlank()){"متن پیام نمی‌تواند خالی باشد."}
+        val req=auth(Request.Builder().url(baseUrl.trimEnd('/')+"/rest/v1/gconnect_messages?id=eq.$messageId")).header("Content-Type","application/json").header("Prefer","return=minimal").patch(JSONObject().put("body",newText.trim()).put("edited_at",nowIsoUtc()).toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+        http.newCall(req).execute().use { r->val raw=r.body?.string().orEmpty();check(r.isSuccessful){"ویرایش پیام ناموفق بود (${r.code}). $raw"}}
     }
 
     fun deleteMessage(messageId: String) {
-        val payload = JSONObject().put("deleted_at", nowIsoUtc())
-            .put("body", "این پیام حذف شده است").toString()
-        val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/messages?id=eq.$messageId"))
-            .header("Content-Type", "application/json")
-            .header("Prefer", "return=minimal")
-            .patch(payload.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
-        http.newCall(req).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "حذف پیام ناموفق بود (${response.code}). $raw" }
-        }
+        val req=auth(Request.Builder().url(baseUrl.trimEnd('/')+"/rest/v1/gconnect_messages?id=eq.$messageId")).header("Content-Type","application/json").header("Prefer","return=minimal").patch(JSONObject().put("deleted_at",nowIsoUtc()).put("body","این پیام حذف شده است").toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+        http.newCall(req).execute().use { r->val raw=r.body?.string().orEmpty();check(r.isSuccessful){"حذف پیام ناموفق بود (${r.code}). $raw"}}
     }
 
-    fun forwardMessage(messageId: String, targetConversationId: String, userId: String) {
-        val sourceUrl = baseUrl.trimEnd('/') + "/rest/v1/messages?select=body,message_type,metadata&id=eq.$messageId&limit=1"
-        val sourceRequest = auth(Request.Builder().url(sourceUrl)).get().build()
-        val source = http.newCall(sourceRequest).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "دریافت پیام برای فوروارد ناموفق بود (${response.code}). $raw" }
-            JSONArray(raw).optJSONObject(0) ?: throw IllegalStateException("پیام اصلی پیدا نشد.")
-        }
-        val metadata = JSONObject(source.optJSONObject("metadata")?.toString() ?: "{}")
-        val originalPath = metadata.optString("path").takeIf { it.isNotBlank() && it != "null" }
-        var forwardedPath: String? = null
-        if (originalPath != null) {
-            val bytes = downloadAttachmentBytes(originalPath)
-            val originalName = originalPath.substringAfterLast('/').takeLast(100)
-            val newPath = "$targetConversationId/$userId/${System.currentTimeMillis()}_forward_$originalName"
-            val mimeType = metadata.optString("mime_type", "application/octet-stream")
-            val upload = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/storage/v1/object/ziruli-media/$newPath"))
-                .header("Content-Type", mimeType)
+    fun forwardMessage(message: ZiruliMessage,targetConversationId:String,userId:String): String {
+        val sourcePath = message.attachmentPath
+        if (!sourcePath.isNullOrBlank() && message.deletedAt == null) {
+            val mime = message.attachmentMimeType?.takeIf { it.isNotBlank() }
+                ?: "application/octet-stream"
+            val bytes = downloadAttachmentBytes(sourcePath)
+            require(bytes.isNotEmpty()) { "فایل اصلی خالی یا در دسترس نیست." }
+            require(bytes.size <= 20 * 1024 * 1024) { "حجم فایل برای فوروارد بیشتر از ۲۰ مگابایت است." }
+
+            val requestNonce = UUID.randomUUID().toString()
+            val safeName = message.body.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                .take(100).ifBlank { "gconnect-forwarded-file" }
+            val destinationPath = "$targetConversationId/$userId/${requestNonce}_$safeName"
+            val upload = auth(Request.Builder()
+                .url(baseUrl.trimEnd('/') + "/storage/v1/object/gconnect-media/$destinationPath")
+                .header("Content-Type", mime)
                 .header("x-upsert", "false")
-                .post(bytes.toRequestBody(mimeType.toMediaType()))
+                .post(bytes.toRequestBody(mime.toMediaType())))
                 .build()
             http.newCall(upload).execute().use { response ->
                 val raw = response.body?.string().orEmpty()
-                check(response.isSuccessful) { "کپی رسانه برای فوروارد ناموفق بود (${response.code}). $raw" }
+                check(response.isSuccessful) { "بارگذاری نسخهٔ فورواردشده ناموفق بود (${response.code}). $raw" }
             }
-            metadata.put("bucket", "ziruli-media").put("path", newPath).put("size", bytes.size)
-            forwardedPath = newPath
-        }
-        val payload = JSONObject()
-            .put("conversation_id", targetConversationId)
-            .put("sender_id", userId)
-            .put("body", source.optString("body"))
-            .put("message_type", source.optString("message_type", "text"))
-            .put("metadata", metadata)
-            .put("forwarded_from_id", messageId)
-        val request = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/messages"))
-            .header("Content-Type", "application/json")
-            .header("Prefer", "return=representation")
-            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-            .build()
-        val forwardedMessageId = http.newCall(request).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "فوروارد پیام ناموفق بود (${response.code}). $raw" }
-            JSONArray(raw).optJSONObject(0)?.optString("id").orEmpty()
-        }
-        if (forwardedPath != null && forwardedMessageId.isNotBlank()) {
-            val mimeType = metadata.optString("mime_type", "application/octet-stream")
-            val attachment = JSONObject().put("message_id", forwardedMessageId).put("uploaded_by", userId)
-                .put("bucket_id", "ziruli-media").put("object_path", forwardedPath)
-                .put("file_name", forwardedPath.substringAfterLast('/')).put("mime_type", mimeType)
-                .put("byte_size", metadata.optLong("size"))
-            val attachmentRequest = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/message_attachments"))
-                .header("Content-Type", "application/json")
-                .header("Prefer", "return=minimal")
-                .post(attachment.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-                .build()
-            http.newCall(attachmentRequest).execute().use { response ->
-                val raw = response.body?.string().orEmpty()
-                check(response.isSuccessful) { "ثبت پیوست فورواردشده ناموفق بود (${response.code}). $raw" }
-            }
-        }
-        if (forwardedMessageId.isNotBlank()) requestMessagePush(forwardedMessageId)
-    }
-    fun sendText(conversationId: String, userId: String, text: String, replyToId: String? = null, clientMessageId: String = UUID.randomUUID().toString()) {
-        val payload = JSONObject().put("conversation_id", conversationId).put("sender_id", userId)
-            .put("body", text).put("message_type", "text").put("metadata", JSONObject()).put("client_message_id", clientMessageId).apply { if (!replyToId.isNullOrBlank()) put("reply_to_id", replyToId) }.toString()
-        val body = payload.toRequestBody("application/json; charset=utf-8".toMediaType())
-        val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/messages?on_conflict=sender_id,client_message_id"))
-            .header("Content-Type", "application/json").header("Prefer", "resolution=ignore-duplicates,return=minimal").post(body).build()
-        http.newCall(req).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "ارسال پیام ناموفق بود (${response.code}). $raw" }
-        }
-        val idUrl = baseUrl.trimEnd('/') + "/rest/v1/messages?select=id&sender_id=eq.$userId&client_message_id=eq.$clientMessageId&limit=1"
-        val messageId = runCatching {
-            http.newCall(auth(Request.Builder().url(idUrl)).get().build()).execute().use { response ->
-                if (!response.isSuccessful) null else JSONArray(response.body?.string().orEmpty()).optJSONObject(0)?.optString("id")
-            }
-        }.getOrNull()
-        if (!messageId.isNullOrBlank()) requestMessagePush(messageId)
-    }
 
-    fun loadConversationMembers(conversationId: String): List<ZiruliProfile> {
-        val membersUrl = baseUrl.trimEnd('/') + "/rest/v1/conversation_members?select=user_id,role,banned_at&conversation_id=eq.$conversationId&order=joined_at.asc"
-        val membersReq = auth(Request.Builder().url(membersUrl)).get().build()
-        val members = http.newCall(membersReq).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "دریافت اعضای گفتگو ناموفق بود (${response.code}). $raw" }
-            val rows = JSONArray(raw)
-            (0 until rows.length()).mapNotNull { i ->
-                rows.optJSONObject(i)?.let { Triple(it.optString("user_id"), it.optString("role", "member"), it.optString("banned_at").takeIf { value -> value.isNotBlank() && value != "null" }) }
-            }
-        }
-        if (members.isEmpty()) return emptyList()
-        val profileIds = JSONArray().apply { members.forEach { put(it.first) } }
-        val profilePayload = JSONObject().put("p_profile_ids", profileIds)
-        val profilesRequest = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/rpc/get_ziruli_profiles"))
-            .header("Content-Type", "application/json")
-            .post(profilePayload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-            .build()
-        val profiles = http.newCall(profilesRequest).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "دریافت پروفایل اعضا ناموفق بود (${response.code}). $raw" }
-            val rows = JSONArray(raw)
-            (0 until rows.length()).mapNotNull { i ->
-                rows.optJSONObject(i)?.let { row ->
-                    val id = row.optString("id")
-                    ZiruliProfile(id, row.optString("handle"), row.optString("full_name"), row.optString("avatar_path").takeIf { it.isNotBlank() && it != "null" }, row.optString("bio"))
+            return try {
+                val forwardedId = rpc("gconnect_register_forwarded_attachment", JSONObject()
+                    .put("source_message", message.id)
+                    .put("target_conversation", targetConversationId)
+                    .put("request_nonce", requestNonce)
+                    .put("object_path", destinationPath)
+                    .put("display_file_name", safeName))
+                notifyMessageSent(forwardedId)
+                forwardedId
+            } catch (error: Exception) {
+                runCatching {
+                    http.newCall(auth(Request.Builder()
+                        .url(baseUrl.trimEnd('/') + "/storage/v1/object/gconnect-media/$destinationPath")
+                        .delete()).build()).execute().use { }
                 }
+                throw error
             }
-        }.associateBy { it.id }
-        return members.mapNotNull { (id, role, bannedAt) -> profiles[id]?.copy(role = role, bannedAt = bannedAt) }
+        }
+
+        val forwardedId = rpc("gconnect_forward_text",JSONObject().put("source_message",message.id)
+            .put("target_conversation",targetConversationId).put("request_nonce",UUID.randomUUID().toString()))
+        notifyMessageSent(forwardedId)
+        return forwardedId
+    }
+    fun sendText(conversationId: String, userId: String, text: String, replyToId: String? = null, clientMessageId: String = UUID.randomUUID().toString()): String {
+        require(text.isNotBlank()) { "متن پیام خالی است." }
+        val messageId = rpc("gconnect_send_text", JSONObject()
+            .put("target_conversation", conversationId)
+            .put("message_text", text)
+            .put("request_nonce", clientMessageId)
+            .put("reply_message", replyToId ?: JSONObject.NULL))
+        notifyMessageSent(messageId)
+        return messageId
     }
 
-    fun setConversationPreference(
-        conversationId: String,
-        userId: String,
-        favorite: Boolean? = null,
-        muted: Boolean? = null,
-        hidden: Boolean? = null,
-        theme: String? = null
-    ) {
-        val payload = JSONObject().put("conversation_id", conversationId).put("user_id", userId)
-            .put("updated_at", nowIsoUtc())
-        favorite?.let { payload.put("is_favorite", it) }
-        muted?.let { payload.put("is_muted", it) }
-        hidden?.let { payload.put("hidden_at", if (it) nowIsoUtc() else JSONObject.NULL) }
-        theme?.let { payload.put("theme_key", theme) }
-        val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/conversation_preferences?on_conflict=conversation_id,user_id"))
-            .header("Content-Type", "application/json")
-            .header("Prefer", "resolution=merge-duplicates,return=minimal")
-            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-            .build()
-        http.newCall(req).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "ذخیره تنظیم گفت‌وگو ناموفق بود (${response.code}). $raw" }
+    private fun notifyMessageSent(messageId: String) {
+        if (messageId.isBlank()) return
+        thread(name = "GConnectMessagePush", isDaemon = true) {
+            runCatching {
+                PushNotificationClient(baseUrl, publishableKey, accessToken).sendMessageNotification(messageId)
+            }
         }
     }
 
-    fun manageGroupMember(conversationId: String, targetUserId: String, action: String) {
-        require(action in setOf("promote_admin", "demote_admin", "remove_member", "ban_member", "unban_member"))
-        rpc("manage_ziruli_group_member", JSONObject().put("p_conversation_id", conversationId).put("p_target_user_id", targetUserId).put("p_action", action))
+    fun loadConversationMembers(conversationId:String):List<ZiruliProfile> {
+        val rows=JSONArray(rpc("gconnect_get_conversation_profiles",JSONObject().put("target_conversation",conversationId)))
+        return (0 until rows.length()).mapNotNull { index ->
+            val row=rows.optJSONObject(index) ?: return@mapNotNull null
+            val id=row.optString("user_id")
+            if(id.isBlank()||id=="null") return@mapNotNull null
+            val username=row.optString("username")
+            val avatar=row.optString("avatar_path").takeIf{it.isNotBlank()&&it!="null"}
+            val banned=row.optString("banned_at").takeIf{it.isNotBlank()&&it!="null"}
+            ZiruliProfile(id,username,row.optString("display_name"),avatar,row.optString("about"),
+                row.optString("role","member"),banned)
+        }
     }
 
-    fun loadBlockedUsers(userId: String): List<ZiruliProfile> {
-        val url = baseUrl.trimEnd('/') + "/rest/v1/user_blocks?select=blocked_id&blocker_id=eq.$userId&order=created_at.desc"
-        val request = auth(Request.Builder().url(url)).get().build()
-        val ids = http.newCall(request).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "دریافت فهرست کاربران مسدود ناموفق بود (${response.code}). $raw" }
-            val rows = JSONArray(raw)
-            (0 until rows.length()).mapNotNull { rows.optJSONObject(it)?.optString("blocked_id")?.takeIf { id -> id.isNotBlank() } }
-        }
-        if (ids.isEmpty()) return emptyList()
-        val payload = JSONObject().put("p_profile_ids", JSONArray().apply { ids.forEach { put(it) } })
-        val profileRequest = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/rpc/get_ziruli_profiles"))
-            .header("Content-Type", "application/json")
-            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-            .build()
-        val profiles = http.newCall(profileRequest).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "دریافت مشخصات کاربران مسدود ناموفق بود (${response.code}). $raw" }
-            val rows = JSONArray(raw)
-            (0 until rows.length()).mapNotNull { index -> rows.optJSONObject(index)?.let { row -> ZiruliProfile(row.optString("id"), row.optString("handle"), row.optString("full_name"), row.optString("avatar_path").takeIf { it.isNotBlank() && it != "null" }, row.optString("bio")) } }
-        }.associateBy { it.id }
-        return ids.mapNotNull { profiles[it] }
-    }
-    fun setMemberRestrictions(conversationId: String, targetUserId: String, adminUserId: String, canSendMessages: Boolean, canSendMedia: Boolean, canSendFiles: Boolean, canSendLinks: Boolean) {
-        val payload = JSONObject()
-            .put("conversation_id", conversationId)
-            .put("user_id", targetUserId)
-            .put("restricted_by", adminUserId)
-            .put("can_send_messages", canSendMessages)
-            .put("can_send_media", canSendMedia)
-            .put("can_send_files", canSendFiles)
-            .put("can_send_links", canSendLinks)
-        val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/member_restrictions?on_conflict=conversation_id,user_id"))
-            .header("Content-Type", "application/json")
-            .header("Prefer", "resolution=merge-duplicates,return=minimal")
-            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-            .build()
-        http.newCall(req).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "ذخیره محدودیت عضو ناموفق بود (${response.code}). $raw" }
-        }
-    }
-    fun leaveGroup(conversationId: String) {
-        rpc("leave_group", JSONObject().put("p_conversation_id", conversationId))
+    fun setConversationPreference(conversationId: String,userId: String,favorite: Boolean?=null,muted: Boolean?=null,hidden: Boolean?=null,theme: String?=null) {
+        val payload=JSONObject().put("conversation_id",conversationId).put("user_id",userId).put("updated_at",nowIsoUtc())
+        favorite?.let{payload.put("is_favorite",it)}; muted?.let{payload.put("is_muted",it)}
+        hidden?.let{payload.put("hidden_at",if(it) nowIsoUtc() else JSONObject.NULL)}; theme?.let{payload.put("theme_key",it)}
+        val req=auth(Request.Builder().url(baseUrl.trimEnd('/')+"/rest/v1/gconnect_conversation_preferences?on_conflict=conversation_id,user_id"))
+            .header("Content-Type","application/json").header("Prefer","resolution=merge-duplicates,return=minimal")
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+        http.newCall(req).execute().use{r->val raw=r.body?.string().orEmpty();check(r.isSuccessful){"ذخیره تنظیم گفت‌وگو ناموفق بود (${r.code}). $raw"}}
     }
 
-    fun blockUser(otherUserId: String, currentUserId: String) {
-        val payload = JSONObject().put("blocker_id", currentUserId).put("blocked_id", otherUserId)
-        val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/user_blocks"))
-            .header("Content-Type", "application/json")
-            .header("Prefer", "resolution=ignore-duplicates,return=minimal")
-            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-            .build()
-        http.newCall(req).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "مسدودکردن کاربر ناموفق بود (${response.code}). $raw" }
+    fun manageGroupMember(conversationId:String,targetUserId:String,action:String) {
+        require(action in setOf("promote_admin","demote_admin","remove_member","ban_member","unban_member"))
+        rpc("gconnect_manage_group_member",JSONObject().put("target_conversation",conversationId).put("target_user",targetUserId).put("action_key",action))
+    }
+
+    fun loadBlockedUsers(userId:String):List<ZiruliProfile> {
+        val url=baseUrl.trimEnd('/')+"/rest/v1/gconnect_blocked_users?select=blocked_id&owner_id=eq.$userId&order=created_at.desc"
+        val ids=http.newCall(auth(Request.Builder().url(url)).get().build()).execute().use{r->
+            val raw=r.body?.string().orEmpty();check(r.isSuccessful){"دریافت فهرست مسدودها ناموفق بود (${r.code}). $raw"}
+            val rows=JSONArray(raw);(0 until rows.length()).mapNotNull{rows.optJSONObject(it)?.optString("blocked_id")?.takeIf{v->v.isNotBlank()}}
         }
+        if(ids.isEmpty()) return emptyList()
+        val joined=ids.joinToString(",")
+        val purl=baseUrl.trimEnd('/')+"/rest/v1/gconnect_profiles?select=id,username,display_name,about&id=in.($joined)"
+        val profiles=http.newCall(auth(Request.Builder().url(purl)).get().build()).execute().use{r->
+            val raw=r.body?.string().orEmpty();check(r.isSuccessful){"دریافت مشخصات کاربران مسدود ناموفق بود (${r.code}). $raw"}
+            val rows=JSONArray(raw);(0 until rows.length()).mapNotNull{i->rows.optJSONObject(i)?.let{row->ZiruliProfile(row.optString("id"),row.optString("username"),row.optString("display_name"),row.optString("avatar_path").takeIf{it.isNotBlank()&&it!="null"},row.optString("about"))}}.associateBy{it.id}
+        }
+        return ids.mapNotNull{profiles[it]}
+    }
+    fun setMemberRestrictions(conversationId:String,targetUserId:String,adminUserId:String,canSendMessages:Boolean,canSendMedia:Boolean,canSendFiles:Boolean,canSendLinks:Boolean) {
+        val payload=JSONObject().put("conversation_id",conversationId).put("user_id",targetUserId).put("restricted_by",adminUserId)
+            .put("can_send_messages",canSendMessages).put("can_send_media",canSendMedia).put("can_send_files",canSendFiles).put("can_send_links",canSendLinks).put("updated_at",nowIsoUtc())
+        val req=auth(Request.Builder().url(baseUrl.trimEnd('/')+"/rest/v1/gconnect_member_restrictions?on_conflict=conversation_id,user_id"))
+            .header("Content-Type","application/json").header("Prefer","resolution=merge-duplicates,return=minimal")
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+        http.newCall(req).execute().use{r->val raw=r.body?.string().orEmpty();check(r.isSuccessful){"ذخیره محدودیت عضو ناموفق بود (${r.code}). $raw"}}
+    }
+    fun leaveGroup(conversationId:String) {
+        rpc("gconnect_leave_group",JSONObject().put("target_conversation",conversationId))
+    }
+
+    fun blockUser(otherUserId:String,currentUserId:String) {
+        val payload=JSONObject().put("owner_id",currentUserId).put("blocked_id",otherUserId)
+        val req=auth(Request.Builder().url(baseUrl.trimEnd('/')+"/rest/v1/gconnect_blocked_users"))
+            .header("Content-Type","application/json").header("Prefer","resolution=ignore-duplicates,return=minimal")
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+        http.newCall(req).execute().use{r->val raw=r.body?.string().orEmpty();check(r.isSuccessful){"مسدودکردن کاربر ناموفق بود (${r.code}). $raw"}}
     }
 
     private fun loadCurrentUserId(): String {
@@ -725,37 +463,22 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
     }
 
     fun loadHiddenConversationIds(userId: String): Set<String> {
-        val url = baseUrl.trimEnd('/') + "/rest/v1/conversation_preferences?select=conversation_id&user_id=eq.$userId&hidden_at=not.is.null"
-        val req = auth(Request.Builder().url(url)).get().build()
-        http.newCall(req).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "دریافت فهرست گفتگوها ناموفق بود (${response.code}). $raw" }
-            val rows = JSONArray(raw)
-            return (0 until rows.length()).mapNotNull { rows.optJSONObject(it)?.optString("conversation_id") }.toSet()
-        }
+        val url=baseUrl.trimEnd('/')+"/rest/v1/gconnect_conversation_preferences?select=conversation_id&user_id=eq.$userId&hidden_at=not.is.null"
+        val req=auth(Request.Builder().url(url)).get().build()
+        return http.newCall(req).execute().use{r->val raw=r.body?.string().orEmpty();check(r.isSuccessful){"دریافت فهرست گفتگوها ناموفق بود (${r.code}). $raw"};val rows=JSONArray(raw);(0 until rows.length()).mapNotNull{rows.optJSONObject(it)?.optString("conversation_id")}.toSet()}
     }
 
 
     fun loadFavoriteConversationIds(userId: String): Set<String> {
-        val url = baseUrl.trimEnd('/') + "/rest/v1/conversation_preferences?select=conversation_id&user_id=eq.$userId&is_favorite=eq.true"
-        val req = auth(Request.Builder().url(url)).get().build()
-        http.newCall(req).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "دریافت فهرست منتخب‌ها ناموفق بود (${response.code}). $raw" }
-            val rows = JSONArray(raw)
-            return (0 until rows.length()).mapNotNull { rows.optJSONObject(it)?.optString("conversation_id") }.toSet()
-        }
+        val url=baseUrl.trimEnd('/')+"/rest/v1/gconnect_conversation_preferences?select=conversation_id&user_id=eq.$userId&is_favorite=eq.true"
+        val req=auth(Request.Builder().url(url)).get().build()
+        return http.newCall(req).execute().use{r->val raw=r.body?.string().orEmpty();check(r.isSuccessful){"دریافت فهرست منتخب‌ها ناموفق بود (${r.code}). $raw"};val rows=JSONArray(raw);(0 until rows.length()).mapNotNull{rows.optJSONObject(it)?.optString("conversation_id")}.toSet()}
     }
 
-    fun loadConversationTheme(conversationId: String, userId: String): String {
-        val url = baseUrl.trimEnd('/') + "/rest/v1/conversation_preferences?select=theme_key&conversation_id=eq.$conversationId&user_id=eq.$userId"
-        val req = auth(Request.Builder().url(url)).get().build()
-        http.newCall(req).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "دریافت زمینه گفت‌وگو ناموفق بود (${response.code}). $raw" }
-            val rows = JSONArray(raw)
-            return if (rows.length() == 0) "default" else rows.optJSONObject(0)?.optString("theme_key", "default") ?: "default"
-        }
+    fun loadConversationTheme(conversationId: String,userId: String): String {
+        val url=baseUrl.trimEnd('/')+"/rest/v1/gconnect_conversation_preferences?select=theme_key&conversation_id=eq.$conversationId&user_id=eq.$userId"
+        val req=auth(Request.Builder().url(url)).get().build()
+        return http.newCall(req).execute().use{r->val raw=r.body?.string().orEmpty();check(r.isSuccessful){"دریافت زمینه گفت‌وگو ناموفق بود (${r.code}). $raw"};val rows=JSONArray(raw);if(rows.length()==0)"default" else rows.optJSONObject(0)?.optString("theme_key","default")?:"default"}
     }
 
 }
