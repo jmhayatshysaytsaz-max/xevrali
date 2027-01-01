@@ -537,9 +537,11 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                 privacyControl("عکس پروفایل", privacySettings.profilePhoto) { privacySettings.copy(profilePhoto = it) }
                 privacyControl("آخرین بازدید", privacySettings.lastSeen) { privacySettings.copy(lastSeen = it) }
                 privacyControl("آنلاین بودن", privacySettings.onlineStatus) { privacySettings.copy(onlineStatus = it) }
-                Text("«مخاطبان» یعنی افرادی که در فهرست مخاطبان GConnect قرار گرفته‌اند؛ این گزینه با دفترچه تلفن گوشی یکی نیست.",
+                Text("«مخاطبان» یعنی فقط افرادی که صاحب این حساب در فهرست مخاطبان GConnect خودش ذخیره کرده است؛ این گزینه با دفترچه تلفن گوشی یکی نیست.",
                     color = Color(0xFF667781), style = MaterialTheme.typography.bodySmall)
-                Text("خاموش‌کردن رسید خواندن، رسید تحویل پیام را متوقف نمی‌کند؛ فقط زمان خواندن پیام را از فرستنده پنهان می‌کند.",
+                Text("نمایش عکس پروفایل، آنلاین‌بودن و آخرین بازدید در سرور کنترل می‌شود؛ انتخاب «هیچ‌کس» اطلاعات مربوط را از دیگر اعضا پنهان می‌کند.",
+                    color = Color(0xFF667781), style = MaterialTheme.typography.bodySmall)
+                Text("خاموش‌کردن رسید خواندن، رسید تحویل پیام را متوقف نمی‌کند؛ سرور زمان خواندن را ثبت یا به فرستنده نمایش نمی‌دهد، اما تحویل پیام همچنان ثبت می‌شود.",
                     color = Color(0xFF667781), style = MaterialTheme.typography.bodySmall)
 
                 Button(onClick = {
