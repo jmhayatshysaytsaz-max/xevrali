@@ -70,6 +70,9 @@ class MainActivity : ComponentActivity() {
                     try {
                         val isRecovery = authClient.isPasswordRecoveryCallback(callback)
                         val session = withContext(Dispatchers.IO) { if (isRecovery) authClient.completePasswordRecovery(callback) else authClient.completeGoogleOAuth(callback) }
+                        if (!isRecovery) withContext(Dispatchers.IO) {
+                            authClient.ensureGConnectProfile(session.accessToken)
+                        }
                         accessToken = session.accessToken
                         userId = session.userId
                         if (isRecovery) passwordResetToken = session.accessToken
@@ -88,6 +91,7 @@ class MainActivity : ComponentActivity() {
                     try {
                         val session = withContext(Dispatchers.IO) { authClient.refreshSession() }
                         if (session != null) {
+                            withContext(Dispatchers.IO) { authClient.ensureGConnectProfile(session.accessToken) }
                             accessToken = session.accessToken
                             userId = session.userId
                         } else if (cached != null) {
@@ -95,7 +99,20 @@ class MainActivity : ComponentActivity() {
                             userId = ""
                         }
                     } catch (error: Exception) {
-                        if (cached == null) authError = error.message ?: "اتصال به سرور برقرار نشد."
+                        if (cached != null) {
+                            runCatching {
+                                withContext(Dispatchers.IO) { authClient.ensureGConnectProfile(cached.accessToken) }
+                            }.onSuccess {
+                                accessToken = cached.accessToken
+                                userId = cached.userId
+                            }.onFailure {
+                                accessToken = ""
+                                userId = ""
+                                authError = it.message ?: "بازیابی حساب GConnect ناموفق بود."
+                            }
+                        } else {
+                            authError = error.message ?: "اتصال به سرور برقرار نشد."
+                        }
                     } finally {
                         restoring = false
                     }
