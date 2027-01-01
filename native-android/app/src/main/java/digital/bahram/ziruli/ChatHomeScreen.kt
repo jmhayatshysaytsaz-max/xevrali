@@ -25,9 +25,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
@@ -58,7 +61,6 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
     var messages by remember { mutableStateOf<List<ZiruliMessage>>(emptyList()) }
     var selected by remember { mutableStateOf<ZiruliConversation?>(null) }
     var draft by remember { mutableStateOf("") }
-    var conversationSearch by remember { mutableStateOf("") }
     var globalSearchQuery by remember { mutableStateOf("") }
     var globalSearchResults by remember { mutableStateOf<List<ZiruliSearchResult>>(emptyList()) }
     var globalSearchBusy by remember { mutableStateOf(false) }
@@ -80,6 +82,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
     var inviteResult by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("در حال دریافت گفتگوها…") }
     var showMore by remember { mutableStateOf(false) }
+    var showNewConversationDialog by remember { mutableStateOf(false) }
     var showChatMenu by remember { mutableStateOf(false) }
     var conversationPage by remember { mutableStateOf("") }
     var clearChatConfirm by remember { mutableStateOf(false) }
@@ -474,7 +477,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
             }
         }
         if (showMore) {
-            Column(Modifier.fillMaxWidth().background(Color(0xFF101A16)).padding(12.dp)) {
+            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).background(Color(0xFF101A16)).padding(12.dp)) {
                 Text("شناسه کاربری من", color = Color(0xFF9FE3C8))
                 Text(if (myPublicCode.isBlank()) "در حال دریافت شناسه…" else myPublicCode, color = Color.White, style = MaterialTheme.typography.headlineSmall)
                 Text("برای شروع گفت‌وگوی خصوصی، شناسه ۸ رقمی مخاطب را وارد کن.", color = Color.LightGray)
@@ -574,7 +577,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                 Button(onClick = { showMore = false }) { Text("بستن") }
             }
         }
-        if (selected == null) {
+        if (!showMore && selected == null) {
             Text("گفتگوهای من", color = Color.White, modifier = Modifier.padding(vertical = 12.dp))
             OutlinedTextField(
                 value = globalSearchQuery,
@@ -636,58 +639,13 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                     Divider(color = Color.DarkGray)
                 }
             }
-            OutlinedTextField(
-                value = conversationSearch,
-                onValueChange = { conversationSearch = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("فیلتر سریع فهرست گفتگوها") },
-                singleLine = true
-            )
             Button(onClick = { refreshConversations() }, enabled = !busy) { Text("به‌روزرسانی") }
-            OutlinedTextField(value = targetUserId, onValueChange = { targetUserId = it },
-                modifier = Modifier.fillMaxWidth(), label = { Text("شناسه ۸ رقمی کاربر") }, singleLine = true)
-            Button(onClick = {
-                val target = targetUserId.trim()
-                if (target.isNotBlank()) scope.launch {
-                    busy = true
-                    try {
-                        withContext(Dispatchers.IO) { client.createDirectConversationByPublicCode(target) }
-                        targetUserId = ""
-                        refreshConversations()
-                    } catch (e: Exception) { status = e.message ?: "ساخت گفتگو ناموفق بود" }
-                    finally { busy = false }
-                }
-            }, enabled = targetUserId.isNotBlank() && !busy) { Text("شروع گفتگوی خصوصی") }
-            OutlinedTextField(value = groupTitle, onValueChange = { groupTitle = it },
-                modifier = Modifier.fillMaxWidth(), label = { Text("نام گروه جدید") }, singleLine = true)
-            Button(onClick = {
-                val title = groupTitle.trim()
-                if (title.isNotBlank()) scope.launch {
-                    busy = true
-                    try {
-                        withContext(Dispatchers.IO) { client.createGroupConversation(title) }
-                        groupTitle = ""
-                        refreshConversations()
-                    } catch (e: Exception) { status = e.message ?: "ساخت گروه ناموفق بود" }
-                    finally { busy = false }
-                }
-            }, enabled = groupTitle.isNotBlank() && !busy) { Text("ساخت گروه") }
-            OutlinedTextField(value = inviteCode, onValueChange = { inviteCode = it },
-                modifier = Modifier.fillMaxWidth(), label = { Text("کد دعوت گروه") }, singleLine = true)
-            Button(onClick = {
-                val code = inviteCode.trim()
-                if (code.isNotBlank()) scope.launch {
-                    busy = true
-                    try {
-                        withContext(Dispatchers.IO) { client.joinConversationByInvite(code) }
-                        inviteCode = ""
-                        refreshConversations()
-                    } catch (e: Exception) { status = e.message ?: "پیوستن به گروه ناموفق بود" }
-                    finally { busy = false }
-                }
-            }, enabled = inviteCode.isNotBlank() && !busy) { Text("پیوستن به گروه") }
-            LazyColumn {
-                items(conversations.filter { it.title.contains(conversationSearch.trim(), ignoreCase = true) }) { conversation ->
+            Button(
+                onClick = { showNewConversationDialog = true },
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+            ) { Text("شروع گفتگوی جدید یا پیوستن به گروه") }
+            LazyColumn(Modifier.weight(1f)) {
+                items(conversations) { conversation ->
 
                     Row(Modifier.fillMaxWidth().clickable { selected = conversation; refreshMessages(conversation) }.padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (conversationAvatarUrls[conversation.id] != null) {
@@ -701,7 +659,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                     Divider(color = Color.DarkGray)
                 }
             }
-        } else {
+        } else if (!showMore) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(selected!!.title, color = Color.White, modifier = Modifier.weight(1f))
                 if (selected!!.kind == "direct") {
@@ -946,6 +904,99 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
             }
             }
         }
+        if (showNewConversationDialog) AlertDialog(
+            onDismissRequest = { showNewConversationDialog = false },
+            title = { Text("شروع گفتگوی جدید") },
+            text = {
+                Column(
+                    Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("گفتگوی خصوصی", color = Color(0xFF00B887))
+                    OutlinedTextField(
+                        value = targetUserId,
+                        onValueChange = { targetUserId = it.filter(Char::isDigit).take(8) },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("شناسه ۸ رقمی کاربر") },
+                        singleLine = true
+                    )
+                    Button(
+                        onClick = {
+                            val target = targetUserId.trim()
+                            showNewConversationDialog = false
+                            scope.launch {
+                                busy = true
+                                try {
+                                    withContext(Dispatchers.IO) { client.createDirectConversationByPublicCode(target) }
+                                    targetUserId = ""
+                                    refreshConversations()
+                                } catch (e: Exception) { status = e.message ?: "ساخت گفتگوی خصوصی ناموفق بود." }
+                                finally { busy = false }
+                            }
+                        },
+                        enabled = !busy && targetUserId.length == 8,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("شروع گفتگوی خصوصی") }
+
+                    Divider(color = Color.DarkGray)
+                    Text("گروه جدید", color = Color(0xFF00B887))
+                    OutlinedTextField(
+                        value = groupTitle,
+                        onValueChange = { groupTitle = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("نام گروه") },
+                        singleLine = true
+                    )
+                    Button(
+                        onClick = {
+                            val title = groupTitle.trim()
+                            showNewConversationDialog = false
+                            scope.launch {
+                                busy = true
+                                try {
+                                    withContext(Dispatchers.IO) { client.createGroupConversation(title) }
+                                    groupTitle = ""
+                                    refreshConversations()
+                                } catch (e: Exception) { status = e.message ?: "ساخت گروه ناموفق بود." }
+                                finally { busy = false }
+                            }
+                        },
+                        enabled = !busy && groupTitle.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("ساخت گروه") }
+
+                    Divider(color = Color.DarkGray)
+                    Text("پیوستن به گروه", color = Color(0xFF00B887))
+                    OutlinedTextField(
+                        value = inviteCode,
+                        onValueChange = { inviteCode = it.trim() },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("کد دعوت") },
+                        singleLine = true
+                    )
+                    Button(
+                        onClick = {
+                            val code = inviteCode.trim()
+                            showNewConversationDialog = false
+                            scope.launch {
+                                busy = true
+                                try {
+                                    withContext(Dispatchers.IO) { client.joinConversationByInvite(code) }
+                                    inviteCode = ""
+                                    refreshConversations()
+                                } catch (e: Exception) { status = e.message ?: "پیوستن به گروه ناموفق بود." }
+                                finally { busy = false }
+                            }
+                        },
+                        enabled = !busy && inviteCode.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("پیوستن به گروه") }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showNewConversationDialog = false }) { Text("بستن") }
+            }
+        )
         if (showStorageManager) AlertDialog(onDismissRequest = { showStorageManager = false }, title = { Text("مدیریت حافظه") }, text = { Column {
             Text("حجم فایل‌های ذخیره‌شده: ${downloadedAttachments.sumOf { it.byteSize }} بایت", color = Color(0xFF9FE3C8))
             downloadedAttachments.groupBy { it.conversationId }.forEach { (conversationId, items) ->
@@ -1039,7 +1090,6 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                 if (selected != null) attachmentPicker.launch(arrayOf("*/*"))
                 else status = "برای انتخاب و ارسال فایل، ابتدا وارد یک گفتگو شو."
             }) { Text("کتابخانه") }
-            Button(onClick = { showMore = !showMore }) { Text("بیشتر") }
         }
     }
 }
