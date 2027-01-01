@@ -3,6 +3,7 @@ package digital.bahram.ziruli
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import android.net.Uri
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
@@ -90,6 +91,21 @@ class PrivacyAndReportsClient(
         }
     }
 
+
+    /** Encodes raw avatar object-key segments without changing their slash hierarchy. */
+    private fun storageObjectUrl(objectPath: String): String {
+        require(objectPath.isNotBlank() && !objectPath.startsWith("/") &&
+            !objectPath.endsWith("/") && !objectPath.contains('\\')) {
+            "مسیر تصویر در فضای ذخیره‌سازی معتبر نیست."
+        }
+        val segments = objectPath.split('/')
+        require(segments.size >= 3 && segments.all {
+            it.isNotBlank() && it != "." && it != ".." && !it.contains('\u0000')
+        }) { "کلید تصویر معتبر نیست." }
+        val encoded = segments.joinToString("/") { Uri.encode(it, "-_.~") }
+        return baseUrl.trimEnd('/') + "/storage/v1/object/ziruli-media/" + encoded
+    }
+
     fun updateOwnProfile(userId: String, fullName: String, bio: String) {
         require(fullName.trim().length in 2..80) { "نام نمایشی باید بین ۲ تا ۸۰ نویسه باشد." }
         require(bio.length <= 300) { "معرفی کوتاه حداکثر ۳۰۰ نویسه است." }
@@ -128,7 +144,7 @@ class PrivacyAndReportsClient(
         require(bytes.isNotEmpty() && bytes.size <= 5 * 1024 * 1024) { "حجم تصویر پروفایل باید حداکثر ۵ مگابایت باشد." }
         val extension = when (mimeType) { "image/png" -> "png"; "image/webp" -> "webp"; else -> "jpg" }
         val objectPath = "profiles/$userId/avatar_${System.currentTimeMillis()}.$extension"
-        val upload = request(baseUrl.trimEnd('/') + "/storage/v1/object/ziruli-media/$objectPath")
+        val upload = request(storageObjectUrl(objectPath))
             .header("Content-Type", mimeType).header("x-upsert", "false")
             .post(bytes.toRequestBody(mimeType.toMediaType())).build()
         http.newCall(upload).execute().use { response ->
@@ -148,8 +164,7 @@ class PrivacyAndReportsClient(
     fun removeOwnAvatar(userId: String, objectPath: String?) {
         val safePath = objectPath?.takeIf { it.startsWith("profiles/$userId/") }
         if (!safePath.isNullOrBlank()) {
-            val encodedPath = safePath.split("/").joinToString("/") { java.net.URLEncoder.encode(it, "UTF-8") }
-            val remove = request(baseUrl.trimEnd('/') + "/storage/v1/object/ziruli-media/$encodedPath")
+            val remove = request(storageObjectUrl(safePath))
                 .delete()
                 .build()
             http.newCall(remove).execute().use { response ->
