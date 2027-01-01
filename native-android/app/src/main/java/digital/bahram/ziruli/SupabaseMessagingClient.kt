@@ -2,6 +2,7 @@ package digital.bahram.ziruli
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import android.net.Uri
 import okhttp3.RequestBody
 import okhttp3.MediaType
 import okio.BufferedSink
@@ -106,6 +107,28 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
     private fun auth(request: Request.Builder) = request.header("apikey", publishableKey).header("Authorization", "Bearer $accessToken")
     private fun nowIsoUtc(): String = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
         .apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
+
+
+    /** Encodes raw Storage object-key segments while preserving folder hierarchy. */
+    private fun storageObjectUrl(objectPath: String, signed: Boolean = false): String {
+        require(objectPath.isNotBlank() && !objectPath.startsWith("/") &&
+            !objectPath.endsWith("/") && !objectPath.contains('\\')) {
+            "مسیر فایل در فضای ذخیره‌سازی معتبر نیست."
+        }
+        val segments = objectPath.split('/')
+        require(segments.size >= 2 && segments.all {
+            it.isNotBlank() && it != "." && it != ".." && !it.contains('\u0000')
+        }) { "ساختار کلید فایل معتبر نیست." }
+        val encoded = segments.joinToString("/") { Uri.encode(it, "-_.~") }
+        val route = if (signed) "/storage/v1/object/sign/ziruli-media/"
+            else "/storage/v1/object/ziruli-media/"
+        return baseUrl.trimEnd('/') + route + encoded
+    }
+
+    private fun requireUuid(value: String, field: String) {
+        try { UUID.fromString(value) }
+        catch (_: IllegalArgumentException) { throw IllegalArgumentException("$field معتبر نیست.") }
+    }
 
     private fun requestMessagePush(messageId: String) {
         runCatching {
@@ -363,7 +386,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         require(bytes.isNotEmpty() && bytes.size <= 5 * 1024 * 1024) { "حجم تصویر گروه باید حداکثر ۵ مگابایت باشد." }
         val extension = when (mimeType) { "image/png" -> "png"; "image/webp" -> "webp"; else -> "jpg" }
         val objectPath = "$conversationId/$userId/group_avatar_${System.currentTimeMillis()}.$extension"
-        val upload = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/storage/v1/object/ziruli-media/$objectPath"))
+        val upload = auth(Request.Builder().url(storageObjectUrl(objectPath)))
             .header("Content-Type", mimeType)
             .header("x-upsert", "false")
             .post(bytes.toRequestBody(mimeType.toMediaType()))
@@ -456,7 +479,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
 
     fun createSignedAttachmentUrl(objectPath: String): String {
         val payload = JSONObject().put("expiresIn", 3600).toString()
-        val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/storage/v1/object/sign/ziruli-media/$objectPath"))
+        val req = auth(Request.Builder().url(storageObjectUrl(objectPath, signed = true)))
             .header("Content-Type", "application/json")
             .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
@@ -524,8 +547,12 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         require(messageType != "image" || normalizedMimeType.startsWith("image/")) { "نوع فایل با پیام تصویری هماهنگ نیست." }
         require(messageType != "video" || normalizedMimeType.startsWith("video/")) { "نوع فایل با پیام ویدئویی هماهنگ نیست." }
         require(messageType !in setOf("audio", "voice") || normalizedMimeType.startsWith("audio/")) { "نوع فایل با پیام صوتی هماهنگ نیست." }
-        val safeName = fileName.substringAfterLast('/').replace(Regex("[^\\p{L}\\p{N}._-]"), "_")
-            .take(120).ifBlank { "attachment" }
+        requireUuid(conversationId, "شناسه گفتگو")
+        requireUuid(userId, "شناسه کاربر")
+        requireUuid(clientMessageId, "شناسه پیام")
+        val safeName = fileName.substringAfterLast('/').substringAfterLast('\\')
+            .replace(Regex("[^\\p{L}\\p{N}._-]"), "_")
+            .trim('.').take(100).ifBlank { "attachment" }
         val effectiveMessageType = when {
             messageType == "voice" -> "voice"
             normalizedMimeType.startsWith("image/") -> "image"
@@ -539,7 +566,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         var messageCreated = false
         try {
             val uploadBody = ProgressRequestBody(bytes, normalizedMimeType.toMediaType(), onProgress, shouldCancel)
-            val upload = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/storage/v1/object/ziruli-media/$objectPath"))
+            val upload = auth(Request.Builder().url(storageObjectUrl(objectPath)))
                 .header("Content-Type", normalizedMimeType)
                 .header("x-upsert", "true")
                 .post(uploadBody).build()
@@ -616,7 +643,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
                 }
             }
             if (uploaded) runCatching {
-                http.newCall(auth(Request.Builder().url(baseUrl.trimEnd('/') + "/storage/v1/object/ziruli-media/$objectPath")).delete().build())
+                http.newCall(auth(Request.Builder().url(storageObjectUrl(objectPath))).delete().build())
                     .execute().use { }
             }
             throw error
@@ -690,7 +717,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             val originalName = originalPath.substringAfterLast('/').takeLast(100)
             val newPath = "$targetConversationId/$userId/${System.currentTimeMillis()}_forward_$originalName"
             val mimeType = metadata.optString("mime_type", "application/octet-stream")
-            val upload = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/storage/v1/object/ziruli-media/$newPath"))
+            val upload = auth(Request.Builder().url(storageObjectUrl(newPath)))
                 .header("Content-Type", mimeType)
                 .header("x-upsert", "false")
                 .post(bytes.toRequestBody(mimeType.toMediaType()))
