@@ -1105,12 +1105,15 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
             text = { Column {
                 if (adminReports.isEmpty()) Text("گزارش بازی برای بررسی وجود ندارد.", color = Color(0xFF667781))
                 adminReports.forEach { report ->
+                    Text("گزارش‌دهنده: ${report.reporterName}", color = Color(0xFF667781))
+                    report.reportedUserName?.let { Text("گزارش‌شده: $it", color = Color(0xFF667781)) }
                     Text(report.reason, color = Color(0xFF111B21))
                     Text("وضعیت: ${report.status} · ${report.createdAt}", color = Color(0xFF667781))
+                    report.adminNote?.let { Text("یادداشت مدیر: $it", color = Color(0xFF128C7E)) }
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         TextButton(onClick = { scope.launch { try { withContext(Dispatchers.IO) { privacyClient.reviewAdminReport(report.id, "reviewing") }; adminReports = adminReports.filterNot { it.id == report.id }; status = "گزارش بررسی شد." } catch (e: Exception) { status = e.message ?: "تغییر وضعیت گزارش ناموفق بود." } } }) { Text("در حال بررسی") }
                         TextButton(onClick = { scope.launch { try { withContext(Dispatchers.IO) { privacyClient.reviewAdminReport(report.id, "closed") }; adminReports = adminReports.filterNot { it.id == report.id }; status = "اقدام روی گزارش ثبت شد." } catch (e: Exception) { status = e.message ?: "ثبت اقدام ناموفق بود." } } }) { Text("بستن گزارش") }
-                        TextButton(onClick = { scope.launch { try { withContext(Dispatchers.IO) { privacyClient.reviewAdminReport(report.id, "closed") }; adminReports = adminReports.filterNot { it.id == report.id }; status = "گزارش رد شد." } catch (e: Exception) { status = e.message ?: "رد گزارش ناموفق بود." } } }) { Text("رد") }
+                        TextButton(onClick = { scope.launch { try { withContext(Dispatchers.IO) { privacyClient.reviewAdminReport(report.id, "rejected") }; adminReports = adminReports.filterNot { it.id == report.id }; status = "گزارش رد شد." } catch (e: Exception) { status = e.message ?: "رد گزارش ناموفق بود." } } }) { Text("رد") }
                     }
                     Divider(color = Color(0xFFE9EDEF))
                 }
