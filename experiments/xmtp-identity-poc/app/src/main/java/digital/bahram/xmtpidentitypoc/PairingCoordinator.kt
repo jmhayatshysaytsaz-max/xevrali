@@ -81,18 +81,16 @@ internal class PairingCoordinator(
                 false,
             )
             val signatureText = request.signatureText()
-            val existingSignature = ownerSigner.sign(SigningRequest(signatureText))
-            require(existingSignature is Signature.Ecdsa) {
-                "This proof of concept currently supports ECDSA identities only."
-            }
-            request.addSignature(existingSignature)
 
+            // The authorized inbox client creates this request. The joining
+            // identity supplies the additional account signature on Phone B.
+            // Do not separately sign this request with the current signer:
+            // XMTP 8 rejects that as an unknown signer for this association.
             val challenge = JSONObject()
                 .put("backendId", backendId)
                 .put("inboxId", inboxId)
                 .put("newIdentity", newIdentity)
                 .put("signatureText", signatureText)
-                .put("existingMemberSignatureHex", existingSignature.value.toHex())
 
             val response = httpJson(
                 method = "POST",
@@ -170,7 +168,7 @@ internal class PairingCoordinator(
         val submission = JSONObject()
             .put("requestDigest", response.getString("requestDigest"))
             .put("signerIdentity", identity)
-            .put("signatureHex", signature.value.toHex())
+            .put("signatureHex", signature.v1.toHex())
 
         httpJson(
             method = "POST",
@@ -338,7 +336,6 @@ internal class PairingCoordinator(
             .put(challenge.getString("inboxId"))
             .put(challenge.getString("newIdentity").lowercase())
             .put(challenge.getString("signatureText"))
-            .put(challenge.getString("existingMemberSignatureHex").lowercase())
         return MessageDigest.getInstance("SHA-256")
             .digest(fields.toString().encodeToByteArray())
             .toHex()
