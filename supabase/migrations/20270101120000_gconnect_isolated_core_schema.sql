@@ -987,3 +987,12 @@ language sql stable security invoker set search_path=public,auth,pg_temp as $$
 $$;
 revoke all on function public.gconnect_list_inbox() from public,anon;
 grant execute on function public.gconnect_list_inbox() to authenticated;
+
+ 
+-- Only the two actual call participants may change call signaling state.
+-- Being a member of the surrounding conversation is not sufficient.
+drop policy if exists "gconnect calls participant update" on public.gconnect_calls;
+create policy "gconnect calls participant update" on public.gconnect_calls
+for update to authenticated
+using(caller_id=(select auth.uid()) or callee_id=(select auth.uid()))
+with check(caller_id=(select auth.uid()) or callee_id=(select auth.uid()));
