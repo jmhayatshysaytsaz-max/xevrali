@@ -1400,11 +1400,11 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                 },
                 onVideo = { beginOutgoingCall("video") },
                 onMenu = { showChatMenu = true },
-                callsEnabled = if (selected!!.kind == "group") {
-                    selected!!.groupAllowGroupCalls &&
+                callsEnabled = when (selected!!.kind) {
+                    "group" -> selected!!.groupAllowGroupCalls &&
                         activeCallCoordinator == null && activeGroupCallCoordinator == null
-                } else {
-                    activeCallCoordinator == null && activeGroupCallCoordinator == null
+                    "direct" -> activeCallCoordinator == null && activeGroupCallCoordinator == null
+                    else -> false
                 },
                 avatarUrl = selectedPeerAvatarUrl ?: conversationAvatarUrls[selected!!.id],
                 onProfile = {
