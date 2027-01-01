@@ -465,14 +465,9 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
                 objectPath.startsWith("$conversationId/") &&
                     objectPath.substringAfterLast('/').startsWith("group_avatar_")
             ) { "کلید تصویر این گروه معتبر نیست." }
-            val delete = auth(Request.Builder().url(storageObjectUrl(objectPath))).delete().build()
-            http.newCall(delete).execute().use { response ->
-                val raw = response.body?.string().orEmpty()
-                check(response.isSuccessful || response.code == 404) {
-                    "حذف تصویر گروه از فضای ذخیره‌سازی ناموفق بود (${response.code}). $raw"
-                }
-            }
         }
+        // Remove the database reference first. A later Storage cleanup failure must
+        // never leave a conversation pointing to a deleted image object.
         val payload = JSONObject().put("avatar_path", JSONObject.NULL).put("updated_at", nowIsoUtc())
         val update = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/conversations?id=eq.$conversationId"))
             .header("Content-Type", "application/json")
@@ -482,6 +477,12 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         http.newCall(update).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             check(response.isSuccessful) { "حذف تصویر از اطلاعات گروه ناموفق بود (${response.code}). $raw" }
+        }
+        objectPath?.takeIf { it.isNotBlank() }?.let { oldPath ->
+            runCatching {
+                val delete = auth(Request.Builder().url(storageObjectUrl(oldPath))).delete().build()
+                http.newCall(delete).execute().use { response -> response.close() }
+            }
         }
     }
 
