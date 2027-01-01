@@ -600,3 +600,13 @@ for update to authenticated using(exists(
 grant select,insert,update,delete on public.gconnect_conversation_preferences to authenticated;
 grant select,insert,update on public.gconnect_member_restrictions to authenticated;
 grant select on public.gconnect_conversation_invites to authenticated;
+
+
+-- Enable realtime changes for GConnect messages without changing legacy tables.
+do $$
+begin
+ if exists(select 1 from pg_publication where pubname='supabase_realtime')
+    and not exists(select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename='gconnect_messages') then
+   alter publication supabase_realtime add table public.gconnect_messages;
+ end if;
+end $$;
