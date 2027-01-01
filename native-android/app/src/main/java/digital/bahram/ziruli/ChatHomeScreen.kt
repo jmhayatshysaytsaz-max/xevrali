@@ -234,6 +234,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
     var pendingAttachments by remember(userId) { mutableStateOf(offlineAttachmentQueue.load()) }
     var attachmentUploadProgress by remember { mutableStateOf<Float?>(null) }
     var attachmentUploadName by remember { mutableStateOf("") }
+    var attachmentTransferTitle by remember { mutableStateOf("در حال ارسال فایل") }
     var cancelAttachmentUpload by remember { mutableStateOf(false) }
     var internetAvailable by remember { mutableStateOf(false) }
     var privacySettings by remember { mutableStateOf(ZiruliPrivacySettings()) }
@@ -318,6 +319,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
             return
         }
         attachmentUploadName = normalizedName
+        attachmentTransferTitle = "در حال ارسال فایل"
         cancelAttachmentUpload = false
         attachmentUploadProgress = 0f
         try {
@@ -506,14 +508,40 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
         val item = savingAttachment
         if (uri != null && item?.attachmentPath != null) scope.launch {
             try {
-                val bytes = withContext(Dispatchers.IO) { client.downloadAttachmentBytes(item.attachmentPath) }
-                withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: throw IllegalStateException("ذخیره فایل در حافظه ممکن نشد.") }
+                attachmentTransferTitle = "در حال دریافت فایل"
+                attachmentUploadName = item.body
+                cancelAttachmentUpload = false
+                attachmentUploadProgress = 0f
+                val bytes = withContext(Dispatchers.IO) {
+                    client.downloadAttachmentBytes(
+                        item.attachmentPath,
+                        onProgress = { received, total ->
+                            Handler(Looper.getMainLooper()).post {
+                                if (!cancelAttachmentUpload) {
+                                    attachmentUploadProgress = if (total > 0) (received.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
+                                }
+                            }
+                        },
+                        shouldCancel = { cancelAttachmentUpload }
+                    )
+                }
+                if (cancelAttachmentUpload) throw java.io.InterruptedIOException("دریافت فایل لغو شد.")
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                        ?: throw IllegalStateException("ذخیره فایل در حافظه ممکن نشد.")
+                }
                 runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
                 val conversationId = savingConversationId ?: selected?.id ?: ""
                 if (conversationId.isNotBlank()) { downloadRegistry.record(DownloadedZiruliAttachment(uri.toString(), conversationId, item.body, bytes.size.toLong())); downloadedAttachments = downloadRegistry.load() }
                 status = "فایل در محل انتخاب‌شده ذخیره شد."
-            } catch (e: Exception) { status = e.message ?: "ذخیره فایل ناموفق بود." }
-            finally { savingAttachment = null }
+            } catch (e: Exception) {
+                status = if (cancelAttachmentUpload) "دریافت فایل به درخواست تو لغو شد." else (e.message ?: "ذخیره فایل ناموفق بود.")
+            } finally {
+                attachmentUploadProgress = null
+                attachmentUploadName = ""
+                cancelAttachmentUpload = false
+                savingAttachment = null
+            }
         } else savingAttachment = null
     }
 
@@ -1802,7 +1830,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
         )
         if (attachmentUploadProgress != null) AlertDialog(
             onDismissRequest = { cancelAttachmentUpload = true },
-            title = { Text("در حال ارسال فایل") },
+            title = { Text(attachmentTransferTitle) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(attachmentUploadName, color = Color.White)
@@ -1811,7 +1839,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                 }
             },
             confirmButton = {
-                TextButton(onClick = { cancelAttachmentUpload = true }) { Text("لغو ارسال") }
+                TextButton(onClick = { cancelAttachmentUpload = true }) { Text("لغو انتقال") }
             }
         )
         if (showStorageManager) AlertDialog(onDismissRequest = { showStorageManager = false }, title = { Text("مدیریت حافظه") }, text = { Column {
