@@ -3,12 +3,10 @@ name: GConnect Android Validation
 on:
   push:
     branches:
-      - feature/ziruli-complete-v1
       - gconnect-foundation
   pull_request:
     branches:
       - main
-      - feature/ziruli-complete-v1
       - gconnect-foundation
   workflow_dispatch:
 
