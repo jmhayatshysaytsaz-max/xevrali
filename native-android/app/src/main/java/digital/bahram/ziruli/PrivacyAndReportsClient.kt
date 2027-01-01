@@ -110,17 +110,7 @@ class PrivacyAndReportsClient(
 
 
 
-    fun isAdmin(): Boolean {
-        val req = request(baseUrl.trimEnd('/') + "/rest/v1/rpc/ziruli_is_admin")
-            .header("Content-Type", "application/json")
-            .post("{}".toRequestBody("application/json; charset=utf-8".toMediaType()))
-            .build()
-        http.newCall(req).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "بررسی دسترسی مدیریتی ناموفق بود (${response.code}). $raw" }
-            return raw.trim().equals("true", ignoreCase = true)
-        }
-    }
+    fun isAdmin():Boolean = false
 
     data class AdminReport(
         val id: String, val reporterId: String, val reportedUserId: String?,
@@ -128,40 +118,10 @@ class PrivacyAndReportsClient(
         val status: String, val createdAt: String, val adminNote: String?
     )
 
-    fun loadAdminReports(status: String = "open", limit: Int = 50): List<AdminReport> {
-        require(status in setOf("open", "reviewing", "closed", "all"))
-        val payload = JSONObject().put("p_status", status).put("p_limit", limit.coerceIn(1, 200))
-        val req = request(baseUrl.trimEnd('/') + "/rest/v1/rpc/ziruli_admin_list_reports")
-            .header("Content-Type", "application/json")
-            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
-        http.newCall(req).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "دریافت صف بررسی گزارش‌ها ناموفق بود (${response.code}). $raw" }
-            val rows = JSONArray(raw)
-            return (0 until rows.length()).mapNotNull { i ->
-                val row = rows.optJSONObject(i) ?: return@mapNotNull null
-                AdminReport(row.optString("id"), row.optString("reporter_id"),
-                    row.optString("reported_user_id").takeIf { it.isNotBlank() && it != "null" },
-                    row.optString("conversation_id").takeIf { it.isNotBlank() && it != "null" },
-                    row.optString("message_id").takeIf { it.isNotBlank() && it != "null" },
-                    row.optString("reason"), row.optString("status"), row.optString("created_at"),
-                    row.optString("admin_note").takeIf { it.isNotBlank() && it != "null" })
-            }
-        }
-    }
+    fun loadAdminReports(status:String="open",limit:Int=50):List<AdminReport> = emptyList()
 
-    fun reviewAdminReport(reportId: String, status: String, note: String? = null) {
-        require(status in setOf("open", "reviewing", "closed"))
-        val payload = JSONObject().put("p_report_id", reportId).put("p_status", status)
-        note?.let { payload.put("p_admin_note", it.take(1000)) }
-        val req = request(baseUrl.trimEnd('/') + "/rest/v1/rpc/ziruli_admin_review_report")
-            .header("Content-Type", "application/json")
-            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
-        http.newCall(req).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "به‌روزرسانی گزارش ناموفق بود (${response.code}). $raw" }
-            check(raw.trim() == "true") { "گزارش موردنظر پیدا نشد." }
-        }
+    fun reviewAdminReport(reportId:String,status:String,note:String?=null) {
+        throw IllegalStateException("پنل مدیریت گزارش‌ها تا زمان پیاده‌سازی نقش مدیر مستقل در GConnect غیرفعال است.")
     }
 
     fun unblockUser(blockerUserId:String,blockedUserId:String) {
