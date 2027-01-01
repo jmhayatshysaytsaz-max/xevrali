@@ -38,7 +38,7 @@ class ZiruliFirebaseMessagingService : FirebaseMessagingService() {
         super.onMessageReceived(message)
         val data = message.data
         val isCall = data["kind"] == "call"
-        val title = data["title"]?.takeIf { it.isNotBlank() } ?: "زیورالی"
+        val title = data["title"]?.takeIf { it.isNotBlank() } ?: "GConnect Messenger"
         val body = data["body"]?.takeIf { it.isNotBlank() } ?: "پیام جدید دریافت کردید"
         val conversationId = data["conversation_id"].orEmpty()
         val messageId = data["message_id"].orEmpty()
@@ -46,10 +46,10 @@ class ZiruliFirebaseMessagingService : FirebaseMessagingService() {
         val callType = data["call_type"].orEmpty()
         val manager = getSystemService(NotificationManager::class.java)
         val showOnLockScreen = data["lock_screen_notifications"] != "false"
-        val channelId = if (showOnLockScreen) "ziruli_messages_private" else "ziruli_messages_hidden"
+        val channelId = if (showOnLockScreen) "gconnect_messages_private" else "gconnect_messages_hidden"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(channelId, "پیام‌های زیورالی", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "اعلان پیام‌های جدید و تماس‌ها"
+            val channel = NotificationChannel(channelId, "اعلان‌های GConnect", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "اعلان پیام‌ها و تماس‌های GConnect"
                 lockscreenVisibility = if (showOnLockScreen) android.app.Notification.VISIBILITY_PRIVATE else android.app.Notification.VISIBILITY_SECRET
                 enableVibration(true)
             }
