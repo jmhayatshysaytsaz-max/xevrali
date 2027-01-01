@@ -64,6 +64,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
     var globalSearchResults by remember { mutableStateOf<List<ZiruliSearchResult>>(emptyList()) }
     var globalSearchBusy by remember { mutableStateOf(false) }
     var messageSearch by remember { mutableStateOf("") }
+    var showMessageSearch by remember { mutableStateOf(false) }
     var editingMessageId by remember { mutableStateOf<String?>(null) }
     var editDraft by remember { mutableStateOf("") }
     var replyingTo by remember { mutableStateOf<ZiruliMessage?>(null) }
@@ -470,11 +471,10 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
     }
 
     Column(Modifier.fillMaxSize().background(when (chatTheme) { "emerald" -> Color(0xFF071D17); "midnight" -> Color(0xFF0B1422); "wood" -> Color(0xFF21170F); "ocean" -> Color(0xFF071923); else -> Color(0xFF080B0A) }).padding(16.dp)) {
-        Row(Modifier.fillMaxWidth().background(Color(0xFF101A16)).padding(horizontal = 16.dp, vertical = 14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("ZIRULI", color = Color(0xFF00B887), style = MaterialTheme.typography.titleLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (selected == null) {
+            Row(Modifier.fillMaxWidth().background(Color(0xFF101A16)).padding(horizontal = 16.dp, vertical = 14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("ZIRULI", color = Color(0xFF00B887), style = MaterialTheme.typography.titleLarge)
                 Button(onClick = { showMore = !showMore }) { Text("بیشتر") }
-                Button(onClick = onSignOut) { Text("خروج") }
             }
         }
         if (showMore) {
@@ -573,6 +573,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                     }
                 }
                 Button(onClick = { showPasswordDialog = true }) { Text("تغییر رمز عبور") }
+                Button(onClick = { showMore = false; onSignOut() }) { Text("خروج از حساب کاربری") }
                 Button(onClick = { showAbout = true }) { Text("درباره زیورالی") }
                 Button(onClick = { showStorageManager = true; downloadedAttachments = downloadRegistry.load() }) { Text("مدیریت حافظه") }
                 Button(onClick = { showMore = false }) { Text("بستن") }
@@ -613,9 +614,6 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                 Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                TextButton(onClick = { refreshConversations() }, enabled = !busy) {
-                    Text(if (busy) "در حال به‌روزرسانی…" else "به‌روزرسانی", color = Color(0xFF42D6A7))
-                }
                 TextButton(onClick = { showJoinGroupDialog = true }) {
                     Text("پیوستن با کد دعوت", color = Color(0xFF42D6A7))
                 }
@@ -802,6 +800,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                     expanded = showChatMenu,
                     onDismiss = { showChatMenu = false },
                     onPage = { conversationPage = it },
+                    onSearchMessages = { showMessageSearch = !showMessageSearch; messageSearch = "" },
                     onFavorite = { scope.launch { try { withContext(Dispatchers.IO) { client.setConversationPreference(selected!!.id, userId, favorite = true) }; status = "گفت‌وگو به فهرست اضافه شد." } catch (e: Exception) { status = e.message ?: "عملیات ناموفق بود" } } },
                     onMute = { scope.launch { try { withContext(Dispatchers.IO) { client.setConversationPreference(selected!!.id, userId, muted = true) }; status = "اعلان‌های گفتگو بی‌صدا شد." } catch (e: Exception) { status = e.message ?: "عملیات ناموفق بود" } } },
                     onClear = { clearChatConfirm = true },
@@ -830,14 +829,16 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                     onThemeChanged = { chatTheme = it }
                 )
             } else {
-            Button(onClick = { refreshMessages(selected!!) }) { Text("تازه‌سازی پیام‌ها") }
-            OutlinedTextField(
-                value = messageSearch,
-                onValueChange = { messageSearch = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("جست‌وجو در پیام‌های این گفتگو") },
-                singleLine = true
-            )
+            if (showMessageSearch) {
+                OutlinedTextField(
+                    value = messageSearch,
+                    onValueChange = { messageSearch = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("جست‌وجو در پیام‌های این گفتگو") },
+                    singleLine = true,
+                    trailingIcon = { TextButton(onClick = { showMessageSearch = false; messageSearch = "" }) { Text("بستن") } }
+                )
+            }
             if (selected!!.kind == "group" || selected!!.kind == "channel") {
                 Button(onClick = {
                     val groupId = selected!!.id
@@ -1113,7 +1114,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
             )
         }
         if (status.isNotBlank()) Text(status, color = Color(0xFFB9E8D6), modifier = Modifier.padding(top = 8.dp))
-        Row(
+        if (selected == null) Row(
             Modifier.fillMaxWidth().background(Color(0xFF101A16)).padding(horizontal = 6.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
