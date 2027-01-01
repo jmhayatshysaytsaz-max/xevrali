@@ -547,7 +547,6 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             .put("message_text", text)
             .put("request_nonce", clientMessageId)
             .put("reply_message", replyToId ?: JSONObject.NULL))
-        requestMessagePush(clientMessageId)
     }
 
     fun loadConversationMembers(conversationId: String): List<ZiruliProfile> {
