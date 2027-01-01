@@ -18,6 +18,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -86,6 +88,9 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
     var showAbout by remember { mutableStateOf(false) }
     var savingAttachment by remember { mutableStateOf<ZiruliMessage?>(null) }
     var targetUserId by remember { mutableStateOf("") }
+    var searchedUserProfile by remember { mutableStateOf<ZiruliProfile?>(null) }
+    var searchedUserConversation by remember { mutableStateOf<ZiruliConversation?>(null) }
+    var searchedPublicCode by remember { mutableStateOf("") }
     var groupTitle by remember { mutableStateOf("") }
     var inviteCode by remember { mutableStateOf("") }
     var myPublicCode by remember { mutableStateOf("") }
@@ -486,13 +491,22 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
     Column(Modifier.fillMaxSize().background(when (chatTheme) { "emerald" -> Color(0xFF071D17); "midnight" -> Color(0xFF0B1422); "wood" -> Color(0xFF21170F); "ocean" -> Color(0xFF071923); else -> Color(0xFF080B0A) }).statusBarsPadding().then(if (selected != null) Modifier.navigationBarsPadding().imePadding() else Modifier).padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 0.dp)) {
         Column(Modifier.fillMaxWidth().weight(1f)) {
         if (selected == null) {
-            Row(Modifier.fillMaxWidth().background(Color(0xFF101A16)).padding(horizontal = 16.dp, vertical = 14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(Modifier.fillMaxWidth().background(Color(0xFF101A16)).padding(horizontal = 16.dp, vertical = 14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Text("ZIRULI", color = Color(0xFF00B887), style = MaterialTheme.typography.titleLarge)
-                Button(onClick = { showMore = !showMore }) { Text("بیشتر") }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    TextButton(onClick = {
+                        targetUserId = ""
+                        searchedUserProfile = null
+                        searchedUserConversation = null
+                        searchedPublicCode = ""
+                        showNewChatDialog = true
+                    }) { Text("جستجوی کاربر", color = Color(0xFF42D6A7)) }
+                    Button(onClick = { showMore = !showMore }) { Text("بیشتر") }
+                }
             }
         }
-        if (showMore) {
-            Column(Modifier.fillMaxWidth().background(Color(0xFF101A16)).padding(12.dp)) {
+        if (showMore && selected == null) {
+            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).background(Color(0xFF101A16)).padding(12.dp)) {
                 Text("شناسه کاربری من", color = Color(0xFF9FE3C8))
                 Text(if (myPublicCode.isBlank()) "در حال دریافت شناسه…" else myPublicCode, color = Color.White, style = MaterialTheme.typography.headlineSmall)
                 Text("برای شروع گفت‌وگوی خصوصی، شناسه ۸ رقمی مخاطب را وارد کن.", color = Color.LightGray)
@@ -516,6 +530,71 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                     }
                 }
 
+            if (showMore) {
+            OutlinedTextField(
+                value = globalSearchQuery,
+                onValueChange = { globalSearchQuery = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("جست‌وجو در پیام‌ها، مخاطبان، گروه‌ها و فایل‌ها") },
+                singleLine = true,
+                shape = RoundedCornerShape(18.dp)
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(
+                    onClick = {
+                        val query = globalSearchQuery.trim()
+                        if (query.length >= 2) scope.launch {
+                            globalSearchBusy = true
+                            try {
+                                globalSearchResults = withContext(Dispatchers.IO) { client.searchAccount(userId, query) }
+                                status = if (globalSearchResults.isEmpty()) "نتیجه‌ای برای این جست‌وجو پیدا نشد." else "${globalSearchResults.size} نتیجه پیدا شد."
+                            } catch (e: Exception) {
+                                status = e.message ?: "جست‌وجو ناموفق بود."
+                                globalSearchResults = emptyList()
+                            } finally { globalSearchBusy = false }
+                        }
+                    },
+                    enabled = !globalSearchBusy && globalSearchQuery.trim().length >= 2
+                ) { Text(if (globalSearchBusy) "در حال جست‌وجو…" else "جست‌وجو", color = Color(0xFF42D6A7)) }
+                TextButton(onClick = { globalSearchQuery = ""; globalSearchResults = emptyList() }) {
+                    Text("پاک‌کردن", color = Color(0xFF91A69D))
+                }
+            }
+            if (globalSearchResults.isNotEmpty()) {
+                Text("نتایج جست‌وجو", color = Color(0xFF42D6A7), style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+                globalSearchResults.forEach { result ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable {
+                            scope.launch {
+                                try {
+                                    val targetId = if (result.conversationId.isNotBlank()) result.conversationId
+                                        else result.profileId?.let { profileId -> withContext(Dispatchers.IO) { client.createDirectConversation(profileId) } }
+                                            ?: throw IllegalStateException("گفت‌وگوی مقصد پیدا نشد.")
+                                    val refreshed = withContext(Dispatchers.IO) { client.loadConversations(userId) }
+                                    conversations = refreshed
+                                    val target = refreshed.firstOrNull { it.id == targetId }
+                                        ?: throw IllegalStateException("گفت‌وگو در فهرست حساب پیدا نشد.")
+                                    selected = target
+                                    conversationPage = ""
+                                    messageSearch = ""
+                                    refreshMessages(target)
+                                } catch (e: Exception) { status = e.message ?: "بازکردن نتیجه جست‌وجو ناموفق بود." }
+                            }
+                        }.padding(vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                    ) {
+                        Text(when (result.kind) { "person" -> "👤"; "group" -> "👥"; "file" -> "📎"; else -> "💬" })
+                        Column(Modifier.weight(1f)) {
+                            Text(result.title, color = Color.White, maxLines = 1)
+                            Text(result.detail, color = Color(0xFF91A69D), style = MaterialTheme.typography.labelSmall, maxLines = 2)
+                        }
+                    }
+                    Divider(color = Color(0xFF23342D))
+                }
+            }
+            }
                 Text("حساب کاربری", color = Color(0xFF9FE3C8), modifier = Modifier.padding(top = 12.dp))
                 OutlinedTextField(value = profileFullName, onValueChange = { profileFullName = it }, modifier = Modifier.fillMaxWidth(), label = { Text("نام نمایشی") }, singleLine = true)
                 OutlinedTextField(value = profileBio, onValueChange = { profileBio = it }, modifier = Modifier.fillMaxWidth(), label = { Text("معرفی کوتاه") }, minLines = 2)
@@ -613,6 +692,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
             }
         }
         if (selected == null) {
+            if (!showMore) {
             Row(
                 Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 14.dp),
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
@@ -623,71 +703,6 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                     Text("پیام‌ها و گروه‌های تو", color = Color(0xFF91A69D), style = MaterialTheme.typography.bodySmall)
                 }
                 Text(" ", color = Color.Transparent)
-            }
-            if (showMore) {
-            OutlinedTextField(
-                value = globalSearchQuery,
-                onValueChange = { globalSearchQuery = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("جست‌وجو در پیام‌ها، مخاطبان، گروه‌ها و فایل‌ها") },
-                singleLine = true,
-                shape = RoundedCornerShape(18.dp)
-            )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(
-                    onClick = {
-                        val query = globalSearchQuery.trim()
-                        if (query.length >= 2) scope.launch {
-                            globalSearchBusy = true
-                            try {
-                                globalSearchResults = withContext(Dispatchers.IO) { client.searchAccount(userId, query) }
-                                status = if (globalSearchResults.isEmpty()) "نتیجه‌ای برای این جست‌وجو پیدا نشد." else "${globalSearchResults.size} نتیجه پیدا شد."
-                            } catch (e: Exception) {
-                                status = e.message ?: "جست‌وجو ناموفق بود."
-                                globalSearchResults = emptyList()
-                            } finally { globalSearchBusy = false }
-                        }
-                    },
-                    enabled = !globalSearchBusy && globalSearchQuery.trim().length >= 2
-                ) { Text(if (globalSearchBusy) "در حال جست‌وجو…" else "جست‌وجو", color = Color(0xFF42D6A7)) }
-                TextButton(onClick = { globalSearchQuery = ""; globalSearchResults = emptyList() }) {
-                    Text("پاک‌کردن", color = Color(0xFF91A69D))
-                }
-            }
-            if (globalSearchResults.isNotEmpty()) {
-                Text("نتایج جست‌وجو", color = Color(0xFF42D6A7), style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
-                globalSearchResults.forEach { result ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable {
-                            scope.launch {
-                                try {
-                                    val targetId = if (result.conversationId.isNotBlank()) result.conversationId
-                                        else result.profileId?.let { profileId -> withContext(Dispatchers.IO) { client.createDirectConversation(profileId) } }
-                                            ?: throw IllegalStateException("گفت‌وگوی مقصد پیدا نشد.")
-                                    val refreshed = withContext(Dispatchers.IO) { client.loadConversations(userId) }
-                                    conversations = refreshed
-                                    val target = refreshed.firstOrNull { it.id == targetId }
-                                        ?: throw IllegalStateException("گفت‌وگو در فهرست حساب پیدا نشد.")
-                                    selected = target
-                                    conversationPage = ""
-                                    messageSearch = ""
-                                    refreshMessages(target)
-                                } catch (e: Exception) { status = e.message ?: "بازکردن نتیجه جست‌وجو ناموفق بود." }
-                            }
-                        }.padding(vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                    ) {
-                        Text(when (result.kind) { "person" -> "👤"; "group" -> "👥"; "file" -> "📎"; else -> "💬" })
-                        Column(Modifier.weight(1f)) {
-                            Text(result.title, color = Color.White, maxLines = 1)
-                            Text(result.detail, color = Color(0xFF91A69D), style = MaterialTheme.typography.labelSmall, maxLines = 2)
-                        }
-                    }
-                    Divider(color = Color(0xFF23342D))
-                }
-            }
             }
             Text("همه گفت‌وگوها", color = Color(0xFF9FE3C8), style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
@@ -741,25 +756,97 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                     }
                 }
             }
+            }
             if (showNewChatDialog) AlertDialog(
-                onDismissRequest = { showNewChatDialog = false; targetUserId = "" },
-                title = { Text("گفت‌وگوی خصوصی جدید") },
-                text = { OutlinedTextField(value = targetUserId, onValueChange = { targetUserId = it.filter(Char::isDigit).take(8) },
-                    label = { Text("شناسه ۸ رقمی کاربر") }, singleLine = true) },
-                confirmButton = { TextButton(enabled = targetUserId.length == 8 && !busy, onClick = {
-                    val target = targetUserId
+                onDismissRequest = {
                     showNewChatDialog = false
-                    scope.launch {
-                        busy = true
-                        try {
-                            withContext(Dispatchers.IO) { client.createDirectConversationByPublicCode(target) }
-                            targetUserId = ""
-                            refreshConversations()
-                        } catch (e: Exception) { status = e.message ?: "ساخت گفت‌وگو ناموفق بود." }
-                        finally { busy = false }
+                    targetUserId = ""
+                    searchedUserProfile = null
+                    searchedUserConversation = null
+                    searchedPublicCode = ""
+                },
+                title = { Text("جستجوی کاربر با شناسه") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = targetUserId,
+                            onValueChange = {
+                                targetUserId = it.filter(Char::isDigit).take(8)
+                                searchedUserProfile = null
+                                searchedUserConversation = null
+                                searchedPublicCode = ""
+                            },
+                            label = { Text("شناسه ۸ رقمی کاربر") },
+                            singleLine = true
+                        )
+                        if (searchedUserProfile != null && searchedPublicCode == targetUserId) {
+                            Surface(color = Color(0xFF102D23), shape = RoundedCornerShape(14.dp)) {
+                                Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                                    Text("کاربر پیدا شد", color = Color(0xFF42D6A7), style = MaterialTheme.typography.labelMedium)
+                                    Text(searchedUserProfile!!.fullName.ifBlank { "کاربر زیورالی" }, color = Color.White, style = MaterialTheme.typography.titleMedium)
+                                    Text(if (searchedUserProfile!!.handle.isBlank()) "شناسه: $searchedPublicCode" else "@" + searchedUserProfile!!.handle, color = Color(0xFF9FE3C8))
+                                    Text("شناسه کاربر: $searchedPublicCode", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        } else if (searchedPublicCode == targetUserId && targetUserId.length == 8) {
+                            Text("کاربری با این شناسه پیدا نشد.", color = Color(0xFFFFC078))
+                        }
                     }
-                }) { Text("شروع گفت‌وگو") } },
-                dismissButton = { TextButton(onClick = { showNewChatDialog = false; targetUserId = "" }) { Text("انصراف") } }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = !busy && (searchedUserProfile != null && searchedUserConversation != null || targetUserId.length == 8),
+                        onClick = {
+                            val foundConversation = searchedUserConversation
+                            if (foundConversation != null && searchedPublicCode == targetUserId) {
+                                showNewChatDialog = false
+                                targetUserId = ""
+                                searchedUserProfile = null
+                                searchedUserConversation = null
+                                searchedPublicCode = ""
+                                selected = foundConversation
+                                conversationPage = ""
+                                refreshMessages(foundConversation)
+                            } else {
+                                val code = targetUserId
+                                scope.launch {
+                                    busy = true
+                                    searchedPublicCode = ""
+                                    searchedUserProfile = null
+                                    searchedUserConversation = null
+                                    try {
+                                        val conversationId = withContext(Dispatchers.IO) { client.createDirectConversationByPublicCode(code) }
+                                        val refreshed = withContext(Dispatchers.IO) { client.loadConversations(userId) }
+                                        val conversation = refreshed.firstOrNull { it.id == conversationId }
+                                            ?: throw IllegalStateException("گفت‌وگوی کاربر پیدا شد اما در فهرست گفتگوها قابل بارگذاری نیست.")
+                                        val profile = withContext(Dispatchers.IO) {
+                                            client.loadConversationMembers(conversationId).firstOrNull { it.id != userId }
+                                        } ?: throw IllegalStateException("حساب کاربر پیدا شد، اما اطلاعات نمایشی آن دریافت نشد.")
+                                        conversations = refreshed
+                                        searchedUserProfile = profile
+                                        searchedUserConversation = conversation
+                                        searchedPublicCode = code
+                                        status = "کاربر با موفقیت پیدا شد."
+                                    } catch (e: Exception) {
+                                        searchedPublicCode = code
+                                        status = e.message ?: "جستجوی کاربر ناموفق بود."
+                                    } finally {
+                                        busy = false
+                                    }
+                                }
+                            }
+                        }
+                    ) { Text(if (searchedUserProfile != null && searchedUserConversation != null && searchedPublicCode == targetUserId) "شروع گفتگو" else if (busy) "در حال جستجو…" else "جستجو") }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        showNewChatDialog = false
+                        targetUserId = ""
+                        searchedUserProfile = null
+                        searchedUserConversation = null
+                        searchedPublicCode = ""
+                    }) { Text("بستن") }
+                }
             )
             if (showCreateGroupDialog) AlertDialog(
                 onDismissRequest = { showCreateGroupDialog = false; groupTitle = "" },
@@ -861,40 +948,73 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                             val referencedMessage = messages.firstOrNull { it.id == replyId }
                             Text("در پاسخ به: " + (referencedMessage?.body ?: "پیام قبلی"), color = Color(0xFF8FD7B9), style = MaterialTheme.typography.labelSmall, maxLines = 1)
                         }
+                        val mimeType = message.attachmentMimeType.orEmpty().lowercase()
+                        val mediaKind = when {
+                            message.attachmentPath.isNullOrBlank() -> "text"
+                            message.messageType == "voice" -> "voice"
+                            message.messageType == "video" || mimeType.startsWith("video/") -> "video"
+                            message.messageType == "image" || mimeType.startsWith("image/") -> "image"
+                            message.messageType == "audio" || mimeType.startsWith("audio/") -> "audio"
+                            else -> "file"
+                        }
+                        val fileName = message.body.substringAfterLast('/').ifBlank { "ziruli-file" }
                         Text(
                             (if (message.senderId == userId) "من: " else "مخاطب: ") +
-                                (if (message.deletedAt != null) "این پیام حذف شده است" else
-                                    if (message.messageType == "voice") "پیام صوتی"
-                                    else (if (message.attachmentPath != null) "📎 " else "") + message.body) +
+                                (if (message.deletedAt != null) "این پیام حذف شده است" else when (mediaKind) {
+                                    "voice" -> "پیام صوتی"
+                                    "audio" -> "فایل صوتی"
+                                    "image" -> "تصویر ارسالی"
+                                    "video" -> "ویدئوی ارسالی"
+                                    "file" -> "سند پیوست: " + fileName
+                                    else -> message.body
+                                }) +
                                 (if (message.editedAt != null && message.deletedAt == null) "  • ویرایش‌شده" else ""),
                             color = if (message.senderId == userId) Color(0xFF9FE3C8) else Color.White,
-                            modifier = Modifier.fillMaxWidth().then(
-                                if (message.attachmentPath != null && message.messageType != "voice" && message.deletedAt == null) Modifier.clickable {
-                                    scope.launch {
-                                        try {
-                                            val url = withContext(Dispatchers.IO) { client.createSignedAttachmentUrl(message.attachmentPath) }
-                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                                        } catch (e: Exception) { status = e.message ?: "بازکردن فایل ناموفق بود" }
-                                    }
-                                } else Modifier
-                            )
+                            modifier = Modifier.fillMaxWidth()
                         )
-                        if (message.attachmentPath != null && message.messageType != "voice" && message.deletedAt == null) Button(onClick = { savingAttachment = message; savingConversationId = selected?.id; saveAttachmentPicker.launch(message.body.ifBlank { "ziruli-file" }) }) { Text("ذخیره فایل") }
-                        if (message.attachmentPath != null && message.attachmentMimeType?.startsWith("image/") == true && message.deletedAt == null) {
-                            MessageImagePreview(
-                                client = client,
-                                objectPath = message.attachmentPath,
-                                onOpen = { url -> context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                            )
-                        }
-                        if (message.messageType == "voice" && !message.attachmentPath.isNullOrBlank() && message.deletedAt == null) {
-                            VoiceMessagePlayer(client = client, objectPath = message.attachmentPath) { error -> status = error }
-                        }
-                        if (message.messageType == "video" && !message.attachmentPath.isNullOrBlank() && message.deletedAt == null) {
-                            MessageVideoPreview(client = client, objectPath = message.attachmentPath) { error -> status = error }
-                        }
-                        if (message.messageType == "file" && !message.attachmentPath.isNullOrBlank() && message.deletedAt == null) {
-                            Text("سند پیوست: ${message.body}", color = Color(0xFF9FE3C8), modifier = Modifier.padding(vertical = 4.dp))
+                        if (message.deletedAt == null && !message.attachmentPath.isNullOrBlank()) {
+                            when (mediaKind) {
+                                "image" -> {
+                                    MessageImagePreview(
+                                        client = client,
+                                        objectPath = message.attachmentPath,
+                                        onOpen = { url -> context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) },
+                                        onError = { error -> status = error }
+                                    )
+                                    TextButton(onClick = {
+                                        savingAttachment = message
+                                        savingConversationId = selected?.id
+                                        saveAttachmentPicker.launch(fileName)
+                                    }) { Text("دانلود تصویر") }
+                                }
+                                "video" -> MessageVideoPreview(
+                                    client = client,
+                                    objectPath = message.attachmentPath,
+                                    fileName = fileName,
+                                    sizeBytes = message.attachmentSizeBytes,
+                                    onPlay = { url -> context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) },
+                                    onDownload = {
+                                        savingAttachment = message
+                                        savingConversationId = selected?.id
+                                        saveAttachmentPicker.launch(fileName)
+                                    },
+                                    onError = { error -> status = error }
+                                )
+                                "voice", "audio" -> {
+                                    if (mediaKind == "audio") Text("فایل صوتی", color = Color(0xFF9FE3C8), style = MaterialTheme.typography.labelSmall)
+                                    VoiceMessagePlayer(client = client, objectPath = message.attachmentPath) { error -> status = error }
+                                }
+                                else -> MessageFilePreview(
+                                    fileName = fileName,
+                                    mimeType = mimeType,
+                                    sizeBytes = message.attachmentSizeBytes,
+                                    onDownload = {
+                                        savingAttachment = message
+                                        savingConversationId = selected?.id
+                                        saveAttachmentPicker.launch(fileName)
+                                    }
+                                )
+                            }
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                             Text(message.createdAt.substringAfter('T').take(5), color = Color(0xFF9AAEA4), style = MaterialTheme.typography.labelSmall)
