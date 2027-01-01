@@ -705,7 +705,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                 withContext(Dispatchers.IO) {
                     client.loadConversationMembers(call.conversationId)
                         .firstOrNull { it.id == call.callerId }
-                        ?.fullName?.takeIf { it.isNotBlank() }
+                        ?.let { profile -> profile.displayName.ifBlank { profile.fullName } }?.takeIf { it.isNotBlank() }
                         ?: "کاربر زیورالی"
                 }
             } catch (_: Exception) { "کاربر زیورالی" }
@@ -1113,7 +1113,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                 if (!ownAvatarUrl.isNullOrBlank()) {
                     AsyncImage(model = ownAvatarUrl, contentDescription = "تصویر پروفایل فعلی", modifier = Modifier.size(84.dp).clip(androidx.compose.foundation.shape.CircleShape))
                 }
-                Text(ownProfile?.fullName?.ifBlank { "کاربر زیورالی" } ?: "در حال دریافت پروفایل…", color = Color.White)
+                Text(ownProfile?.let { it.displayName.ifBlank { it.fullName } }?.ifBlank { "کاربر زیورالی" } ?: "در حال دریافت پروفایل…", color = Color.White)
                 Text("حساب کاربری", color = Color(0xFF9FE3C8), modifier = Modifier.padding(top = 12.dp))
                 Button(
                     onClick = {
@@ -1204,7 +1204,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                     if (blockedProfiles.isEmpty()) Text("فهرست کاربران مسدود خالی است.", color = Color.LightGray)
                     blockedProfiles.forEach { blocked ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(blocked.fullName.ifBlank { blocked.handle.ifBlank { blocked.id.take(8) } }, color = Color.White)
+                            Text(blocked.displayName.ifBlank { blocked.fullName }.ifBlank { blocked.handle.ifBlank { blocked.id.take(8) } }, color = Color.White)
                             TextButton(onClick = { scope.launch { try { withContext(Dispatchers.IO) { privacyClient.unblockUser(userId, blocked.id) }; blockedProfiles = blockedProfiles.filterNot { it.id == blocked.id }; status = "مسدودسازی کاربر برداشته شد." } catch (e: Exception) { status = e.message ?: "رفع مسدودسازی ناموفق بود." } } }) { Text("رفع مسدودیت") }
                         }
                     }
@@ -1316,7 +1316,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                             Surface(color = Color(0xFF102D23), shape = RoundedCornerShape(14.dp)) {
                                 Column(Modifier.fillMaxWidth().padding(12.dp)) {
                                     Text("کاربر پیدا شد", color = Color(0xFF42D6A7), style = MaterialTheme.typography.labelMedium)
-                                    Text(searchedUserProfile!!.fullName.ifBlank { "کاربر زیورالی" }, color = Color.White, style = MaterialTheme.typography.titleMedium)
+                                    Text(searchedUserProfile!!.displayName.ifBlank { searchedUserProfile!!.fullName }.ifBlank { "کاربر زیورالی" }, color = Color.White, style = MaterialTheme.typography.titleMedium)
                                     Text(if (searchedUserProfile!!.handle.isBlank()) "شناسه: $searchedPublicCode" else "@" + searchedUserProfile!!.handle, color = Color(0xFF9FE3C8))
                                     Text("شناسه کاربر: $searchedPublicCode", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                                 }
@@ -2090,7 +2090,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
             val coordinator = activeGroupCallCoordinator!!
             val groupDisplayParticipants = groupCallParticipants.map { participant ->
                 val profile = groupCallProfiles[participant.userId]
-                val displayName = profile?.fullName?.takeIf { it.isNotBlank() }
+                val displayName = profile?.displayName?.takeIf { it.isNotBlank() } ?: profile?.fullName?.takeIf { it.isNotBlank() }
                     ?: profile?.handle?.takeIf { it.isNotBlank() }
                     ?: if (participant.userId == userId) "شما" else "عضو گروه"
                 ZiruliGroupCallMemberDisplay(
