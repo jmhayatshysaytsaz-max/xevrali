@@ -12,6 +12,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
+import kotlin.concurrent.thread
 
 data class ZiruliConversation(val id: String, val title: String, val kind: String, val description: String = "", val avatarPath: String? = null)
 data class ZiruliMessage(val id: String, val senderId: String, val body: String, val createdAt: String, val attachmentPath: String? = null, val editedAt: String? = null, val deletedAt: String? = null, val attachmentMimeType: String? = null, val messageType: String = "text", val replyToId: String? = null, val forwardedFromId: String? = null, val deliveredByOthers: Boolean = false, val readByOthers: Boolean = false)
@@ -248,7 +249,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             return response.body?.bytes() ?: throw IllegalStateException("فایل خالی یا در دسترس نیست.")
         }
     }
-    fun sendAttachment(conversationId:String,userId:String,fileName:String,mimeType:String,bytes:ByteArray,messageType:String="file",clientMessageId:String=UUID.randomUUID().toString()) {
+    fun sendAttachment(conversationId:String,userId:String,fileName:String,mimeType:String,bytes:ByteArray,messageType:String="file",clientMessageId:String=UUID.randomUUID().toString()): String {
         require(bytes.isNotEmpty()){"فایل خالی است."}; require(bytes.size<=20*1024*1024){"حداکثر حجم فایل ۲۰ مگابایت است."}
         val allowed=setOf("image/jpeg","image/png","image/webp","image/gif","video/mp4","video/webm","audio/mpeg","audio/mp4","audio/ogg","audio/webm","application/pdf","text/plain","application/zip","application/octet-stream")
         require(mimeType in allowed){"این نوع فایل پشتیبانی نمی‌شود: $mimeType"}
@@ -259,9 +260,11 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             .header("Content-Type",mimeType).header("x-upsert","true").post(bytes.toRequestBody(mimeType.toMediaType()))).build()
         http.newCall(upload).execute().use{r->val raw=r.body?.string().orEmpty();check(r.isSuccessful){"بارگذاری فایل ناموفق بود (${r.code}). $raw"}}
         try {
-            rpc("gconnect_register_attachment",JSONObject().put("target_conversation",conversationId)
+            val messageId = rpc("gconnect_register_attachment",JSONObject().put("target_conversation",conversationId)
                 .put("display_file_name",safeName).put("object_path",objectPath).put("file_mime_type",mimeType)
                 .put("file_byte_size",bytes.size).put("attachment_type",messageType).put("request_nonce",clientMessageId))
+            notifyMessageSent(messageId)
+            messageId
         } catch(e:Exception) {
             runCatching { http.newCall(auth(Request.Builder().url(baseUrl.trimEnd('/')+"/storage/v1/object/gconnect-media/$objectPath").delete()).build()).execute().use{} }
             throw e
@@ -292,13 +295,24 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         rpc("gconnect_forward_text",JSONObject().put("source_message",messageId)
             .put("target_conversation",targetConversationId).put("request_nonce",UUID.randomUUID().toString()))
     }
-    fun sendText(conversationId: String, userId: String, text: String, replyToId: String? = null, clientMessageId: String = UUID.randomUUID().toString()) {
+    fun sendText(conversationId: String, userId: String, text: String, replyToId: String? = null, clientMessageId: String = UUID.randomUUID().toString()): String {
         require(text.isNotBlank()) { "متن پیام خالی است." }
-        rpc("gconnect_send_text", JSONObject()
+        val messageId = rpc("gconnect_send_text", JSONObject()
             .put("target_conversation", conversationId)
             .put("message_text", text)
             .put("request_nonce", clientMessageId)
             .put("reply_message", replyToId ?: JSONObject.NULL))
+        notifyMessageSent(messageId)
+        return messageId
+    }
+
+    private fun notifyMessageSent(messageId: String) {
+        if (messageId.isBlank()) return
+        thread(name = "GConnectMessagePush", isDaemon = true) {
+            runCatching {
+                PushNotificationClient(baseUrl, publishableKey, accessToken).sendMessageNotification(messageId)
+            }
+        }
     }
 
     fun loadConversationMembers(conversationId:String):List<ZiruliProfile> {
