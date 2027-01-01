@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -32,12 +33,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import coil.compose.AsyncImage
 
 @Composable
 fun ConversationActionMenu(
@@ -79,6 +82,7 @@ fun ConversationDetailsPage(
     page: String,
     client: SupabaseMessagingClient,
     userId: String,
+    avatarUrl: String? = null,
     onBack: () -> Unit,
     onStatus: (String) -> Unit,
     onThemeChanged: (String) -> Unit
@@ -134,6 +138,38 @@ fun ConversationDetailsPage(
             TextButton(onClick = onBack) { Text("بازگشت به چت") }
         }
         if (page == "info" && conversation.kind != "direct") {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                if (!avatarUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = avatarUrl,
+                        contentDescription = "تصویر گروه",
+                        modifier = Modifier.size(72.dp).clip(CircleShape)
+                    )
+                } else {
+                    Surface(
+                        color = Color(0xFF174735),
+                        shape = CircleShape,
+                        modifier = Modifier.size(72.dp)
+                    ) {
+                        androidx.compose.foundation.layout.Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
+                            Text(conversation.title.take(1).ifBlank { "Z" }, color = Color(0xFF9FE3C8), style = MaterialTheme.typography.headlineMedium)
+                        }
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(conversation.title, color = Color.White, style = MaterialTheme.typography.titleMedium)
+                    Text(conversation.description.ifBlank { "توضیحی برای این گروه ثبت نشده است." }, color = Color.LightGray)
+                    Text(
+                        "اعضا: ${members.size} · مدیران: ${members.count { it.role == "owner" || it.role == "admin" }}",
+                        color = Color(0xFF9FE3C8),
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            }
             val myRole = members.firstOrNull { it.id == userId }?.role
             if (myRole == "owner" || myRole == "admin") {
                 Text("ویرایش مشخصات گروه", color = Color(0xFF9FE3C8))
