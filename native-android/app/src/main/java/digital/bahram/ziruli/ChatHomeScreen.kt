@@ -1097,7 +1097,6 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
             }
             }
             }
-        }
         if (showStorageManager) AlertDialog(onDismissRequest = { showStorageManager = false }, title = { Text("مدیریت حافظه") }, text = { Column {
             Text("حجم فایل‌های ذخیره‌شده: ${downloadedAttachments.sumOf { it.byteSize }} بایت", color = Color(0xFF9FE3C8))
             downloadedAttachments.groupBy { it.conversationId }.forEach { (conversationId, items) ->
@@ -1180,7 +1179,6 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
             )
         }
         if (status.isNotBlank()) Text(status, color = Color(0xFFB9E8D6), modifier = Modifier.padding(top = 8.dp))
-        }
         if (selected == null && !showMore && conversationPage.isBlank()) Row(
             Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 4.dp).background(Color(0xFF101A16)).padding(horizontal = 6.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceEvenly
@@ -1189,9 +1187,10 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                 Text("گفتگوها")
             }
             Button(onClick = {
-                if (selected != null) attachmentPicker.launch(arrayOf("*/*"))
-                else status = "برای انتخاب و ارسال فایل، ابتدا وارد یک گفتگو شو."
+                showStorageManager = true
+                downloadedAttachments = downloadRegistry.load()
             }) { Text("کتابخانه") }
             Button(onClick = { showMore = !showMore }) { Text("بیشتر") }
+        }
         }
     }
