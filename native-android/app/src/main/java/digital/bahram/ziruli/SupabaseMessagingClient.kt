@@ -15,7 +15,7 @@ import java.util.UUID
 import kotlin.concurrent.thread
 
 data class ZiruliConversation(val id: String, val title: String, val kind: String, val description: String = "", val avatarPath: String? = null)
-data class ZiruliMessage(val id: String, val senderId: String, val body: String, val createdAt: String, val attachmentPath: String? = null, val editedAt: String? = null, val deletedAt: String? = null, val attachmentMimeType: String? = null, val messageType: String = "text", val replyToId: String? = null, val forwardedFromId: String? = null, val deliveredByOthers: Boolean = false, val readByOthers: Boolean = false)
+data class ZiruliMessage(val id: String, val senderId: String, val body: String, val createdAt: String, val attachmentPath: String? = null, val editedAt: String? = null, val deletedAt: String? = null, val attachmentMimeType: String? = null, val messageType: String = "text", val replyToId: String? = null, val forwardedFromId: String? = null, val deliveredByOthers: Boolean = false, val readByOthers: Boolean = false, val reactionSummary: String = "")
 data class ZiruliProfile(val id: String, val handle: String, val fullName: String, val avatarPath: String?, val bio: String, val role: String = "member", val bannedAt: String? = null)
 data class ZiruliSearchResult(val kind: String, val title: String, val detail: String, val conversationId: String, val messageId: String? = null, val profileId: String? = null)
 
@@ -92,6 +92,15 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             val raw=r.body?.string().orEmpty();check(r.isSuccessful){"دریافت وضعیت پیام‌ها ناموفق بود (${r.code}). $raw"}
             val a=JSONArray(raw);(0 until a.length()).mapNotNull{i->a.optJSONObject(i)?.let{it.optString("message_id") to (it.optString("delivered_at").let{v->v.isNotBlank()&&v!="null"} to it.optString("read_at").let{v->v.isNotBlank()&&v!="null"})}}.groupBy({it.first},{it.second})
         }
+        val reactionUrl=baseUrl.trimEnd('/')+"/rest/v1/gconnect_message_reactions?select=message_id,emoji&message_id=in.($inIds)"
+        val reactionSummary=http.newCall(auth(Request.Builder().url(reactionUrl)).get().build()).execute().use{r->
+            val raw=r.body?.string().orEmpty();check(r.isSuccessful){"دریافت واکنش‌ها ناموفق بود (${r.code}). $raw"}
+            val a=JSONArray(raw)
+            (0 until a.length()).mapNotNull{i->a.optJSONObject(i)?.let{it.optString("message_id") to it.optString("emoji")}}
+                .groupBy({it.first},{it.second})
+                .mapValues { (_, emojis) -> emojis.groupingBy { it }.eachCount().entries
+                    .sortedByDescending { it.value }.joinToString(" · ") { "${it.key} ${it.value}" } }
+        }
         val currentUserId=loadCurrentUserId()
         return (0 until rows.length()).mapNotNull{i->rows.optJSONObject(i)?.let{row->
             val id=row.optString("id");val sender=row.optString("sender_id");val att=attachments[id]
@@ -103,7 +112,8 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
                 replyToId=row.optString("reply_to_id").takeIf{it.isNotBlank()&&it!="null"},
                 forwardedFromId=row.optString("forwarded_from_id").takeIf{it.isNotBlank()&&it!="null"},
                 deliveredByOthers=sender==currentUserId&&status.any{it.first},
-                readByOthers=sender==currentUserId&&status.any{it.second})
+                readByOthers=sender==currentUserId&&status.any{it.second},
+                reactionSummary=reactionSummary[id].orEmpty())
         }}
     }
 
