@@ -44,6 +44,8 @@ jobs:
           set -o pipefail
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.13"
       - name: Compile PoC Kotlin sources only
         working-directory: experiments/xmtp-identity-poc
         run: gradle :app:compileDebugKotlin --no-daemon
