@@ -722,3 +722,25 @@ for insert to authenticated with check(
      and target_member.user_id=gconnect_calls.callee_id
      and target_member.banned_at is null)
 );
+
+
+-- Receipt writes must refer to a message in a conversation the caller belongs to.
+-- This prevents authenticated users from creating delivery/read receipts against
+-- arbitrary message UUIDs outside their conversations.
+drop policy if exists "gconnect receipts participant" on public.gconnect_message_receipts;
+create policy "gconnect receipts participant" on public.gconnect_message_receipts
+for all to authenticated
+using (
+  user_id=(select auth.uid())
+  or exists(
+    select 1 from public.gconnect_messages m
+    where m.id=message_id and m.sender_id=(select auth.uid())
+  )
+)
+with check (
+  user_id=(select auth.uid())
+  and exists(
+    select 1 from public.gconnect_messages m
+    where m.id=message_id and public.gconnect_is_member(m.conversation_id)
+  )
+);
