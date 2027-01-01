@@ -113,6 +113,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
     var myPublicCode by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("در حال دریافت گفتگوها…") }
     var showMore by remember { mutableStateOf(false) }
+    var showSettingsPage by remember { mutableStateOf(false) }
     var showNewChatDialog by remember { mutableStateOf(false) }
     var showCreateGroupDialog by remember { mutableStateOf(false) }
     var showJoinGroupDialog by remember { mutableStateOf(false) }
@@ -829,6 +830,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
         if (showMore && selected == null) {
             Column(Modifier.fillMaxWidth().weight(1f).background(Color(0xFF101A16))) {
                 Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(12.dp)) {
+                if (!showSettingsPage) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("شناسه کاربری من", color = Color(0xFF9FE3C8))
                     TextButton(onClick = {
@@ -858,6 +860,9 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                     }
                     Button(onClick = { showJoinGroupDialog = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(50.dp)) {
                         Text("پیوستن به گروه")
+                    }
+                    Button(onClick = { showSettingsPage = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(50.dp)) {
+                        Text("تنظیمات")
                     }
                 }
 
@@ -926,6 +931,14 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                 }
             }
             }
+                }
+                if (showSettingsPage) {
+                Text("تنظیمات", color = Color(0xFF42D6A7), style = MaterialTheme.typography.titleLarge)
+                TextButton(onClick = { showSettingsPage = false }) { Text("بازگشت به گزینه‌های بیشتر") }
+                if (!ownAvatarUrl.isNullOrBlank()) {
+                    AsyncImage(model = ownAvatarUrl, contentDescription = "تصویر پروفایل فعلی", modifier = Modifier.size(84.dp).clip(androidx.compose.foundation.shape.CircleShape))
+                }
+                Text(ownProfile?.fullName?.ifBlank { "کاربر زیورالی" } ?: "در حال دریافت پروفایل…", color = Color.White)
                 Text("حساب کاربری", color = Color(0xFF9FE3C8), modifier = Modifier.padding(top = 12.dp))
                 OutlinedTextField(value = profileFullName, onValueChange = { profileFullName = it }, modifier = Modifier.fillMaxWidth(), label = { Text("نام نمایشی") }, singleLine = true)
                 OutlinedTextField(value = profileBio, onValueChange = { profileBio = it }, modifier = Modifier.fillMaxWidth(), label = { Text("معرفی کوتاه") }, minLines = 2)
@@ -1034,8 +1047,13 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                 Button(onClick = { showAbout = true }) { Text("درباره زیورالی") }
                 Button(onClick = { showStorageManager = true; downloadedAttachments = downloadRegistry.load() }) { Text("مدیریت حافظه") }
                 }
+                }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    Button(onClick = { showMore = false }, modifier = Modifier.fillMaxWidth()) { Text("× بستن") }
+                    Button(onClick = {
+                        if (showSettingsPage) showSettingsPage = false else showMore = false
+                    }, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (showSettingsPage) "بازگشت" else "× بستن")
+                    }
                 }
             }
         }
