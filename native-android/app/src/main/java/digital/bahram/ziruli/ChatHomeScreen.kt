@@ -89,7 +89,6 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
     var groupTitle by remember { mutableStateOf("") }
     var inviteCode by remember { mutableStateOf("") }
     var myPublicCode by remember { mutableStateOf("") }
-    var inviteResult by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("در حال دریافت گفتگوها…") }
     var showMore by remember { mutableStateOf(false) }
     var showNewChatDialog by remember { mutableStateOf(false) }
