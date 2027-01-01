@@ -39,12 +39,14 @@ class MainActivity : ComponentActivity() {
     private var passwordResetToken by mutableStateOf<String?>(null)
     private var notificationCallId by mutableStateOf<String?>(null)
     private var notificationCallAction by mutableStateOf<String?>(null)
+    private var notificationConversationId by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         pendingOAuthUrl = intent?.dataString
         notificationCallId = intent?.getStringExtra("ziruli_call_id")
         notificationCallAction = intent?.getStringExtra("ziruli_call_action")
+        notificationConversationId = intent?.getStringExtra("ziruli_conversation_id")
         configureFirebaseMessaging()
         val prefs = getSharedPreferences("ziruli_session", MODE_PRIVATE)
         val authClient = SupabaseAuthClient(applicationContext)
@@ -129,6 +131,8 @@ class MainActivity : ComponentActivity() {
                             userId = userId, accessToken = accessToken,
                             notificationCallId = notificationCallId,
                             notificationCallAction = notificationCallAction,
+                            notificationConversationId = notificationConversationId,
+                            onNotificationConversationConsumed = { notificationConversationId = null },
                             onNotificationCallActionConsumed = { notificationCallId = null; notificationCallAction = null },
                             onChangePassword = { newPassword -> withContext(Dispatchers.IO) { authClient.updatePassword(accessToken, newPassword) } },
                             onSignOut = {
@@ -221,5 +225,6 @@ class MainActivity : ComponentActivity() {
         intent.dataString?.let { pendingOAuthUrl = it }
         notificationCallId = intent.getStringExtra("ziruli_call_id")
         notificationCallAction = intent.getStringExtra("ziruli_call_action")
+        notificationConversationId = intent.getStringExtra("ziruli_conversation_id")
     }
 }
