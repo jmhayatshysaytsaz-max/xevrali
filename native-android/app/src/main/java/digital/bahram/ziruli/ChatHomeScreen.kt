@@ -658,7 +658,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
             Button(
                 onClick = { showNewConversationDialog = true },
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-            ) { Text("شروع گفتگوی جدید یا پیوستن به گروه") }
+            ) { Text("شروع گفتگو یا پیوستن به گروه و کانال") }
             LazyColumn(Modifier.weight(1f)) {
                 items(conversations) { conversation ->
 
@@ -976,7 +976,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                     ) { Text("شروع گفتگوی خصوصی") }
 
                     Divider(color = Color(0xFFE9EDEF))
-                    Text("گروه جدید", color = Color(0xFF25D366))
+                    Text("گروه یا کانال جدید", color = Color(0xFF25D366))
                     OutlinedTextField(
                         value = groupTitle,
                         onValueChange = { groupTitle = it },
@@ -1022,7 +1022,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                     ) { Text("ساخت کانال") }
 
                     Divider(color = Color(0xFFE9EDEF))
-                    Text("پیوستن به گروه", color = Color(0xFF25D366))
+                    Text("پیوستن به گروه یا کانال", color = Color(0xFF25D366))
                     OutlinedTextField(
                         value = inviteCode,
                         onValueChange = { inviteCode = it.trim() },
