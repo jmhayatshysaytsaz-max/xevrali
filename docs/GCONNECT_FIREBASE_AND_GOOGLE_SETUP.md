@@ -74,6 +74,6 @@ After the secrets and provider configuration are saved:
 
 ## References
 
-- Supabase Google sign-in: https://supabase.com/docs/guides/auth/social-login/auth-google
+- Supabase Google sign-in: https://supabase.com/docs/guides/auth/social-sign-in/auth-google
 - Supabase redirect URL allow-list: https://supabase.com/docs/guides/auth/redirect-urls
 - Supabase Edge Function secrets: https://supabase.com/docs/guides/functions/secrets
