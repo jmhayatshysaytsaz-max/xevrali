@@ -26,7 +26,7 @@ fn identity(
 
 #[test]
 fn two_independent_clients_exchange_keypackage_welcome_and_ciphertext() {
-    // Two independent providers model two separate installations.
+    // Two independent providers model two separate installations.\n    // All test identities and key material are ephemeral and local to this test.
     let alice_provider = OpenMlsRustCrypto::default();
     let bob_provider = OpenMlsRustCrypto::default();
     let suite = Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_ED25519;
