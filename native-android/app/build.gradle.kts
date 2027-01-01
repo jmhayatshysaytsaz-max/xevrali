@@ -9,7 +9,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "digital.bahram.ziruli"
+        applicationId = "digital.bahram.gconnect"
         minSdk = 23
         targetSdk = 36
         // ARM64-only test APK for Galaxy A15.
