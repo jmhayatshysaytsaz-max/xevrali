@@ -1880,7 +1880,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                     TextButton(onClick = {
                         showAvatarSourceDialog = false
                         if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                            profileCameraPicker.launch(null)
+                            launchProfileCameraCapture()
                         } else profileCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                     }, modifier = Modifier.fillMaxWidth()) { Text("گرفتن عکس با دوربین") }
                 }
