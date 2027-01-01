@@ -37,15 +37,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import uniffi.xmtp_sdk.BackendOptions
-import uniffi.xmtp_sdk.BackendSource
-import uniffi.xmtp_sdk.ClientOptions
-import uniffi.xmtp_sdk.LocalSigningKey
-import uniffi.xmtp_sdk.PublicIdentity
-import uniffi.xmtp_sdk.PublicIdentityKind
-import uniffi.xmtp_sdk.SDKClient
-import uniffi.xmtp_sdk.StorageLocation
-import uniffi.xmtp_sdk.StorageOptions
+import uniffi.xmtp_sdk.*
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
