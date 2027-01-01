@@ -113,6 +113,7 @@ internal class PairingCoordinator(
             val qr = response.getJSONObject("qr")
                 .put("type", "gconnect-xmtp-pairing-v1")
                 .put("relay", relayUrl.trimEnd('/'))
+                .put("backendUrl", backendUrl.trimEnd('/'))
 
             clearPending()
             pendingClient = client
@@ -120,6 +121,7 @@ internal class PairingCoordinator(
             pendingOwnerToken = response.getString("ownerToken")
             pendingPairingId = response.getString("pairingId")
             pendingRequestDigest = response.getString("requestDigest")
+            relayUrlForPending = relayUrl.trimEnd('/')
             return qr.toString()
         } catch (error: Throwable) {
             client.end()
