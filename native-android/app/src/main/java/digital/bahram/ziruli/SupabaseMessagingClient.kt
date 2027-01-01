@@ -14,9 +14,41 @@ import java.util.TimeZone
 import java.util.UUID
 
 data class ZiruliConversation(val id: String, val title: String, val kind: String, val description: String = "", val avatarPath: String? = null)
-data class ZiruliMessage(val id: String, val senderId: String, val body: String, val createdAt: String, val attachmentPath: String? = null, val editedAt: String? = null, val deletedAt: String? = null, val attachmentMimeType: String? = null, val messageType: String = "text", val replyToId: String? = null, val forwardedFromId: String? = null, val deliveredByOthers: Boolean = false, val readByOthers: Boolean = false)
+data class ZiruliMessage(val id: String, val senderId: String, val body: String, val createdAt: String, val attachmentPath: String? = null, val editedAt: String? = null, val deletedAt: String? = null, val attachmentMimeType: String? = null, val messageType: String = "text", val replyToId: String? = null, val forwardedFromId: String? = null, val deliveredByOthers: Boolean = false, val readByOthers: Boolean = false, val attachmentSizeBytes: Long? = null)
 data class ZiruliProfile(val id: String, val handle: String, val fullName: String, val avatarPath: String?, val bio: String, val role: String = "member", val bannedAt: String? = null)
 data class ZiruliSearchResult(val kind: String, val title: String, val detail: String, val conversationId: String, val messageId: String? = null, val profileId: String? = null)
+
+private fun inferAttachmentMimeType(fileName: String, providedMimeType: String): String {
+    val supplied = providedMimeType.substringBefore(';').trim().lowercase()
+    if (supplied.isNotBlank() && supplied != "application/octet-stream") return supplied
+    return when (fileName.substringAfterLast('.', "").lowercase()) {
+        "jpg", "jpeg" -> "image/jpeg"
+        "png" -> "image/png"
+        "webp" -> "image/webp"
+        "gif" -> "image/gif"
+        "heic", "heif" -> "image/heic"
+        "mp4", "m4v" -> "video/mp4"
+        "mov" -> "video/quicktime"
+        "webm" -> "video/webm"
+        "3gp" -> "video/3gpp"
+        "mp3" -> "audio/mpeg"
+        "m4a", "mp4a" -> "audio/mp4"
+        "aac" -> "audio/aac"
+        "ogg", "oga" -> "audio/ogg"
+        "wav" -> "audio/wav"
+        "pdf" -> "application/pdf"
+        "txt", "log" -> "text/plain"
+        "zip" -> "application/zip"
+        "csv" -> "text/csv"
+        "doc" -> "application/msword"
+        "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        "xls" -> "application/vnd.ms-excel"
+        "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        "ppt" -> "application/vnd.ms-powerpoint"
+        "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        else -> supplied.ifBlank { "application/octet-stream" }
+    }
+}
 
 class SupabaseMessagingClient(private val baseUrl: String, private val publishableKey: String, private val accessToken: String) {
     private val http = OkHttpClient()
@@ -123,7 +155,21 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             val rows = JSONArray(raw)
             val parsed = (0 until rows.length()).mapNotNull { i ->
                 val row = rows.optJSONObject(i) ?: return@mapNotNull null
-                ZiruliMessage(row.optString("id"), row.optString("sender_id"), row.optString("body"), row.optString("created_at"), row.optJSONObject("metadata")?.optString("path")?.takeIf { it.isNotBlank() }, row.optString("edited_at").takeIf { it.isNotBlank() && it != "null" }, row.optString("deleted_at").takeIf { it.isNotBlank() && it != "null" }, row.optJSONObject("metadata")?.optString("mime_type")?.takeIf { it.isNotBlank() }, row.optString("message_type", "text"), row.optString("reply_to_id").takeIf { it.isNotBlank() && it != "null" }, row.optString("forwarded_from_id").takeIf { it.isNotBlank() && it != "null" })
+                val metadata = row.optJSONObject("metadata")
+                ZiruliMessage(
+                    id = row.optString("id"),
+                    senderId = row.optString("sender_id"),
+                    body = row.optString("body"),
+                    createdAt = row.optString("created_at"),
+                    attachmentPath = metadata?.optString("path")?.takeIf { it.isNotBlank() && it != "null" },
+                    editedAt = row.optString("edited_at").takeIf { it.isNotBlank() && it != "null" },
+                    deletedAt = row.optString("deleted_at").takeIf { it.isNotBlank() && it != "null" },
+                    attachmentMimeType = metadata?.optString("mime_type")?.takeIf { it.isNotBlank() && it != "null" },
+                    messageType = row.optString("message_type", "text"),
+                    replyToId = row.optString("reply_to_id").takeIf { it.isNotBlank() && it != "null" },
+                    forwardedFromId = row.optString("forwarded_from_id").takeIf { it.isNotBlank() && it != "null" },
+                    attachmentSizeBytes = metadata?.optLong("size")?.takeIf { it > 0L }
+                )
             }.reversed()
             if (parsed.isEmpty()) return parsed
             val ids = parsed.joinToString(",") { it.id }
@@ -355,22 +401,25 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
     ) {
         require(bytes.isNotEmpty()) { "فایل خالی است." }
         require(bytes.size <= 20 * 1024 * 1024) { "حداکثر حجم فایل ۲۰ مگابایت است." }
-        val allowedMimeTypes = setOf(
-            "image/jpeg", "image/png", "image/webp", "image/gif",
-            "video/mp4", "video/webm", "audio/mpeg", "audio/mp4",
-            "audio/ogg", "audio/webm", "application/pdf", "text/plain",
-            "application/zip", "application/octet-stream"
-        )
-        require(mimeType in allowedMimeTypes) { "این نوع فایل فعلاً پشتیبانی نمی‌شود: $mimeType" }
+        val normalizedMimeType = inferAttachmentMimeType(fileName, mimeType)
+        require(
+            normalizedMimeType.startsWith("image/") ||
+                normalizedMimeType.startsWith("video/") ||
+                normalizedMimeType.startsWith("audio/") ||
+                normalizedMimeType.startsWith("application/") ||
+                normalizedMimeType.startsWith("text/")
+        ) { "نوع این پیوست پشتیبانی نمی‌شود: " + normalizedMimeType }
         require(messageType in setOf("file", "image", "video", "audio", "voice")) { "نوع پیام پیوست معتبر نیست." }
-        require(messageType != "image" || mimeType.startsWith("image/")) { "نوع فایل با پیام تصویری هماهنگ نیست." }
-        require(messageType != "video" || mimeType.startsWith("video/")) { "نوع فایل با پیام ویدئویی هماهنگ نیست." }
-        require(messageType !in setOf("audio", "voice") || mimeType.startsWith("audio/")) { "نوع فایل با پیام صوتی هماهنگ نیست." }
-        val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(100).ifBlank { "attachment" }
-        val effectiveMessageType = if (messageType != "file") messageType else when {
-            mimeType.startsWith("image/") -> "image"
-            mimeType.startsWith("video/") -> "video"
-            mimeType.startsWith("audio/") -> "audio"
+        require(messageType != "image" || normalizedMimeType.startsWith("image/")) { "نوع فایل با پیام تصویری هماهنگ نیست." }
+        require(messageType != "video" || normalizedMimeType.startsWith("video/")) { "نوع فایل با پیام ویدئویی هماهنگ نیست." }
+        require(messageType !in setOf("audio", "voice") || normalizedMimeType.startsWith("audio/")) { "نوع فایل با پیام صوتی هماهنگ نیست." }
+        val safeName = fileName.substringAfterLast('/').replace(Regex("[^\\p{L}\\p{N}._-]"), "_")
+            .take(120).ifBlank { "attachment" }
+        val effectiveMessageType = when {
+            messageType == "voice" -> "voice"
+            normalizedMimeType.startsWith("image/") -> "image"
+            normalizedMimeType.startsWith("video/") -> "video"
+            normalizedMimeType.startsWith("audio/") -> "audio"
             else -> "file"
         }
         val objectPath = "$conversationId/$userId/${clientMessageId}_$safeName"
@@ -381,7 +430,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             val upload = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/storage/v1/object/ziruli-media/$objectPath"))
                 .header("Content-Type", mimeType)
                 .header("x-upsert", "true")
-                .post(bytes.toRequestBody(mimeType.toMediaType())).build()
+                .post(bytes.toRequestBody(normalizedMimeType.toMediaType())).build()
             http.newCall(upload).execute().use { response ->
                 val raw = response.body?.string().orEmpty()
                 check(response.isSuccessful) { "بارگذاری فایل ناموفق بود (${response.code}). $raw" }
@@ -395,7 +444,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
                 .put("message_type", effectiveMessageType)
                 .put("client_message_id", clientMessageId)
                 .put("metadata", JSONObject().put("bucket", "ziruli-media").put("path", objectPath)
-                    .put("mime_type", mimeType).put("size", bytes.size))
+                    .put("mime_type", normalizedMimeType).put("size", bytes.size))
                 .toString()
             val messageRequest = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/messages?on_conflict=sender_id,client_message_id"))
                 .header("Content-Type", "application/json")
@@ -432,7 +481,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
                     .put("bucket_id", "ziruli-media")
                     .put("object_path", objectPath)
                     .put("file_name", safeName)
-                    .put("mime_type", mimeType)
+                    .put("mime_type", normalizedMimeType)
                     .put("byte_size", bytes.size)
                     .toString()
                 http.newCall(
