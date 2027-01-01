@@ -62,7 +62,8 @@ class CallSignalingClient(
         val calleeId: String,
         val offer: JSONObject,
         val answer: JSONObject?,
-        val status: String
+        val status: String,
+        val negotiationRound: Int = 1
     )
 
     data class GroupCallIceCandidate(
@@ -265,7 +266,7 @@ class CallSignalingClient(
     }
 
     fun loadGroupCallLinks(callId: String): List<GroupCallLink> {
-        val url = "$root/rest/v1/ziruli_group_call_links?select=id,call_id,caller_id,callee_id,offer,answer,status&call_id=eq.$callId&order=created_at.asc&limit=100"
+        val url = "$root/rest/v1/ziruli_group_call_links?select=id,call_id,caller_id,callee_id,offer,answer,status,negotiation_round&call_id=eq.$callId&order=created_at.asc&limit=100"
         val rows = JSONArray(execute(request(url).get().build()))
         return (0 until rows.length()).mapNotNull { index ->
             rows.optJSONObject(index)?.let { row ->
@@ -276,17 +277,19 @@ class CallSignalingClient(
                     calleeId = row.optString("callee_id"),
                     offer = row.optJSONObject("offer") ?: JSONObject(),
                     answer = row.optJSONObject("answer"),
-                    status = row.optString("status")
+                    status = row.optString("status"),
+                    negotiationRound = row.optInt("negotiation_round", 1)
                 )
             }
         }
     }
 
-    fun createGroupCallLink(callId: String, callerId: String, calleeId: String, offer: JSONObject): GroupCallLink {
+    fun createGroupCallLink(callId: String, callerId: String, calleeId: String, negotiationRound: Int, offer: JSONObject): GroupCallLink {
         val payload = JSONObject()
             .put("call_id", callId)
             .put("caller_id", callerId)
             .put("callee_id", calleeId)
+            .put("negotiation_round", negotiationRound)
             .put("offer", offer)
             .put("status", "pending")
         val req = request("$root/rest/v1/ziruli_group_call_links")
@@ -303,7 +306,8 @@ class CallSignalingClient(
             calleeId = row.getString("callee_id"),
             offer = row.getJSONObject("offer"),
             answer = row.optJSONObject("answer"),
-            status = row.getString("status")
+            status = row.getString("status"),
+            negotiationRound = row.optInt("negotiation_round", negotiationRound)
         )
     }
 
