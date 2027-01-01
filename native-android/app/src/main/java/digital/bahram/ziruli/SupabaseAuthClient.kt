@@ -149,14 +149,24 @@ class SupabaseAuthClient(context: Context) {
 
     fun completeGoogleOAuth(callbackUrl: String): AuthResult {
         val uri = Uri.parse(callbackUrl)
+        if (uri.scheme != OAUTH_REDIRECT_SCHEME || uri.host != OAUTH_REDIRECT_HOST) {
+            throw IllegalStateException("نشانی بازگشت ورود گوگل معتبر نیست.")
+        }
+        val fragment = callbackFragment(uri)
+        val prefs = appContext.getSharedPreferences("ziruli_session", Context.MODE_PRIVATE)
         val providerError = uri.getQueryParameter("error_description")
+            ?: fragment?.getQueryParameter("error_description")
             ?: uri.getQueryParameter("error")
+            ?: fragment?.getQueryParameter("error")
+            ?: uri.getQueryParameter("error_code")
+            ?: fragment?.getQueryParameter("error_code")
         if (!providerError.isNullOrBlank()) {
+            prefs.edit().remove("oauth_code_verifier").apply()
             throw IllegalStateException("ورود گوگل کامل نشد: $providerError")
         }
         val code = uri.getQueryParameter("code")
+            ?: fragment?.getQueryParameter("code")
             ?: throw IllegalStateException("کد بازگشت از گوگل دریافت نشد.")
-        val prefs = appContext.getSharedPreferences("ziruli_session", Context.MODE_PRIVATE)
         val verifier = prefs.getString("oauth_code_verifier", null)
             ?: throw IllegalStateException("درخواست ورود منقضی شده است؛ دوباره ورود با گوگل را بزن.")
         val json = requestAuth(
@@ -275,6 +285,8 @@ class SupabaseAuthClient(context: Context) {
     }
 
     companion object {
-        const val OAUTH_REDIRECT_URI = "digital.bahram.gconnect://login-callback"
+        const val OAUTH_REDIRECT_SCHEME = "digital.bahram.gconnect"
+        const val OAUTH_REDIRECT_HOST = "login-callback"
+        const val OAUTH_REDIRECT_URI = "${OAUTH_REDIRECT_SCHEME}://${OAUTH_REDIRECT_HOST}"
     }
 }
