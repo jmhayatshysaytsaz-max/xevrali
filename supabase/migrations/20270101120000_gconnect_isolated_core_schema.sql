@@ -808,3 +808,37 @@ grant execute on function public.gconnect_get_conversation_profiles(uuid) to aut
 revoke select on public.gconnect_profiles from authenticated;
 grant select(id,public_id,display_name,username,about,created_at,updated_at)
 on public.gconnect_profiles to authenticated;
+
+
+-- Signed avatar reads follow the same privacy rule as the conversation profile RPC.
+drop policy if exists "gconnect media member read" on storage.objects;
+create policy "gconnect media member read" on storage.objects for select to authenticated
+using(bucket_id='gconnect-media' and (
+  (
+    split_part(name,'/',1)='profiles'
+    and split_part(name,'/',2) ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    and (
+      split_part(name,'/',2)=(select auth.uid())::text
+      or exists(
+        select 1 from public.gconnect_profiles p
+        left join public.gconnect_user_settings s on s.user_id=p.id
+        where p.id=split_part(name,'/',2)::uuid
+          and (
+            coalesce(s.photo_visibility,'everyone')='everyone'
+            or (coalesce(s.photo_visibility,'everyone')='contacts' and exists(
+              select 1 from public.gconnect_contacts c
+              where c.owner_id=p.id and c.contact_id=(select auth.uid())
+            ))
+          )
+      )
+    )
+  )
+  or (
+    split_part(name,'/',1)<>'profiles'
+    and exists(
+      select 1 from public.gconnect_conversation_members m
+      where m.conversation_id=(split_part(name,'/',1))::uuid
+        and m.user_id=(select auth.uid()) and m.banned_at is null
+    )
+  )
+));
