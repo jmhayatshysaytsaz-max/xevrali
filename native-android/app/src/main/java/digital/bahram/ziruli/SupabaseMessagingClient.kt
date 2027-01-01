@@ -55,7 +55,8 @@ data class ZiruliProfile(
     val canSendVoiceMessages: Boolean = true,
     val canStartGroupCalls: Boolean = true,
     val canJoinGroupCalls: Boolean = true,
-    val adminPermissions: Map<String, Boolean> = emptyMap()
+    val adminPermissions: Map<String, Boolean> = emptyMap(),
+    val displayName: String = ""
 )
 data class ZiruliSearchResult(val kind: String, val title: String, val detail: String, val conversationId: String, val messageId: String? = null, val profileId: String? = null)
 
@@ -208,7 +209,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         if (term.length < 2) return emptyList()
         val results = mutableListOf<ZiruliSearchResult>()
         val encodedTerm = URLEncoder.encode(term, "UTF-8")
-        val peopleUrl = baseUrl.trimEnd('/') + "/rest/v1/profiles?select=id,handle,full_name,bio&or=(handle.ilike.*$encodedTerm*,full_name.ilike.*$encodedTerm*)&id=neq.$userId&limit=30"
+        val peopleUrl = baseUrl.trimEnd('/') + "/rest/v1/profiles?select=id,handle,full_name,display_name,bio&or=(handle.ilike.*$encodedTerm*,full_name.ilike.*$encodedTerm*,display_name.ilike.*$encodedTerm*)&id=neq.$userId&limit=30"
         val peopleRequest = auth(Request.Builder().url(peopleUrl)).get().build()
         val people = http.newCall(peopleRequest).execute().use { response ->
             val raw = response.body?.string().orEmpty()
@@ -220,7 +221,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
                 if (id.isBlank()) return@mapNotNull null
                 ZiruliSearchResult(
                     "person",
-                    row.optString("full_name").ifBlank { row.optString("handle").ifBlank { "کاربر زیورالی" } },
+                    row.optString("display_name").ifBlank { row.optString("full_name") }.ifBlank { row.optString("handle").ifBlank { "کاربر زیورالی" } },
                     row.optString("handle").takeIf { it.isNotBlank() }?.let { "@$it" } ?: "کاربر زیورالی",
                     "",
                     profileId = id
@@ -922,7 +923,8 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
                     fullName = row.optString("full_name"),
                     avatarPath = row.optString("avatar_path").takeIf { it.isNotBlank() && it != "null" },
                     bio = row.optString("bio"),
-                    publicCode = ""
+                    publicCode = "",
+                    displayName = row.optString("display_name")
                 )
             }
         }.associateBy { it.id }
