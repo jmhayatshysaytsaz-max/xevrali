@@ -214,7 +214,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
 
     fun createSignedAttachmentUrl(objectPath: String): String {
         val payload = JSONObject().put("expiresIn", 3600).toString()
-        val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/storage/v1/object/sign/ziruli-media/$objectPath"))
+        val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/storage/v1/object/sign/gconnect-media/$objectPath"))
             .header("Content-Type", "application/json")
             .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
@@ -235,120 +235,23 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             return response.body?.bytes() ?: throw IllegalStateException("فایل خالی یا در دسترس نیست.")
         }
     }
-    fun sendAttachment(
-        conversationId: String,
-        userId: String,
-        fileName: String,
-        mimeType: String,
-        bytes: ByteArray,
-        messageType: String = "file",
-        clientMessageId: String = UUID.randomUUID().toString()
-    ) {
-        require(bytes.isNotEmpty()) { "فایل خالی است." }
-        require(bytes.size <= 20 * 1024 * 1024) { "حداکثر حجم فایل ۲۰ مگابایت است." }
-        val allowedMimeTypes = setOf(
-            "image/jpeg", "image/png", "image/webp", "image/gif",
-            "video/mp4", "video/webm", "audio/mpeg", "audio/mp4",
-            "audio/ogg", "audio/webm", "application/pdf", "text/plain",
-            "application/zip", "application/octet-stream"
-        )
-        require(mimeType in allowedMimeTypes) { "این نوع فایل فعلاً پشتیبانی نمی‌شود: $mimeType" }
-        require(messageType in setOf("file", "image", "video", "audio", "voice")) { "نوع پیام پیوست معتبر نیست." }
-        require(messageType != "image" || mimeType.startsWith("image/")) { "نوع فایل با پیام تصویری هماهنگ نیست." }
-        require(messageType != "video" || mimeType.startsWith("video/")) { "نوع فایل با پیام ویدئویی هماهنگ نیست." }
-        require(messageType !in setOf("audio", "voice") || mimeType.startsWith("audio/")) { "نوع فایل با پیام صوتی هماهنگ نیست." }
-        val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(100).ifBlank { "attachment" }
-        val effectiveMessageType = if (messageType != "file") messageType else when {
-            mimeType.startsWith("image/") -> "image"
-            mimeType.startsWith("video/") -> "video"
-            mimeType.startsWith("audio/") -> "audio"
-            else -> "file"
-        }
-        val objectPath = "$conversationId/$userId/${clientMessageId}_$safeName"
-        var messageId: String? = null
-        var uploaded = false
-        var messageCreated = false
+    fun sendAttachment(conversationId:String,userId:String,fileName:String,mimeType:String,bytes:ByteArray,messageType:String="file",clientMessageId:String=UUID.randomUUID().toString()) {
+        require(bytes.isNotEmpty()){"فایل خالی است."}; require(bytes.size<=20*1024*1024){"حداکثر حجم فایل ۲۰ مگابایت است."}
+        val allowed=setOf("image/jpeg","image/png","image/webp","image/gif","video/mp4","video/webm","audio/mpeg","audio/mp4","audio/ogg","audio/webm","application/pdf","text/plain","application/zip","application/octet-stream")
+        require(mimeType in allowed){"این نوع فایل پشتیبانی نمی‌شود: $mimeType"}
+        require(messageType in setOf("file","image","video","audio","voice")){"نوع پیوست معتبر نیست."}
+        val safeName=fileName.replace(Regex("[^A-Za-z0-9._-]"),"_").take(100).ifBlank{"attachment"}
+        val objectPath="$conversationId/$userId/${clientMessageId}_$safeName"
+        val upload=auth(Request.Builder().url(baseUrl.trimEnd('/')+"/storage/v1/object/gconnect-media/$objectPath")
+            .header("Content-Type",mimeType).header("x-upsert","true").post(bytes.toRequestBody(mimeType.toMediaType())).build())
+        http.newCall(upload).execute().use{r->val raw=r.body?.string().orEmpty();check(r.isSuccessful){"بارگذاری فایل ناموفق بود (${r.code}). $raw"}}
         try {
-            val upload = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/storage/v1/object/gconnect-media/$objectPath"))
-                .header("Content-Type", mimeType)
-                .header("x-upsert", "true")
-                .post(bytes.toRequestBody(mimeType.toMediaType())).build()
-            http.newCall(upload).execute().use { response ->
-                val raw = response.body?.string().orEmpty()
-                check(response.isSuccessful) { "بارگذاری فایل ناموفق بود (${response.code}). $raw" }
-                uploaded = true
-            }
-
-            val messagePayload = JSONObject()
-                .put("conversation_id", conversationId)
-                .put("sender_id", userId)
-                .put("body", safeName)
-                .put("message_type", effectiveMessageType)
-                .put("client_message_id", clientMessageId)
-                .put("metadata", JSONObject().put("bucket", "ziruli-media").put("path", objectPath)
-                    .put("mime_type", mimeType).put("size", bytes.size))
-                .toString()
-            val messageRequest = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/messages?on_conflict=sender_id,client_message_id"))
-                .header("Content-Type", "application/json")
-                .header("Prefer", "resolution=ignore-duplicates,return=representation")
-                .post(messagePayload.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
-            val insertedId = http.newCall(messageRequest).execute().use { response ->
-                val raw = response.body?.string().orEmpty()
-                check(response.isSuccessful) { "ثبت پیام فایل ناموفق بود (${response.code}). $raw" }
-                JSONArray(raw).optJSONObject(0)?.optString("id")?.takeIf { it.isNotBlank() }
-            }
-            if (insertedId != null) {
-                messageId = insertedId
-                messageCreated = true
-            } else {
-                val lookupUrl = baseUrl.trimEnd('/') + "/rest/v1/messages?select=id&sender_id=eq.$userId&client_message_id=eq.$clientMessageId&limit=1"
-                messageId = http.newCall(auth(Request.Builder().url(lookupUrl)).get().build()).execute().use { response ->
-                    val raw = response.body?.string().orEmpty()
-                    check(response.isSuccessful) { "بازیابی پیام تکراری ناموفق بود (${response.code}). $raw" }
-                    JSONArray(raw).optJSONObject(0)?.optString("id")?.takeIf { it.isNotBlank() }
-                        ?: throw IllegalStateException("شناسه پیام فایل دریافت نشد.")
-                }
-            }
-
-            val attachmentLookup = baseUrl.trimEnd('/') + "/rest/v1/message_attachments?select=id&message_id=eq.$messageId&limit=1"
-            val attachmentExists = http.newCall(auth(Request.Builder().url(attachmentLookup)).get().build()).execute().use { response ->
-                val raw = response.body?.string().orEmpty()
-                check(response.isSuccessful) { "بررسی مشخصات فایل ناموفق بود (${response.code}). $raw" }
-                JSONArray(raw).length() > 0
-            }
-            if (!attachmentExists) {
-                val attachmentPayload = JSONObject()
-                    .put("message_id", messageId)
-                    .put("uploaded_by", userId)
-                    .put("bucket_id", "ziruli-media")
-                    .put("object_path", objectPath)
-                    .put("file_name", safeName)
-                    .put("mime_type", mimeType)
-                    .put("byte_size", bytes.size)
-                    .toString()
-                http.newCall(
-                    auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/message_attachments"))
-                        .header("Content-Type", "application/json")
-                        .header("Prefer", "return=minimal")
-                        .post(attachmentPayload.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
-                ).execute().use { response ->
-                    val raw = response.body?.string().orEmpty()
-                    check(response.isSuccessful) { "ثبت مشخصات فایل ناموفق بود (${response.code}). $raw" }
-                }
-            }
-            messageId?.let { requestMessagePush(it) }
-        } catch (error: Exception) {
-            if (messageCreated) messageId?.let { id ->
-                runCatching {
-                    http.newCall(auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/messages?id=eq.$id")).delete().build())
-                        .execute().use { }
-                }
-            }
-            if (uploaded && messageCreated) runCatching {
-                http.newCall(auth(Request.Builder().url(baseUrl.trimEnd('/') + "/storage/v1/object/gconnect-media/$objectPath")).delete().build())
-                    .execute().use { }
-            }
-            throw error
+            rpc("gconnect_register_attachment",JSONObject().put("target_conversation",conversationId)
+                .put("display_file_name",safeName).put("object_path",objectPath).put("file_mime_type",mimeType)
+                .put("file_byte_size",bytes.size).put("attachment_type",messageType).put("request_nonce",clientMessageId))
+        } catch(e:Exception) {
+            runCatching { http.newCall(auth(Request.Builder().url(baseUrl.trimEnd('/')+"/storage/v1/object/gconnect-media/$objectPath").delete().build())).execute().use{} }
+            throw e
         }
     }
 
@@ -397,7 +300,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
                 val raw = response.body?.string().orEmpty()
                 check(response.isSuccessful) { "کپی رسانه برای فوروارد ناموفق بود (${response.code}). $raw" }
             }
-            metadata.put("bucket", "ziruli-media").put("path", newPath).put("size", bytes.size)
+            metadata.put("bucket", "gconnect-media").put("path", newPath).put("size", bytes.size)
             forwardedPath = newPath
         }
         val payload = JSONObject()
@@ -420,7 +323,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         if (forwardedPath != null && forwardedMessageId.isNotBlank()) {
             val mimeType = metadata.optString("mime_type", "application/octet-stream")
             val attachment = JSONObject().put("message_id", forwardedMessageId).put("uploaded_by", userId)
-                .put("bucket_id", "ziruli-media").put("object_path", forwardedPath)
+                .put("bucket_id", "gconnect-media").put("object_path", forwardedPath)
                 .put("file_name", forwardedPath.substringAfterLast('/')).put("mime_type", mimeType)
                 .put("byte_size", metadata.optLong("size"))
             val attachmentRequest = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/message_attachments"))
