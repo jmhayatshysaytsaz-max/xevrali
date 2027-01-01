@@ -228,7 +228,11 @@ class ZiruliGroupCallCoordinator(
                 if (!stopped.get()) delay(1_200L)
             }
         } finally {
-            stopped.set(true)
+            if (stopped.compareAndSet(false, true)) {
+                withContext(Dispatchers.IO) {
+                    runCatching { signaling.leaveGroupCall(callId) }
+                }
+            }
             engine.close()
         }
     }
@@ -253,6 +257,9 @@ class ZiruliGroupCallCoordinator(
 
     fun closeLocal() {
         if (stopped.compareAndSet(false, true)) {
+            thread(name = "ZiruliGroupCallLeaveOnDispose", isDaemon = true) {
+                runCatching { signaling.leaveGroupCall(callId) }
+            }
             engine.close()
         }
     }
@@ -307,6 +314,19 @@ class ZiruliGroupCallCoordinator(
             else -> "در حال اتصال"
         }
         onPeerState(remoteId, label)
+        if (state == PeerConnection.IceConnectionState.FAILED) {
+            thread(name = "ZiruliGroupPeerRecovery", isDaemon = true) {
+                val oldLink = linkByPeer.remove(remoteId)
+                if (oldLink != null) {
+                    runCatching { signaling.closeGroupCallLink(oldLink.id) }
+                }
+                engine.closePeer(remoteId)
+                initiatedPeers.remove(remoteId)
+                remoteDescriptionReady.remove(remoteId)
+                pendingRemoteIce.remove(remoteId)
+                onState("اتصال یکی از اعضا قطع شد؛ در حال مذاکرهٔ دوباره…")
+            }
+        }
         if (state == PeerConnection.IceConnectionState.CONNECTED ||
             state == PeerConnection.IceConnectionState.COMPLETED
         ) {
