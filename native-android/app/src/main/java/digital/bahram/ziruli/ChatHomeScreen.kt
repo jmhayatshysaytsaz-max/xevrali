@@ -119,6 +119,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
     var pendingDeleteDownload by remember { mutableStateOf<DownloadedZiruliAttachment?>(null) }
     var confirmClearAllDownloads by remember { mutableStateOf(false) }
     var isRecordingVoice by remember { mutableStateOf(false) }
+    var recordedVoiceFile by remember { mutableStateOf<java.io.File?>(null) }
     val callSignaling = remember(accessToken) { CallSignalingClient(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, accessToken) }
     var incomingCall by remember { mutableStateOf<CallSignalingClient.Call?>(null) }
     var incomingCallerName by remember { mutableStateOf("کاربر زیورالی") }
@@ -421,6 +422,10 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
             pendingCallPermissionAction = null
             if (granted) {
                 if (action == "incoming") incomingCall?.let { acceptIncomingCall(it) }
+                else if (action == "voice") {
+                    try { voiceRecorder.start(); isRecordingVoice = true; status = "در حال ضبط پیام صوتی…" }
+                    catch (e: Exception) { status = e.message ?: "شروع ضبط صدا ناموفق بود." }
+                }
                 else if (action.startsWith("outgoing:")) beginOutgoingCall(action.substringAfter(':'))
             } else status = "مجوز لازم برای تماس داده نشد."
         }
@@ -1016,27 +1021,66 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
             Row(Modifier.fillMaxWidth()) {
                 OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f),
                     label = { Text("پیام") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text))
-                Button(onClick = { if (!isRecordingVoice) { try { voiceRecorder.start(); isRecordingVoice = true; status = "در حال ضبط پیام صوتی…"; } catch (e: Exception) { status = e.message ?: "شروع ضبط صدا ناموفق بود." } } else { scope.launch { try { val file = withContext(Dispatchers.IO) { voiceRecorder.stop() }; isRecordingVoice = false; val bytes = withContext(Dispatchers.IO) { file.readBytes() }; val target = selected ?: throw IllegalStateException("گفت‌وگو انتخاب نشده است."); if (!hasValidatedInternet()) { withContext(Dispatchers.IO) { offlineAttachmentQueue.add(target.id, file.name, "audio/mp4", "voice", bytes) }; pendingAttachments = offlineAttachmentQueue.load(); status = "پیام صوتی رمزگذاری‌شده در صف محلی ماند؛ ارسال نشد." } else { withContext(Dispatchers.IO) { client.sendAttachment(target.id, userId, file.name, "audio/mp4", bytes, "voice") }; refreshMessages(target); status = "پیام صوتی ارسال شد." }; file.delete() } catch (e: Exception) { isRecordingVoice = false; status = e.message ?: "ارسال پیام صوتی ناموفق بود." } } } }) { Text(if (isRecordingVoice) "پایان ضبط" else "ضبط صدا") }
-                Button(onClick = { attachmentPicker.launch(arrayOf("*/*")) }) { Text("پیوست") }
-                Button(onClick = {
-                    val target = selected ?: return@Button
-                    val text = draft.trim()
-                    if (text.isNotEmpty()) {
-                        if (!hasValidatedInternet()) {
-                            offlineQueue.add(target.id, text, replyingTo?.id)
-                            pendingMessages = offlineQueue.load()
-                            draft = ""
-                            replyingTo = null
-                            status = "پیام فقط روی گوشی ذخیره شد؛ ارسال نشد."
-                        } else scope.launch {
-                            try {
-                                withContext(Dispatchers.IO) { client.sendText(target.id, userId, text, replyingTo?.id) }
-                                draft = ""
-                                refreshMessages(target)
-                            } catch (e: Exception) { status = e.message ?: "ارسال ناموفق بود" }
+                OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f),
+                    label = { Text("پیام") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text), minLines = 1, maxLines = 5)
+                Button(onClick = { attachmentPicker.launch(arrayOf("*/*")) }, modifier = Modifier.size(44.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text("＋") }
+                if (draft.isBlank()) {
+                    Button(onClick = {
+                        if (isRecordingVoice) {
+                            scope.launch {
+                                try { recordedVoiceFile = withContext(Dispatchers.IO) { voiceRecorder.stop() }; isRecordingVoice = false; status = "پیام صوتی آمادهٔ بازبینی است." }
+                                catch (e: Exception) { isRecordingVoice = false; status = e.message ?: "پایان ضبط ناموفق بود." }
+                            }
+                        } else if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                            pendingCallPermissionAction = "voice"
+                            callPermissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+                        } else {
+                            try { voiceRecorder.start(); isRecordingVoice = true; status = "در حال ضبط پیام صوتی…" }
+                            catch (e: Exception) { status = e.message ?: "شروع ضبط صدا ناموفق بود." }
                         }
+                    }, modifier = Modifier.size(44.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text(if (isRecordingVoice) "■" else "🎙") }
+                } else {
+                    Button(onClick = {
+                        val target = selected ?: return@Button
+                        val text = draft.trim()
+                        if (text.isNotEmpty()) {
+                            if (!hasValidatedInternet()) {
+                                offlineQueue.add(target.id, text, replyingTo?.id)
+                                pendingMessages = offlineQueue.load(); draft = ""; replyingTo = null
+                                status = "پیام فقط روی گوشی ذخیره شد؛ ارسال نشد."
+                            } else scope.launch {
+                                try { withContext(Dispatchers.IO) { client.sendText(target.id, userId, text, replyingTo?.id) }; draft = ""; replyingTo = null; refreshMessages(target) }
+                                catch (e: Exception) { status = e.message ?: "ارسال ناموفق بود" }
+                            }
+                        }
+                    }, modifier = Modifier.size(44.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text("➤") }
+                }
+            }
+            recordedVoiceFile?.let { voiceFile ->
+                Row(Modifier.fillMaxWidth().padding(top = 6.dp).background(Color(0xFF102E23), RoundedCornerShape(12.dp)).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("پیش‌نمایش پیام صوتی", color = Color(0xFF9FE3C8))
+                        VoiceRecordingPreview(voiceFile)
                     }
-                }, enabled = draft.isNotBlank()) { Text("ارسال") }
+                    TextButton(onClick = { voiceFile.delete(); recordedVoiceFile = null }) { Text("حذف") }
+                    TextButton(onClick = {
+                        val target = selected ?: return@TextButton
+                        scope.launch {
+                            try {
+                                val bytes = withContext(Dispatchers.IO) { voiceFile.readBytes() }
+                                if (!hasValidatedInternet()) {
+                                    withContext(Dispatchers.IO) { offlineAttachmentQueue.add(target.id, voiceFile.name, "audio/mp4", "voice", bytes) }
+                                    pendingAttachments = offlineAttachmentQueue.load(); status = "پیام صوتی در صف محلی ماند؛ ارسال نشد."
+                                } else {
+                                    withContext(Dispatchers.IO) { client.sendAttachment(target.id, userId, voiceFile.name, "audio/mp4", bytes, "voice") }
+                                    refreshMessages(target); status = "پیام صوتی ارسال شد."
+                                }
+                                voiceFile.delete(); recordedVoiceFile = null
+                            } catch (e: Exception) { status = e.message ?: "ارسال پیام صوتی ناموفق بود." }
+                        }
+                    }) { Text("ارسال") }
+                }
+            }
             }
             }
         }
