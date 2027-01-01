@@ -224,7 +224,9 @@ fun ConversationDetailsPage(
             }
         }
     }
-    val canManageGroupInvites = members.firstOrNull { it.id == userId }?.role in setOf("owner", "admin")
+    val currentMember = members.firstOrNull { it.id == userId }
+    val canManageGroupInvites = currentMember?.role == "owner" ||
+        (currentMember?.role == "admin" && (currentMember.adminPermissions["add_members"] ?: true))
 
     LaunchedEffect(conversation.id, page) {
         loading = true
@@ -355,47 +357,84 @@ fun ConversationDetailsPage(
                     )
                 }
             }
-            val myRole = members.firstOrNull { it.id == userId }?.role
+            val myRole = currentMember?.role
+            val myAdminPermissions = currentMember?.adminPermissions.orEmpty()
+            val canChangeGroupName = myRole == "owner" || (myRole == "admin" && (myAdminPermissions["change_group_name"] ?: true))
+            val canChangeGroupDescription = myRole == "owner" || (myRole == "admin" && (myAdminPermissions["change_group_description"] ?: true))
+            val canChangeGroupPhoto = myRole == "owner" || (myRole == "admin" && (myAdminPermissions["change_group_photo"] ?: true))
+            val canManageGroupPermissions = myRole == "owner" || (myRole == "admin" && (myAdminPermissions["manage_group_permissions"] ?: true))
             if (myRole == "owner" || myRole == "admin") {
-                Text("ویرایش مشخصات گروه", color = Color(0xFF9FE3C8))
-                OutlinedTextField(value = groupTitle, onValueChange = { groupTitle = it }, modifier = Modifier.fillMaxWidth(), label = { Text("نام گروه") }, singleLine = true)
-                OutlinedTextField(value = groupDescription, onValueChange = { groupDescription = it }, modifier = Modifier.fillMaxWidth(), label = { Text("توضیحات گروه") }, minLines = 2)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { avatarPicker.launch(arrayOf("image/jpeg", "image/png", "image/webp")) }) { Text("انتخاب از گالری") }
+                if (canChangeGroupName || canChangeGroupDescription) {
+                    Text("ویرایش مشخصات گروه", color = Color(0xFF9FE3C8))
+                    OutlinedTextField(
+                        value = groupTitle,
+                        onValueChange = { groupTitle = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("نام گروه") },
+                        singleLine = true,
+                        enabled = canChangeGroupName
+                    )
+                    OutlinedTextField(
+                        value = groupDescription,
+                        onValueChange = { groupDescription = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("توضیحات گروه") },
+                        minLines = 2,
+                        enabled = canChangeGroupDescription
+                    )
                     Button(onClick = {
-                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                            launchGroupCameraCapture()
-                        } else groupCameraPermission.launch(Manifest.permission.CAMERA)
-                    }) { Text("گرفتن عکس") }
-                }
-                if (!conversation.avatarPath.isNullOrBlank()) {
-                    TextButton(
-                        onClick = {
-                            scope.launch {
-                                try {
-                                    withContext(Dispatchers.IO) {
-                                        client.removeGroupAvatar(conversation.id, conversation.avatarPath)
-                                    }
-                                    onConversationUpdated()
-                                    onStatus("عکس گروه حذف شد.")
-                                } catch (error: Exception) {
-                                    onStatus(error.message ?: "حذف عکس گروه ناموفق بود.")
+                        scope.launch {
+                            try {
+                                withContext(Dispatchers.IO) {
+                                    client.updateGroupDetails(conversation.id, groupTitle, groupDescription)
                                 }
+                                onConversationUpdated()
+                                onStatus("اطلاعات گروه ذخیره و به‌روزرسانی شد.")
+                            } catch (error: Exception) {
+                                onStatus(error.message ?: "ویرایش گروه ناموفق بود.")
                             }
                         }
-                    ) { Text("حذف عکس گروه") }
+                    }) { Text("ذخیره مشخصات گروه") }
                 }
-                Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.updateGroupDetails(conversation.id, groupTitle, groupDescription) }; onConversationUpdated(); onStatus("اطلاعات گروه ذخیره و به‌روزرسانی شد.") } catch (error: Exception) { onStatus(error.message ?: "ویرایش گروه ناموفق بود.") } } }) { Text("ذخیره مشخصات گروه") }
-                Text("مجوزهای کلی گروه", color = Color(0xFF9FE3C8), style = MaterialTheme.typography.titleSmall)
-                GroupPermissionSwitch("ارسال پیام متنی", groupAllowMessages) { saveGroupPermissionChanges(messages = it) }
-                GroupPermissionSwitch("ارسال رسانه", groupAllowMedia) { saveGroupPermissionChanges(media = it) }
-                GroupPermissionSwitch("ارسال عکس", groupAllowImages) { saveGroupPermissionChanges(images = it) }
-                GroupPermissionSwitch("ارسال ویدئو", groupAllowVideos) { saveGroupPermissionChanges(videos = it) }
-                GroupPermissionSwitch("ارسال پیام صوتی", groupAllowVoiceMessages) { saveGroupPermissionChanges(voices = it) }
-                GroupPermissionSwitch("ارسال فایل", groupAllowFiles) { saveGroupPermissionChanges(files = it) }
-                GroupPermissionSwitch("شروع تماس صوتی گروهی", groupAllowGroupCalls) { saveGroupPermissionChanges(calls = it) }
-                GroupPermissionSwitch("ورود اعضا به تماس صوتی", groupAllowJoinGroupCalls) { saveGroupPermissionChanges(joinCalls = it) }
-                GroupPermissionSwitch("تماس تصویری گروهی (تا راه‌اندازی رسانه)", groupAllowGroupVideoCalls, enabled = false) { saveGroupPermissionChanges(videoCalls = it) }
+                if (canChangeGroupPhoto) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { avatarPicker.launch(arrayOf("image/jpeg", "image/png", "image/webp")) }) { Text("انتخاب از گالری") }
+                        Button(onClick = {
+                            if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                                launchGroupCameraCapture()
+                            } else groupCameraPermission.launch(Manifest.permission.CAMERA)
+                        }) { Text("گرفتن عکس") }
+                    }
+                    if (!conversation.avatarPath.isNullOrBlank()) {
+                        TextButton(
+                            onClick = {
+                                scope.launch {
+                                    try {
+                                        withContext(Dispatchers.IO) {
+                                            client.removeGroupAvatar(conversation.id, conversation.avatarPath)
+                                        }
+                                        onConversationUpdated()
+                                        onStatus("عکس گروه حذف شد.")
+                                    } catch (error: Exception) {
+                                        onStatus(error.message ?: "حذف عکس گروه ناموفق بود.")
+                                    }
+                                }
+                            }
+                        ) { Text("حذف عکس گروه") }
+                    }
+                }
+                if (canManageGroupPermissions) {
+                    Text("مجوزهای کلی گروه", color = Color(0xFF9FE3C8), style = MaterialTheme.typography.titleSmall)
+                    GroupPermissionSwitch("ارسال پیام متنی", groupAllowMessages) { saveGroupPermissionChanges(messages = it) }
+                    GroupPermissionSwitch("ارسال رسانه", groupAllowMedia) { saveGroupPermissionChanges(media = it) }
+                    GroupPermissionSwitch("ارسال عکس", groupAllowImages) { saveGroupPermissionChanges(images = it) }
+                    GroupPermissionSwitch("ارسال ویدئو", groupAllowVideos) { saveGroupPermissionChanges(videos = it) }
+                    GroupPermissionSwitch("ارسال پیام صوتی", groupAllowVoiceMessages) { saveGroupPermissionChanges(voices = it) }
+                    GroupPermissionSwitch("ارسال فایل", groupAllowFiles) { saveGroupPermissionChanges(files = it) }
+                    GroupPermissionSwitch("شروع تماس صوتی گروهی", groupAllowGroupCalls) { saveGroupPermissionChanges(calls = it) }
+                    GroupPermissionSwitch("ورود اعضا به تماس صوتی", groupAllowJoinGroupCalls) { saveGroupPermissionChanges(joinCalls = it) }
+                    GroupPermissionSwitch("تماس تصویری گروهی (تا راه‌اندازی رسانه)", groupAllowGroupVideoCalls, enabled = false) { saveGroupPermissionChanges(videoCalls = it) }
+                }
             }
         }
         if (page == "info" && conversation.kind != "direct" && canManageGroupInvites) {
