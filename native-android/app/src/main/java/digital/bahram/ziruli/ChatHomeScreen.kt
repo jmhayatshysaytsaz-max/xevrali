@@ -1178,4 +1178,3 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
             Button(onClick = { showMore = !showMore }) { Text("بیشتر") }
         }
     }
-}
