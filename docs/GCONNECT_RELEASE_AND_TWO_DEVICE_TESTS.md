@@ -20,6 +20,20 @@ Use two physical Android devices and two distinct GConnect accounts. Record the 
 
 A check is complete only when observed on both devices. Do not mark push as verified until Firebase app configuration, FCM credentials, and a real push are confirmed.
 
+## Media forwarding implementation
+
+Media forwarding now uploads a fresh copy to the destination conversation and calls `gconnect_register_forwarded_attachment`. The server validates source and destination membership, block state for direct conversations, channel publishing role, group media/file restrictions, source attachment existence, size, and destination object-path ownership. The new message retains `forwarded_from_id` and copies the original MIME type and byte size from trusted attachment metadata. This code still requires two-device verification for image, video, audio/voice, and document files.
+
+## TURN build configuration
+
+The Android Gradle build accepts these protected GitHub Actions secrets:
+
+- `TURN_URL` or `TURN_URLS`: one or more `turn:` / `turns:` endpoints (comma- or semicolon-separated in `TURN_URLS`).
+- `TURN_USERNAME` and `TURN_PASSWORD`: credentials supplied by the selected TURN operator.
+- Repository variable `TURN_ONLY`: set to `true` only after a working TURN endpoint is configured; otherwise keep it unset or `false`.
+
+These values are passed to both validation and manual release builds. The project does not select, provision, or pay for a TURN provider. Without a real TURN endpoint, calls continue using STUN where possible and may fail on restrictive networks.
+
 ## Remaining release blockers (do not skip)
 
 - [ ] Verify media forwarding on two physical devices for image, video, audio/voice, and documents. The Android client now downloads the source attachment through a signed URL and re-uploads it into the destination conversation; server authorization, size/type limits, and channel/block restrictions still need live verification.
