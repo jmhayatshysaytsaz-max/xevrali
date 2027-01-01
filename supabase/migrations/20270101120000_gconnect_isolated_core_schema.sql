@@ -132,58 +132,58 @@ create table if not exists public.gconnect_call_participants (
   primary key(call_id,user_id)
 );
 
--- Allocate a collision-safe public ID on the server, never from the client.
-create or replace function public.gconnect_generate_public_id()
-returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
-declare candidate text;
+-- Create a GConnect profile only when the signed-in user explicitly enters GConnect.
+-- This deliberately does not attach a trigger to auth.users, because the same
+-- Supabase Auth project also serves the legacy ZIRULI application.
+drop trigger if exists gconnect_on_auth_user_created on auth.users;
+drop function if exists public.gconnect_handle_new_user();
+drop function if exists public.gconnect_generate_public_id();
+
+create or replace function public.gconnect_ensure_profile(requested_name text default '')
+returns table(public_id text)
+language plpgsql
+security definer
+set search_path = public, auth, pg_temp
+as $$
+declare
+  current_user_id uuid := auth.uid();
+  candidate text;
+  existing_id text;
 begin
-  if new.public_id is not null and new.public_id <> '00000000' then
-    raise exception 'GConnect public ID is server generated';
+  if current_user_id is null then
+    raise exception 'Authentication required';
   end if;
+
+  select p.public_id into existing_id
+  from public.gconnect_profiles p where p.id = current_user_id;
+  if existing_id is not null then
+    return query select existing_id;
+    return;
+  end if;
+
   for attempt in 1..100 loop
     candidate := lpad((floor(random() * 100000000))::bigint::text, 8, '0');
     begin
       insert into public.gconnect_profiles(id, public_id, display_name)
-      values(new.id, candidate, coalesce(new.raw_user_meta_data->>'full_name',''))
-      on conflict (id) do nothing;
-      if found then
-        new.public_id := candidate;
-        return new;
-      end if;
+      values(current_user_id, candidate, left(coalesce(requested_name,''), 80));
+      insert into public.gconnect_user_settings(user_id) values(current_user_id);
+      return query select candidate;
+      return;
     exception when unique_violation then
-      -- Retry only on a public-ID collision.
+      select p.public_id into existing_id
+      from public.gconnect_profiles p where p.id = current_user_id;
+      if existing_id is not null then
+        return query select existing_id;
+        return;
+      end if;
+      -- Otherwise retry a public-ID collision.
     end;
   end loop;
   raise exception 'Unable to allocate a unique GConnect ID';
 end;
 $$;
-
--- Profile creation is driven by the authenticated account lifecycle.
-create or replace function public.gconnect_handle_new_user()
-returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
-declare candidate text;
-begin
-  for attempt in 1..100 loop
-    candidate := lpad((floor(random() * 100000000))::bigint::text, 8, '0');
-    begin
-      insert into public.gconnect_profiles(id,public_id,display_name)
-      values(new.id,candidate,coalesce(new.raw_user_meta_data->>'full_name',''));
-      insert into public.gconnect_user_settings(user_id) values(new.id);
-      return new;
-    exception when unique_violation then
-      if exists(select 1 from public.gconnect_profiles where id=new.id) then
-        return new;
-      end if;
-    end;
-  end loop;
-  raise exception 'Unable to allocate a unique GConnect ID';
-end;
-$$;
-
-drop trigger if exists gconnect_on_auth_user_created on auth.users;
-create trigger gconnect_on_auth_user_created
-after insert on auth.users
-for each row execute function public.gconnect_handle_new_user();
+revoke all on function public.gconnect_ensure_profile(text) from public, anon;
+grant execute on function public.gconnect_ensure_profile(text) to authenticated;
 
 create or replace function public.gconnect_is_member(target_conversation uuid)
 returns boolean language sql stable security invoker set search_path = public, pg_temp as $$
