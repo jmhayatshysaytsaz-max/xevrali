@@ -199,7 +199,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         if(!online) payload.put("last_seen_at",nowIsoUtc())
         val req=auth(Request.Builder().url(baseUrl.trimEnd('/')+"/rest/v1/gconnect_profiles?id=eq.$userId")
             .header("Content-Type","application/json").header("Prefer","return=minimal")
-            .patch(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build())
+            .patch(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))).build()
         http.newCall(req).execute().use{r->val raw=r.body?.string().orEmpty();check(r.isSuccessful){"به‌روزرسانی وضعیت آنلاین ناموفق بود (${r.code}). $raw"}}
     }
 
@@ -248,14 +248,14 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         val safeName=fileName.replace(Regex("[^A-Za-z0-9._-]"),"_").take(100).ifBlank{"attachment"}
         val objectPath="$conversationId/$userId/${clientMessageId}_$safeName"
         val upload=auth(Request.Builder().url(baseUrl.trimEnd('/')+"/storage/v1/object/gconnect-media/$objectPath")
-            .header("Content-Type",mimeType).header("x-upsert","true").post(bytes.toRequestBody(mimeType.toMediaType())).build())
+            .header("Content-Type",mimeType).header("x-upsert","true").post(bytes.toRequestBody(mimeType.toMediaType()))).build()
         http.newCall(upload).execute().use{r->val raw=r.body?.string().orEmpty();check(r.isSuccessful){"بارگذاری فایل ناموفق بود (${r.code}). $raw"}}
         try {
             rpc("gconnect_register_attachment",JSONObject().put("target_conversation",conversationId)
                 .put("display_file_name",safeName).put("object_path",objectPath).put("file_mime_type",mimeType)
                 .put("file_byte_size",bytes.size).put("attachment_type",messageType).put("request_nonce",clientMessageId))
         } catch(e:Exception) {
-            runCatching { http.newCall(auth(Request.Builder().url(baseUrl.trimEnd('/')+"/storage/v1/object/gconnect-media/$objectPath").delete().build())).execute().use{} }
+            runCatching { http.newCall(auth(Request.Builder().url(baseUrl.trimEnd('/')+"/storage/v1/object/gconnect-media/$objectPath").delete()).build()).execute().use{} }
             throw e
         }
     }
