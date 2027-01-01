@@ -237,6 +237,8 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                         withContext(Dispatchers.IO) { client.sendAttachment(target.id, userId, fileName, mimeType, bytes) }
                         val refreshed = withContext(Dispatchers.IO) { client.loadMessages(target.id) }
                         messages = refreshed
+                        try { withContext(Dispatchers.IO) { client.markMessagesDelivered(refreshed, userId) } }
+                        catch (_: Exception) { }
                         if (privacySettings.readReceipts) {
                             try { withContext(Dispatchers.IO) { client.markMessagesRead(refreshed, userId) } }
                             catch (_: Exception) { }
@@ -263,6 +265,8 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
             try {
                 val loaded = withContext(Dispatchers.IO) { client.loadMessages(conversation.id) }
                 messages = loaded
+                try { withContext(Dispatchers.IO) { client.markMessagesDelivered(loaded, userId) } }
+                catch (_: Exception) { }
                 if (privacySettings.readReceipts) {
                     try { withContext(Dispatchers.IO) { client.markMessagesRead(loaded, userId) } }
                     catch (_: Exception) { }
@@ -804,15 +808,24 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                             Text(message.createdAt.substringAfter('T').take(5), color = Color(0xFF667781), style = MaterialTheme.typography.labelSmall)
                             if (message.senderId == userId) Text(if (message.readByOthers) "  ✓✓ خوانده شد" else if (message.deliveredByOthers) "  ✓✓ تحویل شد" else "  ✓ ارسال شد", color = Color(0xFF667781), style = MaterialTheme.typography.labelSmall)
                         }
+                        if (message.reactionSummary.isNotBlank()) {
+                            Text(message.reactionSummary, color = Color(0xFF128C7E), style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.padding(vertical = 3.dp))
+                        }
                         if (message.deletedAt == null) {
-                            Button(onClick = {
-                                scope.launch {
-                                    try {
-                                        withContext(Dispatchers.IO) { client.toggleReaction(message.id, userId) }
-                                        status = "واکنش ثبت شد."
-                                    } catch (e: Exception) { status = e.message ?: "ثبت واکنش ناموفق بود" }
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                listOf("❤️", "👍", "😂", "😮", "😢", "🙏").forEach { emoji ->
+                                    TextButton(onClick = {
+                                        scope.launch {
+                                            try {
+                                                withContext(Dispatchers.IO) { client.toggleReaction(message.id, userId, emoji) }
+                                                selected?.let { refreshMessages(it) }
+                                                status = "واکنش ثبت شد."
+                                            } catch (e: Exception) { status = e.message ?: "ثبت واکنش ناموفق بود" }
+                                        }
+                                    }) { Text(emoji) }
                                 }
-                            }) { Text("❤️") }
+                            }
                             Button(onClick = { replyingTo = message }) { Text("پاسخ") }
                             Button(onClick = { forwardingMessage = message }) { Text("فوروارد") }
                         }
