@@ -105,8 +105,30 @@ Deno.serve(async (req: Request) => {
         return Response.json({ error: "Call not found or caller mismatch" }, { status: 404, headers: cors });
       }
       conversationId = call.conversation_id;
-      recipientIds = [call.callee_id];
       callType = call.call_type;
+
+      // Re-check both participants at delivery time. A call may have been
+      // created before a member was banned or either user blocked the other.
+      const callPair = "(" + [call.caller_id, call.callee_id].join(",") + ")";
+      const activeCallMembers: Member[] = await api(
+        "gconnect_conversation_members?select=user_id,banned_at&conversation_id=eq." +
+        encodeURIComponent(conversationId) + "&user_id=in." + encodeURIComponent(callPair) + "&banned_at=is.null"
+      );
+      if (!activeCallMembers.some(m => m.user_id === caller.id) ||
+          !activeCallMembers.some(m => m.user_id === call.callee_id)) {
+        return Response.json({ error: "Call participants are no longer active members" }, { status: 403, headers: cors });
+      }
+      const callBlocks = await api(
+        "gconnect_blocked_users?select=owner_id,blocked_id&or=" +
+        encodeURIComponent(
+          "(and(owner_id.eq." + caller.id + ",blocked_id.eq." + call.callee_id + ")," +
+          "and(owner_id.eq." + call.callee_id + ",blocked_id.eq." + caller.id + "))"
+        )
+      );
+      if (callBlocks.length > 0) {
+        return Response.json({ error: "Call notification suppressed by block settings" }, { status: 403, headers: cors });
+      }
+      recipientIds = [call.callee_id];
     } else {
       const messages = await api("gconnect_messages?select=id,conversation_id,sender_id,body,message_type,deleted_at&id=eq." + encodeURIComponent(input.message_id));
       message = messages[0];
