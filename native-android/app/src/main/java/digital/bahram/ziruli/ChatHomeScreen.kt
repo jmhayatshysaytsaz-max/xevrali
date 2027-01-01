@@ -237,8 +237,10 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                         withContext(Dispatchers.IO) { client.sendAttachment(target.id, userId, fileName, mimeType, bytes) }
                         val refreshed = withContext(Dispatchers.IO) { client.loadMessages(target.id) }
                         messages = refreshed
-                        try { withContext(Dispatchers.IO) { client.markMessagesRead(refreshed, userId) } }
-                        catch (_: Exception) { }
+                        if (privacySettings.readReceipts) {
+                            try { withContext(Dispatchers.IO) { client.markMessagesRead(refreshed, userId) } }
+                            catch (_: Exception) { }
+                        }
                         status = "فایل ارسال شد."
                     }
                 } catch (e: Exception) { status = e.message ?: "ارسال فایل ناموفق بود" }
@@ -261,8 +263,10 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
             try {
                 val loaded = withContext(Dispatchers.IO) { client.loadMessages(conversation.id) }
                 messages = loaded
-                try { withContext(Dispatchers.IO) { client.markMessagesRead(loaded, userId) } }
-                catch (_: Exception) { }
+                if (privacySettings.readReceipts) {
+                    try { withContext(Dispatchers.IO) { client.markMessagesRead(loaded, userId) } }
+                    catch (_: Exception) { }
+                }
                 status = ""
             } catch (e: Exception) { status = e.message ?: "خطا در دریافت پیام‌ها" }
         }
