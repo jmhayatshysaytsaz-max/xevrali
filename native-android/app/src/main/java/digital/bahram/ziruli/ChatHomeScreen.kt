@@ -19,6 +19,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.input.KeyboardType
@@ -859,7 +861,14 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
             }
             LazyColumn(Modifier.weight(1f, fill = true)) {
                 items(messages.filter { messageSearch.isBlank() || (it.deletedAt == null && it.body.contains(messageSearch.trim(), ignoreCase = true)) }, key = { it.id }) { message ->
-                    Column(Modifier.fillMaxWidth().padding(vertical = 5.dp).background(when (chatTheme) { "emerald" -> if (message.senderId == userId) Color(0xFF0D4938) else Color(0xFF10352C); "midnight" -> if (message.senderId == userId) Color(0xFF26354A) else Color(0xFF1B2636); "wood" -> if (message.senderId == userId) Color(0xFF60452F) else Color(0xFF3C3028); "ocean" -> if (message.senderId == userId) Color(0xFF16465C) else Color(0xFF17313D); else -> if (message.senderId == userId) Color(0xFF123A2B) else Color(0xFF18211D) }, RoundedCornerShape(16.dp)).combinedClickable(onClick = {}, onLongClick = { activeMessageMenuId = message.id }).padding(12.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 5.dp).background(when (chatTheme) { "emerald" -> if (message.senderId == userId) Color(0xFF0D4938) else Color(0xFF10352C); "midnight" -> if (message.senderId == userId) Color(0xFF26354A) else Color(0xFF1B2636); "wood" -> if (message.senderId == userId) Color(0xFF60452F) else Color(0xFF3C3028); "ocean" -> if (message.senderId == userId) Color(0xFF16465C) else Color(0xFF17313D); else -> if (message.senderId == userId) Color(0xFF123A2B) else Color(0xFF18211D) }, RoundedCornerShape(16.dp)).combinedClickable(onClick = {}, onLongClick = { activeMessageMenuId = message.id }).pointerInput(message.id) {
+                        var horizontalDrag = 0f
+                        detectHorizontalDragGestures(
+                            onHorizontalDrag = { _, amount -> horizontalDrag += amount },
+                            onDragEnd = { if (horizontalDrag < -72f && message.deletedAt == null) replyingTo = message; horizontalDrag = 0f },
+                            onDragCancel = { horizontalDrag = 0f }
+                        )
+                    }.padding(12.dp)) {
                         Text(
                             (if (message.senderId == userId) "من: " else "مخاطب: ") +
                                 (if (message.deletedAt != null) "این پیام حذف شده است" else
@@ -993,6 +1002,15 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                             }) { Text("لغو ارسال") }
                         }
                     }
+                }
+            }
+            if (replyingTo != null) {
+                Row(Modifier.fillMaxWidth().padding(bottom = 6.dp).background(Color(0xFF102E23), RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("پاسخ به پیام", color = Color(0xFF42D6A7), style = MaterialTheme.typography.labelMedium)
+                        Text(replyingTo!!.body.take(90), color = Color.White, maxLines = 1)
+                    }
+                    TextButton(onClick = { replyingTo = null }) { Text("لغو") }
                 }
             }
             Row(Modifier.fillMaxWidth()) {
