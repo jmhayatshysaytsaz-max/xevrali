@@ -12,6 +12,10 @@ android {
         applicationId = "digital.bahram.ziruli"
         minSdk = 23
         targetSdk = 36
+        // ARM64-only test APK for Galaxy A15.
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = 1
         versionName = "0.1.0"
