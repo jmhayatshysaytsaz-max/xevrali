@@ -470,10 +470,20 @@ fun ConversationDetailsPage(
                                     Text(when (member.role) { "owner" -> "مدیر اصلی"; "admin" -> "مدیر"; else -> "عضو" }, color = Color.LightGray)
                                 }
                                 if (member.bio.isNotBlank()) Text(member.bio, color = Color.LightGray)
-                                val myRole = members.firstOrNull { it.id == userId }?.role
+                                val myProfile = members.firstOrNull { it.id == userId }
+                                val myRole = myProfile?.role
+                                val myAdminPermissions = myProfile?.adminPermissions.orEmpty()
+                                val canRestrictMembers = myRole == "owner" ||
+                                    (myRole == "admin" && (myAdminPermissions["restrict_members"] ?: true))
+                                val canRemoveMembers = myRole == "owner" ||
+                                    (myRole == "admin" && (myAdminPermissions["remove_members"] ?: true))
+                                val canAppointAdmins = myRole == "owner" ||
+                                    (myRole == "admin" && (myAdminPermissions["appoint_admin"] ?: true))
                                 val canManageTarget = member.id != userId &&
-                                    (myRole == "owner" || (myRole == "admin" && member.role == "member"))
+                                    (myRole == "owner" || (myRole == "admin" && member.role == "member" &&
+                                        (canRestrictMembers || canRemoveMembers || canAppointAdmins)))
                                 if (conversation.kind != "direct" && canManageTarget) {
+                                    if (canRestrictMembers) {
                                     Text("مجوزهای مستقل این عضو", color = Color(0xFF9FE3C8), style = MaterialTheme.typography.labelLarge)
                                     fun saveMemberRestrictions(
                                         messages: Boolean = member.canSendMessages,
@@ -532,6 +542,7 @@ fun ConversationDetailsPage(
                                     GroupPermissionSwitch("ورود به تماس صوتی گروهی", member.canJoinGroupCalls) {
                                         saveMemberRestrictions(joinCallsAllowed = it)
                                     }
+                                    }
                                     if (myRole == "owner" && member.role == "admin") {
                                         Text("اختیارات اختصاصی این مدیر", color = Color(0xFF9FE3C8), style = MaterialTheme.typography.labelLarge)
                                         fun saveAdminPermission(key: String, enabled: Boolean) {
@@ -584,14 +595,16 @@ fun ConversationDetailsPage(
                                             saveAdminPermission("manage_call_participants", it)
                                         }
                                     }
-                                    if (myRole == "owner" && member.role == "member") {
+                                    if (canAppointAdmins && member.role == "member") {
                                         Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.manageGroupMember(conversation.id, member.id, "promote_admin") }; members = withContext(Dispatchers.IO) { client.loadConversationMembers(conversation.id) }; onStatus("عضو به مدیر ارتقا یافت.") } catch (error: Exception) { onStatus(error.message ?: "ارتقای مدیر ناموفق بود.") } } }) { Text("ارتقای مدیر") }
                                     }
                                     if (myRole == "owner" && member.role == "admin") {
                                         Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.manageGroupMember(conversation.id, member.id, "demote_admin") }; members = withContext(Dispatchers.IO) { client.loadConversationMembers(conversation.id) }; onStatus("دسترسی مدیریت عضو برداشته شد.") } catch (error: Exception) { onStatus(error.message ?: "کاهش دسترسی ناموفق بود.") } } }) { Text("عزل مدیر") }
                                     }
-                                    Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.manageGroupMember(conversation.id, member.id, if (member.bannedAt == null) "ban_member" else "unban_member") }; members = withContext(Dispatchers.IO) { client.loadConversationMembers(conversation.id) }; onStatus(if (member.bannedAt == null) "عضو از گروه مسدود شد." else "مسدودیت عضو برداشته شد.") } catch (error: Exception) { onStatus(error.message ?: "تغییر وضعیت مسدودسازی ناموفق بود.") } } }) { Text(if (member.bannedAt == null) "مسدود کردن" else "رفع مسدودیت") }
-                                    Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.manageGroupMember(conversation.id, member.id, "remove_member") }; members = withContext(Dispatchers.IO) { client.loadConversationMembers(conversation.id) }; onStatus("عضو از گروه حذف شد.") } catch (error: Exception) { onStatus(error.message ?: "حذف عضو ناموفق بود.") } } }) { Text("حذف عضو") }
+                                    if (canRemoveMembers) {
+                                        Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.manageGroupMember(conversation.id, member.id, if (member.bannedAt == null) "ban_member" else "unban_member") }; members = withContext(Dispatchers.IO) { client.loadConversationMembers(conversation.id) }; onStatus(if (member.bannedAt == null) "عضو از گروه مسدود شد." else "مسدودیت عضو برداشته شد.") } catch (error: Exception) { onStatus(error.message ?: "تغییر وضعیت مسدودسازی ناموفق بود.") } } }) { Text(if (member.bannedAt == null) "مسدود کردن" else "رفع مسدودیت") }
+                                        Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.manageGroupMember(conversation.id, member.id, "remove_member") }; members = withContext(Dispatchers.IO) { client.loadConversationMembers(conversation.id) }; onStatus("عضو از گروه حذف شد.") } catch (error: Exception) { onStatus(error.message ?: "حذف عضو ناموفق بود.") } } }) { Text("حذف عضو") }
+                                    }
                                 }
                             }
                         }
