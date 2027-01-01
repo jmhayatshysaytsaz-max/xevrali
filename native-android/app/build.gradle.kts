@@ -1,5 +1,12 @@
 import java.util.Base64
 
+// Escape Gradle-provided secrets and endpoints before embedding them in generated Java strings.
+fun buildConfigString(value: String): String =
+    "\"" + value.replace("\\", "\\\\")
+        .replace("\"", "\\\"")
+        .replace("\n", "\\n")
+        .replace("\r", "\\r") + "\""
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -21,17 +28,17 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = 1
         versionName = "0.1.0"
-                buildConfigField("String", "SUPABASE_URL", "\"${providers.gradleProperty("SUPABASE_URL").orElse("https://nbnymappdkxwtmyeheyu.supabase.co").get()}\"")
-                buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"${providers.gradleProperty("SUPABASE_PUBLISHABLE_KEY").orElse("sb_publishable_MmBigStBnWH896PvwnD8TA_eZcg3ZuG").get()}\"")
-                buildConfigField("String", "TURN_URL", "\"${providers.gradleProperty("TURN_URL").orElse("").get()}\"")
-                buildConfigField("String", "TURN_URLS", "\"${providers.gradleProperty("TURN_URLS").orElse("").get()}\"")
+                buildConfigField("String", "SUPABASE_URL", buildConfigString(providers.gradleProperty("SUPABASE_URL").orElse("https://nbnymappdkxwtmyeheyu.supabase.co").get()))
+                buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", buildConfigString(providers.gradleProperty("SUPABASE_PUBLISHABLE_KEY").orElse("sb_publishable_MmBigStBnWH896PvwnD8TA_eZcg3ZuG").get()))
+                buildConfigField("String", "TURN_URL", buildConfigString(providers.gradleProperty("TURN_URL").orElse("").get()))
+                buildConfigField("String", "TURN_URLS", buildConfigString(providers.gradleProperty("TURN_URLS").orElse("").get()))
                 buildConfigField("boolean", "TURN_ONLY", "${providers.gradleProperty("TURN_ONLY").orElse("false").get()}")
-                buildConfigField("String", "TURN_USERNAME", "\"${providers.gradleProperty("TURN_USERNAME").orElse("").get()}\"")
-                buildConfigField("String", "TURN_PASSWORD", "\"${providers.gradleProperty("TURN_PASSWORD").orElse("").get()}\"")
-                buildConfigField("String", "FIREBASE_APP_ID", "\"${providers.gradleProperty("FIREBASE_APP_ID").orElse("").get()}\"")
-                buildConfigField("String", "FIREBASE_API_KEY", "\"${providers.gradleProperty("FIREBASE_API_KEY").orElse("").get()}\"")
-                buildConfigField("String", "FIREBASE_PROJECT_ID", "\"${providers.gradleProperty("FIREBASE_PROJECT_ID").orElse("").get()}\"")
-                buildConfigField("String", "FIREBASE_SENDER_ID", "\"${providers.gradleProperty("FIREBASE_SENDER_ID").orElse("").get()}\"")
+                buildConfigField("String", "TURN_USERNAME", buildConfigString(providers.gradleProperty("TURN_USERNAME").orElse("").get()))
+                buildConfigField("String", "TURN_PASSWORD", buildConfigString(providers.gradleProperty("TURN_PASSWORD").orElse("").get()))
+                buildConfigField("String", "FIREBASE_APP_ID", buildConfigString(providers.gradleProperty("FIREBASE_APP_ID").orElse("").get()))
+                buildConfigField("String", "FIREBASE_API_KEY", buildConfigString(providers.gradleProperty("FIREBASE_API_KEY").orElse("").get()))
+                buildConfigField("String", "FIREBASE_PROJECT_ID", buildConfigString(providers.gradleProperty("FIREBASE_PROJECT_ID").orElse("").get()))
+                buildConfigField("String", "FIREBASE_SENDER_ID", buildConfigString(providers.gradleProperty("FIREBASE_SENDER_ID").orElse("").get()))
     }
 
 
