@@ -347,36 +347,22 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             .put("reply_message", replyToId ?: JSONObject.NULL))
     }
 
-    fun loadConversationMembers(conversationId: String): List<ZiruliProfile> {
-        val membersUrl = baseUrl.trimEnd('/') + "/rest/v1/gconnect_conversation_members?select=user_id,role,banned_at&conversation_id=eq.$conversationId&order=joined_at.asc"
-        val membersReq = auth(Request.Builder().url(membersUrl)).get().build()
-        val members = http.newCall(membersReq).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "دریافت اعضای گفتگو ناموفق بود (${response.code}). $raw" }
-            val rows = JSONArray(raw)
-            (0 until rows.length()).mapNotNull { i ->
-                rows.optJSONObject(i)?.let { Triple(it.optString("user_id"), it.optString("role", "member"), it.optString("banned_at").takeIf { value -> value.isNotBlank() && value != "null" }) }
-            }
+    fun loadConversationMembers(conversationId:String):List<ZiruliProfile> {
+        val url=baseUrl.trimEnd('/')+"/rest/v1/gconnect_conversation_members?select=user_id,role,banned_at&conversation_id=eq.$conversationId&order=joined_at.asc"
+        val members=http.newCall(auth(Request.Builder().url(url)).get().build()).execute().use{r->
+            val raw=r.body?.string().orEmpty();check(r.isSuccessful){"دریافت اعضای گفتگو ناموفق بود (${r.code}). $raw"}
+            val rows=JSONArray(raw);(0 until rows.length()).mapNotNull{i->rows.optJSONObject(i)?.let{Triple(it.optString("user_id"),it.optString("role","member"),it.optString("banned_at").takeIf{v->v.isNotBlank()&&v!="null"})}}
         }
-        if (members.isEmpty()) return emptyList()
-        val profileIds = JSONArray().apply { members.forEach { put(it.first) } }
-        val profilePayload = JSONObject().put("p_profile_ids", profileIds)
-        val profilesRequest = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/rpc/get_ziruli_profiles"))
-            .header("Content-Type", "application/json")
-            .post(profilePayload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-            .build()
-        val profiles = http.newCall(profilesRequest).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "دریافت پروفایل اعضا ناموفق بود (${response.code}). $raw" }
-            val rows = JSONArray(raw)
-            (0 until rows.length()).mapNotNull { i ->
-                rows.optJSONObject(i)?.let { row ->
-                    val id = row.optString("id")
-                    ZiruliProfile(id, row.optString("handle"), row.optString("full_name"), row.optString("avatar_path").takeIf { it.isNotBlank() && it != "null" }, row.optString("bio"))
-                }
-            }
-        }.associateBy { it.id }
-        return members.mapNotNull { (id, role, bannedAt) -> profiles[id]?.copy(role = role, bannedAt = bannedAt) }
+        if(members.isEmpty()) return emptyList()
+        val ids=members.joinToString(","){it.first}
+        val purl=baseUrl.trimEnd('/')+"/rest/v1/gconnect_profiles?select=id,username,display_name,avatar_path,about&id=in.($ids)"
+        val profiles=http.newCall(auth(Request.Builder().url(purl)).get().build()).execute().use{r->
+            val raw=r.body?.string().orEmpty();check(r.isSuccessful){"دریافت پروفایل اعضا ناموفق بود (${r.code}). $raw"}
+            val rows=JSONArray(raw);(0 until rows.length()).mapNotNull{i->rows.optJSONObject(i)?.let{row->
+                val username=row.optString("username"); ZiruliProfile(row.optString("id"),username,row.optString("display_name"),row.optString("avatar_path").takeIf{it.isNotBlank()&&it!="null"},row.optString("about"))
+            }}.associateBy{it.id}
+        }
+        return members.mapNotNull{(id,role,banned)->profiles[id]?.copy(role=role,bannedAt=banned)}
     }
 
     fun setConversationPreference(conversationId: String,userId: String,favorite: Boolean?=null,muted: Boolean?=null,hidden: Boolean?=null,theme: String?=null) {
@@ -394,28 +380,20 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         rpc("gconnect_manage_group_member",JSONObject().put("target_conversation",conversationId).put("target_user",targetUserId).put("action_key",action))
     }
 
-    fun loadBlockedUsers(userId: String): List<ZiruliProfile> {
-        val url = baseUrl.trimEnd('/') + "/rest/v1/gconnect_blocked_users?select=blocked_id&owner_id=eq.$userId&order=created_at.desc"
-        val request = auth(Request.Builder().url(url)).get().build()
-        val ids = http.newCall(request).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "دریافت فهرست کاربران مسدود ناموفق بود (${response.code}). $raw" }
-            val rows = JSONArray(raw)
-            (0 until rows.length()).mapNotNull { rows.optJSONObject(it)?.optString("blocked_id")?.takeIf { id -> id.isNotBlank() } }
+    fun loadBlockedUsers(userId:String):List<ZiruliProfile> {
+        val url=baseUrl.trimEnd('/')+"/rest/v1/gconnect_blocked_users?select=blocked_id&owner_id=eq.$userId&order=created_at.desc"
+        val ids=http.newCall(auth(Request.Builder().url(url)).get().build()).execute().use{r->
+            val raw=r.body?.string().orEmpty();check(r.isSuccessful){"دریافت فهرست مسدودها ناموفق بود (${r.code}). $raw"}
+            val rows=JSONArray(raw);(0 until rows.length()).mapNotNull{rows.optJSONObject(it)?.optString("blocked_id")?.takeIf{v->v.isNotBlank()}}
         }
-        if (ids.isEmpty()) return emptyList()
-        val payload = JSONObject().put("p_profile_ids", JSONArray().apply { ids.forEach { put(it) } })
-        val profileRequest = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/rpc/get_ziruli_profiles"))
-            .header("Content-Type", "application/json")
-            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-            .build()
-        val profiles = http.newCall(profileRequest).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            check(response.isSuccessful) { "دریافت مشخصات کاربران مسدود ناموفق بود (${response.code}). $raw" }
-            val rows = JSONArray(raw)
-            (0 until rows.length()).mapNotNull { index -> rows.optJSONObject(index)?.let { row -> ZiruliProfile(row.optString("id"), row.optString("handle"), row.optString("full_name"), row.optString("avatar_path").takeIf { it.isNotBlank() && it != "null" }, row.optString("bio")) } }
-        }.associateBy { it.id }
-        return ids.mapNotNull { profiles[it] }
+        if(ids.isEmpty()) return emptyList()
+        val joined=ids.joinToString(",")
+        val purl=baseUrl.trimEnd('/')+"/rest/v1/gconnect_profiles?select=id,username,display_name,avatar_path,about&id=in.($joined)"
+        val profiles=http.newCall(auth(Request.Builder().url(purl)).get().build()).execute().use{r->
+            val raw=r.body?.string().orEmpty();check(r.isSuccessful){"دریافت مشخصات کاربران مسدود ناموفق بود (${r.code}). $raw"}
+            val rows=JSONArray(raw);(0 until rows.length()).mapNotNull{i->rows.optJSONObject(i)?.let{row->ZiruliProfile(row.optString("id"),row.optString("username"),row.optString("display_name"),row.optString("avatar_path").takeIf{it.isNotBlank()&&it!="null"},row.optString("about"))}}.associateBy{it.id}
+        }
+        return ids.mapNotNull{profiles[it]}
     }
     fun setMemberRestrictions(conversationId:String,targetUserId:String,adminUserId:String,canSendMessages:Boolean,canSendMedia:Boolean,canSendFiles:Boolean,canSendLinks:Boolean) {
         val payload=JSONObject().put("conversation_id",conversationId).put("user_id",targetUserId).put("restricted_by",adminUserId)
