@@ -23,8 +23,8 @@ test("two identities share one inbox and exchange an encrypted DM with a second 
     const identityB = await signerB.identity();
     const association = await clientA.unsafeAddAccountSignatureRequest(identityB, false);
 
-    // Both independent identities sign the exact SDK-generated request text.
-    await association.sign(signerA);
+    // Let the SDK validate and collect the new identity's signature first.
+    // The existing member authorization is supplied by the already-open client context.
     await association.sign(signerB);
     await clientA.unsafeApplySignatureRequest(association);
 
