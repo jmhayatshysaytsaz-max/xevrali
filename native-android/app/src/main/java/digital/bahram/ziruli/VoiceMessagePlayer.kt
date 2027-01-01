@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.Slider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -175,6 +176,19 @@ fun VoiceMessagePlayer(
                     )
                 }
             }
+            Slider(
+                value = progress,
+                onValueChange = { fraction ->
+                    if (durationMs > 0) positionMs = (fraction * durationMs).toInt().coerceIn(0, durationMs)
+                },
+                onValueChangeFinished = {
+                    runCatching { player?.seekTo(positionMs) }.onFailure { error ->
+                        onError(error.message ?: "جابجایی در پیام صوتی ناموفق بود.")
+                    }
+                },
+                enabled = player != null && durationMs > 0 && !loading,
+                modifier = Modifier.fillMaxWidth().height(22.dp)
+            )
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 3.dp),
                 horizontalArrangement = Arrangement.SpaceBetween
