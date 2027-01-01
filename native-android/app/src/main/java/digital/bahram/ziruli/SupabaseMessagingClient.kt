@@ -337,7 +337,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         }
         if(ids.isEmpty()) return emptyList()
         val joined=ids.joinToString(",")
-        val purl=baseUrl.trimEnd('/')+"/rest/v1/gconnect_profiles?select=id,username,display_name,avatar_path,about&id=in.($joined)"
+        val purl=baseUrl.trimEnd('/')+"/rest/v1/gconnect_profiles?select=id,username,display_name,about&id=in.($joined)"
         val profiles=http.newCall(auth(Request.Builder().url(purl)).get().build()).execute().use{r->
             val raw=r.body?.string().orEmpty();check(r.isSuccessful){"دریافت مشخصات کاربران مسدود ناموفق بود (${r.code}). $raw"}
             val rows=JSONArray(raw);(0 until rows.length()).mapNotNull{i->rows.optJSONObject(i)?.let{row->ZiruliProfile(row.optString("id"),row.optString("username"),row.optString("display_name"),row.optString("avatar_path").takeIf{it.isNotBlank()&&it!="null"},row.optString("about"))}}.associateBy{it.id}
