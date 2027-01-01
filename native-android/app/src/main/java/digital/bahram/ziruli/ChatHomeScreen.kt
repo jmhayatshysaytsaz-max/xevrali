@@ -447,6 +447,14 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
         catch (e: Exception) { status = e.message ?: "دریافت تنظیمات حریم خصوصی ناموفق بود" }
         try { val profile = withContext(Dispatchers.IO) { privacyClient.loadOwnProfile(userId) }; profileFullName = profile.first; profileBio = profile.second }
         catch (e: Exception) { status = e.message ?: "دریافت اطلاعات حساب ناموفق بود" }
+        try {
+            ownProfile = withContext(Dispatchers.IO) { client.loadProfileCard(userId) }
+            ownAvatarUrl = ownProfile?.avatarPath?.let { path ->
+                withContext(Dispatchers.IO) { client.createSignedAttachmentUrl(path) }
+            }
+        } catch (e: Exception) {
+            status = e.message ?: "دریافت پروفایل خودت ناموفق بود."
+        }
         try { isAdminUser = withContext(Dispatchers.IO) { privacyClient.isAdmin() } }
         catch (_: Exception) { isAdminUser = false }
     }
@@ -618,14 +626,41 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
         }
     }
 
-    LaunchedEffect(conversations, accessToken) {
+    LaunchedEffect(conversations, accessToken, userId) {
         val resolved = mutableMapOf<String, String>()
-        conversations.filter { !it.avatarPath.isNullOrBlank() }.forEach { conversation ->
-            runCatching {
-                withContext(Dispatchers.IO) { client.createSignedAttachmentUrl(conversation.avatarPath!!) }
-            }.onSuccess { resolved[conversation.id] = it }
+        conversations.forEach { conversation ->
+            val photoPath = if (conversation.kind == "direct") {
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        client.loadConversationMembers(conversation.id).firstOrNull { it.id != userId }?.avatarPath
+                    }
+                }.getOrNull() ?: conversation.avatarPath
+            } else conversation.avatarPath
+            if (!photoPath.isNullOrBlank()) {
+                runCatching {
+                    withContext(Dispatchers.IO) { client.createSignedAttachmentUrl(photoPath) }
+                }.onSuccess { resolved[conversation.id] = it }
+            }
         }
         conversationAvatarUrls = resolved
+    }
+    LaunchedEffect(selected?.id, userId, accessToken) {
+        selectedPeerProfile = null
+        selectedPeerAvatarUrl = null
+        val conversation = selected
+        if (conversation != null && conversation.kind == "direct") {
+            try {
+                val peer = withContext(Dispatchers.IO) {
+                    client.loadConversationMembers(conversation.id).firstOrNull { it.id != userId }
+                }
+                selectedPeerProfile = peer
+                selectedPeerAvatarUrl = peer?.avatarPath?.let { path ->
+                    withContext(Dispatchers.IO) { client.createSignedAttachmentUrl(path) }
+                }
+            } catch (e: Exception) {
+                status = e.message ?: "دریافت پروفایل مخاطب ناموفق بود."
+            }
+        }
     }
     LaunchedEffect(selected?.id, accessToken) {
         val current = selected
