@@ -57,6 +57,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Button
 import androidx.compose.material3.Divider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -230,6 +231,9 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
     var pendingMessages by remember(userId) { mutableStateOf(offlineQueue.load()) }
     val offlineAttachmentQueue = remember(userId) { OfflineAttachmentQueue(context, userId) }
     var pendingAttachments by remember(userId) { mutableStateOf(offlineAttachmentQueue.load()) }
+    var attachmentUploadProgress by remember { mutableStateOf<Float?>(null) }
+    var attachmentUploadName by remember { mutableStateOf("") }
+    var cancelAttachmentUpload by remember { mutableStateOf(false) }
     var internetAvailable by remember { mutableStateOf(false) }
     var privacySettings by remember { mutableStateOf(ZiruliPrivacySettings()) }
     var profileFullName by remember { mutableStateOf("") }
@@ -312,8 +316,33 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
             status = "فایل رمزگذاری‌شده فقط روی گوشی در صف ماند؛ برای ارسال دوباره، «ارسال مجدد» را بزن."
             return
         }
-        withContext(Dispatchers.IO) {
-            client.sendAttachment(target.id, userId, normalizedName, mimeType, bytes, requestedMessageType)
+        attachmentUploadName = normalizedName
+        cancelAttachmentUpload = false
+        attachmentUploadProgress = 0f
+        try {
+            withContext(Dispatchers.IO) {
+                client.sendAttachment(
+                    target.id, userId, normalizedName, mimeType, bytes, requestedMessageType,
+                    onProgress = { sent, total ->
+                        Handler(Looper.getMainLooper()).post {
+                            if (!cancelAttachmentUpload) {
+                                attachmentUploadProgress = if (total > 0) (sent.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
+                            }
+                        }
+                    },
+                    shouldCancel = { cancelAttachmentUpload }
+                )
+            }
+        } catch (error: Exception) {
+            if (cancelAttachmentUpload) {
+                status = "ارسال فایل به درخواست تو لغو شد."
+                return
+            }
+            throw error
+        } finally {
+            attachmentUploadProgress = null
+            attachmentUploadName = ""
+            cancelAttachmentUpload = false
         }
         messages = withContext(Dispatchers.IO) { client.loadMessages(target.id) }
         status = "محتوا ارسال شد."
@@ -1758,6 +1787,20 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                     } finally { busy = false }
                 }
             }) else null
+        )
+        if (attachmentUploadProgress != null) AlertDialog(
+            onDismissRequest = { cancelAttachmentUpload = true },
+            title = { Text("در حال ارسال فایل") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(attachmentUploadName, color = Color.White)
+                    LinearProgressIndicator(progress = attachmentUploadProgress ?: 0f, modifier = Modifier.fillMaxWidth())
+                    Text("${((attachmentUploadProgress ?: 0f) * 100).toInt()}٪", color = Color(0xFF9FE3C8))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { cancelAttachmentUpload = true }) { Text("لغو ارسال") }
+            }
         )
         if (showStorageManager) AlertDialog(onDismissRequest = { showStorageManager = false }, title = { Text("مدیریت حافظه") }, text = { Column {
             Text("حجم فایل‌های ذخیره‌شده: ${downloadedAttachments.sumOf { it.byteSize }} بایت", color = Color(0xFF9FE3C8))
