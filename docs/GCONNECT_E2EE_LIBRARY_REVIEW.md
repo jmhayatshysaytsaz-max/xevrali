@@ -233,3 +233,102 @@ This narrows the permissive-license search: Themis is a building-block toolkit r
 - https://github.com/matrix-org/matrix-rust-sdk/blob/main/bindings/matrix-sdk-crypto-ffi/src/machine.rs
 - https://github.com/matrix-org/matrix-rust-sdk/blob/main/bindings/matrix-sdk-crypto-ffi/src/lib.rs
 - https://github.com/matrix-org/matrix-rust-components-kotlin
+
+
+## 2027-01-02 follow-up: XMTP and independent MLS implementations
+
+### Candidate G: XMTP (leading candidate for an isolated proof of concept)
+
+Official projects:
+- https://github.com/xmtp/libxmtp
+- https://docs.xmtp.org/
+- Android SDK: https://github.com/xmtp/libxmtp/tree/main/sdks/android
+
+Evidence reviewed:
+- XMTP is MIT-licensed and is a complete messaging protocol/SDK built around MLS. Its client SDK covers identity, encrypted DMs and groups, conversation state, local storage, message delivery, and attachments; it is substantially more than a cryptographic primitive.
+- The current Android SDK major version is 8.0.0. The official Kotlin instructions use `org.xmtp:android:8.0.0`, generated UniFFI Kotlin APIs under `uniffi.xmtp_sdk`, Rust-backed native code, and a matching native artifact set.
+- The Android SDK states Android API 23+ support. Its Android library uses Java 17 and requires core-library desugaring. GConnect currently uses minSdk 23 and Java/Kotlin JVM 17, so the declared platform baseline is compatible. This is not yet a successful build or dependency-resolution test inside GConnect.
+- The SDK stores a persistent local client database and supports offline startup from an existing inbox. It requires the application to store and restore the local signing key securely, and to provide a stable 32-byte local database-encryption key; omitting the latter leaves the local database unencrypted.
+- XMTP has a multi-installation/device identity model, device/installation authorization, and separate archive backup and restoration facilities. Device synchronization does not mean all old message history is automatically cloned to every new installation. Archive restore and current group/DM membership are separate operations and need explicit two-device testing.
+- XMTP's standard identity options are not the same as Supabase Auth. The generated local signer is a cryptographic identity (the SDK derives an Ethereum-style address); GConnect would need a secure, server-validated mapping from the existing Supabase account ID to the XMTP inbox identity. This must not replace Supabase Auth or force users to create blockchain accounts/transactions.
+- The currently hosted XMTP network is scheduled to shut down on February 1, 2027. SDK 8 therefore requires a self-hosted XMTP backend for a durable new deployment. The backend is a separate Rust gRPC/gRPC-Web service and requires PostgreSQL 17 or newer.
+- The backend repository's own migration files create unqualified general-purpose table/sequence names such as `envelopes`, `topic_watermark`, `identifier_association`, `push_recipient`, and `push_subscription`. The reviewed backend setup documentation exposes database connection configuration but does not document a safe per-tenant schema namespace setting. Therefore **do not point the XMTP backend at GConnect's existing Supabase database or public schema**. A separate isolated database/instance and operational backup/restore plan would be required unless a supported namespace-isolation mechanism is proven.
+- The backend's attachment transport requires an S3-compatible storage target to be configured; otherwise remote attachment upload is not available. This creates a separate storage and operations requirement.
+- Self-hosted backend authentication can be configured with API-key or JWT verification, but the authentication/mapping and service authorization design still needs review.
+
+### GConnect compatibility assessment for XMTP
+
+Read-only checks on the current project found:
+- GConnect Android app: minSdk 23, Java source/target 17, Kotlin JVM target 17, ARM64-only packaging for the target device.
+- Existing Supabase PostgreSQL server: version 17.12. This satisfies XMTP's stated PostgreSQL major-version minimum, but does **not** make it safe to share the existing project database. No migrations or SQL writes were performed.
+- Existing Supabase Auth remains the required account system. XMTP identity must be bound to the existing account through an explicit, revocable mapping; the app must never silently create a replacement Supabase account or expose private signing material to the backend.
+
+Major product/architecture impacts:
+1. XMTP would become the encrypted messaging transport for new E2EE conversations; it is not just a column-encryption library to insert beneath existing `gconnect_send_text` calls.
+2. Existing plaintext GConnect history must remain legacy plaintext and must never be silently represented as E2EE. Existing conversation IDs, member lists, search, moderation/report evidence, receipts, notifications, attachments, and forwarding need an explicit migration/interop policy.
+3. A secure user-to-inbox binding, device enrollment/revocation, loss recovery, archive backup, and device-history restore must be designed and tested before any real user conversation is moved.
+4. Self-hosting requires a dedicated continuously available backend and isolated persistent PostgreSQL. The backend also needs monitoring, backups, upgrades, ingress/TLS, rate-limit and auth configuration. Costs and a suitable no-cost always-on host have not been established.
+5. Attachments require separate S3-compatible storage configuration. Do not promise encrypted media delivery until this has been deployed and verified end to end.
+
+**Decision:** XMTP is the strongest complete, permissively licensed, Kotlin/Android-capable messaging candidate found so far and is the recommended candidate for a future isolated proof of concept using synthetic accounts only. It is **not approved for production integration yet**. The self-hosting/isolated-database requirement, account identity mapping, installation lifecycle, archive recovery, and media storage are blocking gates. Do not add the dependency to the production app or alter its messaging path until those gates are passed.
+
+### Candidate H: AWS mls-rs / mls-rs-uniffi
+
+Official project: https://github.com/awslabs/mls-rs
+
+Evidence:
+- AWS's mls-rs implements IETF MLS RFC 9420 and is dual-licensed Apache-2.0 OR MIT.
+- It supports asynchronous membership using pre-computed KeyPackages, multi-party group evolution, forward secrecy and post-compromise security; the library reports RFC conformance and test-vector/interoperability coverage.
+- The repository contains an UniFFI wrapper intended to generate Kotlin/Swift bindings. The inspected wrapper manifest is version 0.14.0 and pins a corresponding mls-rs 0.58.0 dependency family; downstream builds must keep the entire Rust crate family and crypto provider versions aligned.
+- The project security notice says it has not yet received a full independent third-party security audit.
+- An open maintainer/community discussion from August 2026 asks for clarification on mobile production support and audit roadmap; the available evidence does not establish a maintained, supported Android AAR/release path or production Android deployments.
+- MLS is a group key-management and encryption protocol, not a complete chat service. GConnect would still need to implement and review its own delivery, retry, offline queueing, per-device membership, push, local persistence, recovery, attachment encryption, and identity binding around the MLS engine.
+
+Assessment:
+- More promising than writing a protocol from scratch and potentially more customizable than Matrix, but current evidence is insufficient to treat it as a ready-made production Android messenger protocol.
+- A custom UniFFI/JNI native build and Android Keystore-backed provider/store integration would be required and independently tested.
+- Status: **research-only fallback**, not selected for GConnect implementation today.
+
+### Candidate I: standalone Kotlin MLS wrappers
+
+Small standalone Kotlin/UniFFI wrappers around OpenMLS were found, but the reviewed examples do not establish mature maintenance, independent audit, or reliable production release governance. They are not acceptable substitutes for a vetted upstream implementation.
+
+### Updated candidate ranking and decision
+
+1. **XMTP** — leading complete messaging candidate for an isolated synthetic-account PoC. MIT, maintained Kotlin Android SDK, MLS-backed DMs/groups, offline/local storage and an official self-hosted backend. Production blocked by dedicated backend/database operations, account identity mapping, device/history recovery, and attachment storage requirements.
+2. **AWS mls-rs** — promising Apache-2.0/MIT MLS engine with UniFFI bindings, but not a complete messaging transport and not yet demonstrated as a supported production Android SDK; independent audit still outstanding.
+3. **Matrix Rust SDK crypto FFI** — mature Android/Kotlin support, but Matrix-specific semantics would force a larger architecture change or unsafe custom adapter.
+4. **OpenMLS / Themis / Trixnity** — each has material platform, audit, protocol-scope, deprecated-crypto, or architecture limitations documented above.
+5. **Signal libsignal / Molly fork** — technically relevant but AGPL/support blockers remain.
+
+### Required next gates before any code integration
+
+- Confirm whether the project can operate a separate, continuously available XMTP backend and isolated PostgreSQL 17+ database without introducing unacceptable recurring cost. Do not assume the existing Supabase database is a safe host.
+- Produce a design mapping Supabase Auth users to XMTP inbox identities, including account takeover prevention, identity rotation, QR device enrollment, revocation, and recovery.
+- Verify exactly how an additional device receives current conversations and prior history; test archive backup/restore, revocation, and the 10-installation limit with synthetic accounts.
+- Establish S3-compatible encrypted media storage and test upload/download/forwarding.
+- Build a disposable isolated proof of concept with the exact pinned Android SDK and matching backend versions, run protocol interop and two-device tests, and independently review the threat model.
+- Only after these gates pass, decide whether to migrate new conversations to XMTP while preserving legacy Supabase records and existing account access.
+
+### Explicit non-changes in this review
+
+- No dependency or native library was added to GConnect.
+- No Supabase migration, table, policy, account, message, attachment, or storage object was modified.
+- The existing Supabase PostgreSQL version was read only.
+- Existing Supabase Auth and all legacy user/history data remain unchanged.
+- No app code, RPC, notification, search, moderation, or delivery behavior was changed.
+- PR #10 remains open and unmerged; main remains untouched.
+- No APK or release artifact was built.
+
+### Sources added
+
+- XMTP protocol and repository: https://github.com/xmtp/libxmtp
+- XMTP Android SDK 8 README: https://github.com/xmtp/libxmtp/blob/main/sdks/android/README.md
+- XMTP backend migrations: https://github.com/xmtp/libxmtp/tree/main/apps/backend/migrations
+- XMTP backend development and PostgreSQL requirements: https://github.com/xmtp/libxmtp/blob/main/apps/backend/DEVELOPMENT.md
+- XMTP Android package and setup: https://central.sonatype.com/artifact/org.xmtp/android
+- XMTP hosted-network sunset announcement: https://xmtp.org/blog/
+- AWS mls-rs README and security notice: https://github.com/awslabs/mls-rs
+- AWS mls-rs UniFFI wrapper: https://github.com/awslabs/mls-rs/tree/main/mls-rs-uniffi
+- AWS mls-rs mobile production support discussion: https://github.com/awslabs/mls-rs/issues/376
+- UniFFI cross-language binding generator: https://github.com/mozilla/uniffi-rs
