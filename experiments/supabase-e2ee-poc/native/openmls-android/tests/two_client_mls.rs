@@ -2,9 +2,9 @@ use openmls::{
     prelude::{tls_codec::*, *},
     *,
 };
-use openmls_basic_credential::SignatureKeyPair;
+use openmls_basic_credential::{BasicCredential, SignatureKeyPair};
 use openmls_rust_crypto::OpenMlsRustCrypto;
-use openmls_traits::{signatures::Signer, types::SignatureScheme};
+use openmls_traits::signatures::Signer;
 
 fn identity(
     label: &[u8],
