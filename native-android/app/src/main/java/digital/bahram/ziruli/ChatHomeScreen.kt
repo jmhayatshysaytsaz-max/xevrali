@@ -3,6 +3,15 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Bitmap.CompressFormat
+import android.location.Location
+import android.location.LocationManager
+import android.os.Build
+import android.os.CancellationSignal
+import android.os.Environment
+import androidx.core.content.FileProvider
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Handler
@@ -12,7 +21,9 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.content.Intent
 import android.net.Uri
+import android.content.ContentValues
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -61,6 +72,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.concurrent.Executor
+import kotlin.coroutines.resume
 import org.webrtc.VideoTrack
 
 @Composable
@@ -107,6 +123,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var appInForeground by remember { mutableStateOf(false) }
     var syncedFcmToken by remember(userId) { mutableStateOf("") }
@@ -128,6 +145,23 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
     var pendingDeleteDownload by remember { mutableStateOf<DownloadedZiruliAttachment?>(null) }
     var confirmClearAllDownloads by remember { mutableStateOf(false) }
     var isRecordingVoice by remember { mutableStateOf(false) }
+    var pendingVoiceFile by remember { mutableStateOf<File?>(null) }
+    var sendingVoice by remember { mutableStateOf(false) }
+    var showAttachmentMenu by remember { mutableStateOf(false) }
+    var showMediaOptions by remember { mutableStateOf(false) }
+    var mediaCameraFile by remember { mutableStateOf<File?>(null) }
+    var profileCameraBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var pendingAvatarBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var pendingAvatarMime by remember { mutableStateOf<String?>(null) }
+    var pendingAvatarBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var showAvatarPreview by remember { mutableStateOf(false) }
+    var ownProfile by remember { mutableStateOf<ZiruliProfile?>(null) }
+    var ownAvatarUrl by remember { mutableStateOf<String?>(null) }
+    var selectedPeerProfile by remember { mutableStateOf<ZiruliProfile?>(null) }
+    var selectedPeerAvatarUrl by remember { mutableStateOf<String?>(null) }
+    var profileDialogProfile by remember { mutableStateOf<ZiruliProfile?>(null) }
+    var profileDialogAvatarUrl by remember { mutableStateOf<String?>(null) }
+    var showProfileDialog by remember { mutableStateOf(false) }
     val callSignaling = remember(accessToken) { CallSignalingClient(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, accessToken) }
     var incomingCall by remember { mutableStateOf<CallSignalingClient.Call?>(null) }
     var incomingCallerName by remember { mutableStateOf("کاربر زیورالی") }
