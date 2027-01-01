@@ -1,0 +1,76 @@
+name: XMTP backend integration PoC
+
+on:
+  push:
+    branches:
+      - xmtp-identity-poc
+    paths:
+      - "experiments/xmtp-identity-poc/integration/**"
+      - "experiments/xmtp-identity-poc/server/**"
+      - ".github/workflows/xmtp-backend-integration.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xmtp-backend-integration-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: xmtp_poc
+          POSTGRES_USER: xmtp_poc
+          POSTGRES_PASSWORD: local-only-test-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U xmtp_poc -d xmtp_poc"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Start official XMTP backend
+        run: |
+          docker run -d --name xmtp-backend --network host \
+            -e XMTP_DATABASE_URL="postgres://xmtp_poc:local-only-test-password@127.0.0.1:5432/xmtp_poc" \
+            -v "$GITHUB_WORKSPACE/experiments/xmtp-identity-poc/server/xmtp-backend/config.toml:/etc/xmtp/config.toml:ro" \
+            ghcr.io/xmtp/backend:8.0.0-rc5 \
+            --config-file /etc/xmtp/config.toml
+      - name: Wait for XMTP gRPC listener
+        run: |
+          for attempt in $(seq 1 60); do
+            if (echo > /dev/tcp/127.0.0.1/5050) >/dev/null 2>&1; then
+              echo "XMTP backend TCP listener is ready"
+              exit 0
+            fi
+            if [ "$(docker inspect -f '{{.State.Running}}' xmtp-backend)" != "true" ]; then
+              docker logs xmtp-backend
+              exit 1
+            fi
+            sleep 2
+          done
+          docker logs xmtp-backend
+          echo "XMTP backend did not start in time"
+          exit 1
+      - name: Install pinned Node SDK
+        working-directory: experiments/xmtp-identity-poc/integration
+        run: npm install --ignore-scripts=false
+      - name: Run real XMTP identity and encrypted DM test
+        working-directory: experiments/xmtp-identity-poc/integration
+        env:
+          XMTP_BACKEND_URL: http://127.0.0.1:5050
+        run: npm test
+      - name: Show backend logs on failure
+        if: failure()
+        run: docker logs xmtp-backend
