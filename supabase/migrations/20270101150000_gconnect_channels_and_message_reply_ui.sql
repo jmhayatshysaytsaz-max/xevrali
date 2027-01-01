@@ -176,3 +176,35 @@ end;
 $$;
 revoke all on function public.gconnect_forward_text(uuid,uuid,uuid) from public, anon;
 grant execute on function public.gconnect_forward_text(uuid,uuid,uuid) to authenticated;
+
+
+-- Channel members may read the channel, but only current owners/admins may
+-- publish, edit or delete channel messages. This also closes the direct REST
+-- update path for members who were demoted after publishing.
+drop policy if exists "gconnect messages sender update" on public.gconnect_messages;
+create policy "gconnect messages sender update" on public.gconnect_messages
+for update to authenticated
+using (
+  sender_id=(select auth.uid())
+  and exists (
+    select 1
+    from public.gconnect_conversations c
+    join public.gconnect_conversation_members m on m.conversation_id=c.id
+    where c.id=gconnect_messages.conversation_id
+      and m.user_id=(select auth.uid())
+      and m.banned_at is null
+      and (c.kind<>'channel' or m.role in ('owner','admin'))
+  )
+)
+with check (
+  sender_id=(select auth.uid())
+  and exists (
+    select 1
+    from public.gconnect_conversations c
+    join public.gconnect_conversation_members m on m.conversation_id=c.id
+    where c.id=gconnect_messages.conversation_id
+      and m.user_id=(select auth.uid())
+      and m.banned_at is null
+      and (c.kind<>'channel' or m.role in ('owner','admin'))
+  )
+);
