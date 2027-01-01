@@ -189,6 +189,15 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
     fun joinConversationByInvite(code: String): String =
         rpc("gconnect_join_conversation_by_invite", JSONObject().put("invite_code", code.trim()))
 
+    fun updatePresence(userId:String,online:Boolean) {
+        val payload=JSONObject().put("presence",if(online)"online" else "offline")
+        if(!online) payload.put("last_seen_at",nowIsoUtc())
+        val req=auth(Request.Builder().url(baseUrl.trimEnd('/')+"/rest/v1/gconnect_profiles?id=eq.$userId")
+            .header("Content-Type","application/json").header("Prefer","return=minimal")
+            .patch(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build())
+        http.newCall(req).execute().use{r->val raw=r.body?.string().orEmpty();check(r.isSuccessful){"به‌روزرسانی وضعیت آنلاین ناموفق بود (${r.code}). $raw"}}
+    }
+
     fun markMessagesDelivered(messages: List<ZiruliMessage>, userId: String) {
         val incoming=messages.filter { it.senderId!=userId && it.deletedAt==null }; if(incoming.isEmpty()) return
         val payload=JSONArray(); incoming.forEach { payload.put(JSONObject().put("message_id",it.id).put("user_id",userId).put("delivered_at",nowIsoUtc())) }
