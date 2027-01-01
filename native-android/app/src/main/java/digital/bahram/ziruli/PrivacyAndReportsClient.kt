@@ -125,6 +125,32 @@ class PrivacyAndReportsClient(
         }
     }
 
+    fun removeOwnAvatar(userId: String, objectPath: String?) {
+        val safePath = objectPath?.takeIf { it.startsWith("profiles/$userId/") }
+        if (!safePath.isNullOrBlank()) {
+            val encodedPath = safePath.split("/").joinToString("/") { java.net.URLEncoder.encode(it, "UTF-8") }
+            val remove = request(baseUrl.trimEnd('/') + "/storage/v1/object/ziruli-media/$encodedPath")
+                .delete()
+                .build()
+            http.newCall(remove).execute().use { response ->
+                val raw = response.body?.string().orEmpty()
+                check(response.isSuccessful || response.code == 404) {
+                    "حذف تصویر قبلی ناموفق بود (${response.code}). $raw"
+                }
+            }
+        }
+        val payload = JSONObject().put("avatar_path", JSONObject.NULL)
+        val update = request(baseUrl.trimEnd('/') + "/rest/v1/profiles?id=eq.${URLEncoder.encode(userId, "UTF-8")}")
+            .header("Content-Type", "application/json")
+            .header("Prefer", "return=minimal")
+            .patch(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        http.newCall(update).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "حذف تصویر پروفایل از حساب ناموفق بود (${response.code}). $raw" }
+        }
+    }
+
     fun submitReport(
         reporterId: String,
         reportedUserId: String?,
