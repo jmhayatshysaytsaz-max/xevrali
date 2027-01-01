@@ -21,6 +21,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Suppress("UNUSED_PARAMETER")
 @Composable
@@ -60,8 +62,7 @@ fun AuthScreen(
             modifier = Modifier.fillMaxWidth().padding(top = 28.dp),
             shape = RoundedCornerShape(12.dp)
         ) {
-            if (openingGoogle) CircularProgressIndicator()
-            else Text("ادامه با Google")
+            Text("ادامه با Google")
         }
         if (externalMessage.isNotBlank()) {
             Text(
