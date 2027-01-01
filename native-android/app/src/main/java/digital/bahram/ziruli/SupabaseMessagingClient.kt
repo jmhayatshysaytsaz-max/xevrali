@@ -329,16 +329,41 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             val bytes = downloadAttachmentBytes(sourcePath)
             require(bytes.isNotEmpty()) { "فایل اصلی خالی یا در دسترس نیست." }
             require(bytes.size <= 20 * 1024 * 1024) { "حجم فایل برای فوروارد بیشتر از ۲۰ مگابایت است." }
-            val kind = message.messageType.takeIf { it in setOf("image", "video", "audio", "voice") } ?: "file"
-            return sendAttachment(
-                conversationId = targetConversationId,
-                userId = userId,
-                fileName = message.body.ifBlank { "gconnect-forwarded-file" },
-                mimeType = mime,
-                bytes = bytes,
-                messageType = kind
-            )
+
+            val requestNonce = UUID.randomUUID().toString()
+            val safeName = message.body.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                .take(100).ifBlank { "gconnect-forwarded-file" }
+            val destinationPath = "$targetConversationId/$userId/${requestNonce}_$safeName"
+            val upload = auth(Request.Builder()
+                .url(baseUrl.trimEnd('/') + "/storage/v1/object/gconnect-media/$destinationPath")
+                .header("Content-Type", mime)
+                .header("x-upsert", "false")
+                .post(bytes.toRequestBody(mime.toMediaType())))
+                .build()
+            http.newCall(upload).execute().use { response ->
+                val raw = response.body?.string().orEmpty()
+                check(response.isSuccessful) { "بارگذاری نسخهٔ فورواردشده ناموفق بود (${response.code}). $raw" }
+            }
+
+            return try {
+                val forwardedId = rpc("gconnect_register_forwarded_attachment", JSONObject()
+                    .put("source_message", message.id)
+                    .put("target_conversation", targetConversationId)
+                    .put("request_nonce", requestNonce)
+                    .put("object_path", destinationPath)
+                    .put("display_file_name", safeName))
+                notifyMessageSent(forwardedId)
+                forwardedId
+            } catch (error: Exception) {
+                runCatching {
+                    http.newCall(auth(Request.Builder()
+                        .url(baseUrl.trimEnd('/') + "/storage/v1/object/gconnect-media/$destinationPath")
+                        .delete()).build()).execute().use { }
+                }
+                throw error
+            }
         }
+
         val forwardedId = rpc("gconnect_forward_text",JSONObject().put("source_message",message.id)
             .put("target_conversation",targetConversationId).put("request_nonce",UUID.randomUUID().toString()))
         notifyMessageSent(forwardedId)
