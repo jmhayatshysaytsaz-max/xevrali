@@ -135,7 +135,10 @@ export function createRelayServer({ now = () => Date.now() } = {}) {
           !isText(challenge.inboxId, 8, 256) ||
           !isText(challenge.newIdentity, 42, 42) ||
           !/^0x[0-9a-fA-F]{40}$/.test(challenge.newIdentity) ||
-          !isText(challenge.signatureText, 1, 12_000) ||
+          typeof challenge.signatureText !== "string" ||
+          challenge.signatureText.length < 1 ||
+          challenge.signatureText.length > 12_000 ||
+          challenge.signatureText.includes("\\0") ||
           typeof challenge.existingMemberSignatureHex !== "string" ||
           !/^[0-9a-fA-F]{130}$/.test(challenge.existingMemberSignatureHex)
         ) {
