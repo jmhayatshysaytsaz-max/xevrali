@@ -86,8 +86,8 @@ Supabase pricing currently lists Free quotas and notes that inactive projects ca
 ## Implementation sequence
 
 1. Branch and architecture: done. This README exists on gconnect-supabase-e2ee-poc; no production branch or Supabase data was changed.
-2. Android engine spike: next. Pin an OpenMLS release and prove NDK/UniFFI builds for arm64-v8a on CI using a tiny native test only.
-3. MLS protocol test: create two synthetic clients, publish KeyPackages, establish an MLS group, exchange encrypted text, and verify wrong-key/tamper/replay failures.
+2. Android engine spike: ARM64 NDK compile probe passed on GitHub Actions. This proves native compilation only, not runtime execution on a Galaxy A15 or Kotlin/JNI integration.
+3. MLS protocol test: a two-client Alice/Bob integration test has been added. It creates independent providers and credentials, creates Bob's KeyPackage, adds Bob using MLS Commit + Welcome, checks that both clients agree on the epoch authenticator, then sends a serialized encrypted application message and verifies Bob decrypts it. CI execution is still pending; do not treat this test as passed until its GitHub Actions run is green.
 4. Supabase transport prototype: add an isolated local/test schema and RLS tests only after confirming the correct non-production Supabase project. Test ciphertext insert, Realtime notification, offline fetch, retry/idempotency and recipient isolation.
 5. QR device linking: implement only after device credentials and MLS add/remove operations are proven.
 6. Android app integration: add a separate module behind a feature flag; do not route real conversations through it yet.
@@ -96,9 +96,10 @@ Supabase pricing currently lists Free quotas and notes that inactive projects ca
 
 ## Current remaining work
 
-- Android OpenMLS NDK/UniFFI compatibility is unproven.
+- OpenMLS Android ARM64 compilation is proven; runtime, JNI/UniFFI and physical-device execution remain unproven.
+- The isolated Alice/Bob MLS integration test is written but has not yet been verified by a successful CI run.
 - No actual Supabase E2EE schema, RLS, RPC or Realtime subscription has been created.
-- No MLS key package, group, encrypted message or QR exchange has been implemented in this branch yet.
+- No QR device-linking flow has been implemented.
 - No Android APK has been packaged.
 - No two-phone test has been performed.
 - No production account/message has been changed.
