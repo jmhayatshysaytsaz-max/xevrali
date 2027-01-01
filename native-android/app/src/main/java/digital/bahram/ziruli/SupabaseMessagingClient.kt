@@ -467,6 +467,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
                 check(response.isSuccessful) { "بارگذاری فایل ناموفق بود (${response.code}). $raw" }
                 uploaded = true
             }
+            if (shouldCancel()) throw InterruptedIOException("بارگذاری به درخواست کاربر لغو شد.")
 
             val messagePayload = JSONObject()
                 .put("conversation_id", conversationId)
