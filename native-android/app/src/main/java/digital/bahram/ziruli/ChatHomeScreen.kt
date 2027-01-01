@@ -54,9 +54,10 @@ import kotlinx.coroutines.withContext
 import org.webrtc.VideoTrack
 
 @Composable
-fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: String?, notificationCallAction: String?, onNotificationCallActionConsumed: () -> Unit, onSignOut: () -> Unit, onChangePassword: suspend (String) -> Unit) {
+fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: String?, notificationCallAction: String?, notificationConversationId: String?, onNotificationConversationConsumed: () -> Unit, onNotificationCallActionConsumed: () -> Unit, onSignOut: () -> Unit, onChangePassword: suspend (String) -> Unit) {
     val client = remember(accessToken) { SupabaseMessagingClient(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, accessToken) }
     var conversations by remember { mutableStateOf<List<ZiruliConversation>>(emptyList()) }
+    var conversationsLoaded by remember { mutableStateOf(false) }
     var conversationAvatarUrls by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var messages by remember { mutableStateOf<List<ZiruliMessage>>(emptyList()) }
     var selected by remember { mutableStateOf<ZiruliConversation?>(null) }
@@ -252,7 +253,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                 conversations = withContext(Dispatchers.IO) { client.loadConversations(userId) }
                 status = if (conversations.isEmpty()) "هنوز گفتگویی نداری." else ""
             } catch (e: Exception) { status = e.message ?: "خطا در دریافت گفتگوها" }
-            finally { busy = false }
+            finally { busy = false; conversationsLoaded = true }
         }
     }
     fun refreshMessages(conversation: ZiruliConversation) {
@@ -438,6 +439,20 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                 }
             }
             onNotificationCallActionConsumed()
+        }
+    }
+
+    LaunchedEffect(notificationConversationId, conversationsLoaded, conversations) {
+        val requestedId = notificationConversationId
+        if (!requestedId.isNullOrBlank() && conversationsLoaded) {
+            val target = conversations.firstOrNull { it.id == requestedId }
+            if (target != null) {
+                selected = target
+                refreshMessages(target)
+            } else {
+                status = "گفت‌وگوی مربوط به این اعلان پیدا نشد."
+            }
+            onNotificationConversationConsumed()
         }
     }
 
