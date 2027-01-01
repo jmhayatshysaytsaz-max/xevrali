@@ -1,0 +1,58 @@
+name: Supabase E2EE OpenMLS Android ARM64 compile probe
+
+on:
+  push:
+    branches:
+      - gconnect-supabase-e2ee-poc
+    paths:
+      - "experiments/supabase-e2ee-poc/native/**"
+      - ".github/workflows/supabase-e2ee-openmls-android.yml"
+  pull_request:
+    branches:
+      - gconnect-supabase-e2ee-poc
+    paths:
+      - "experiments/supabase-e2ee-poc/native/**"
+      - ".github/workflows/supabase-e2ee-openmls-android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openmls-android-probe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android-arm64:
+    name: Compile OpenMLS for Android arm64-v8a
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable and Android target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Install Android NDK
+        uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r27c
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Build OpenMLS shared library for Android ARM64
+        working-directory: experiments/supabase-e2ee-poc/native/openmls-android
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: cargo ndk -t arm64-v8a build --release
+
+      - name: Verify Android shared library artifact
+        working-directory: experiments/supabase-e2ee-poc/native/openmls-android
+        run: |
+          test -f target/aarch64-linux-android/release/libgconnect_openmls_android.so
+          file target/aarch64-linux-android/release/libgconnect_openmls_android.so
