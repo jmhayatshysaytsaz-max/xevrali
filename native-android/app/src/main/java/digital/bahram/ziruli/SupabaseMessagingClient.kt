@@ -29,7 +29,11 @@ data class ZiruliConversation(
     val groupAllowMessages: Boolean = true,
     val groupAllowMedia: Boolean = true,
     val groupAllowFiles: Boolean = true,
-    val groupAllowGroupCalls: Boolean = false
+    val groupAllowGroupCalls: Boolean = false,
+    val groupAllowImages: Boolean = true,
+    val groupAllowVideos: Boolean = true,
+    val groupAllowVoiceMessages: Boolean = true,
+    val groupAllowGroupVideoCalls: Boolean = false
 )
 data class ZiruliMessage(val id: String, val senderId: String, val body: String, val createdAt: String, val attachmentPath: String? = null, val editedAt: String? = null, val deletedAt: String? = null, val attachmentMimeType: String? = null, val messageType: String = "text", val replyToId: String? = null, val forwardedFromId: String? = null, val deliveredByOthers: Boolean = false, val readByOthers: Boolean = false, val attachmentSizeBytes: Long? = null, val latitude: Double? = null, val longitude: Double? = null)
 data class ZiruliProfile(
@@ -44,7 +48,10 @@ data class ZiruliProfile(
     val canSendMessages: Boolean = true,
     val canSendMedia: Boolean = true,
     val canSendFiles: Boolean = true,
-    val canSendLinks: Boolean = true
+    val canSendLinks: Boolean = true,
+    val canSendImages: Boolean = true,
+    val canSendVideos: Boolean = true,
+    val canSendVoiceMessages: Boolean = true
 )
 data class ZiruliSearchResult(val kind: String, val title: String, val detail: String, val conversationId: String, val messageId: String? = null, val profileId: String? = null)
 
@@ -144,7 +151,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
     }
 
     fun loadConversations(userId: String): List<ZiruliConversation> {
-        val url = baseUrl.trimEnd('/') + "/rest/v1/conversation_members?select=conversation_id,conversations(id,kind,title,description,avatar_path,last_message_at,group_allow_messages,group_allow_media,group_allow_files,group_allow_group_calls)&user_id=eq.$userId"
+        val url = baseUrl.trimEnd('/') + "/rest/v1/conversation_members?select=conversation_id,conversations(id,kind,title,description,avatar_path,last_message_at,group_allow_messages,group_allow_media,group_allow_files,group_allow_group_calls,group_allow_images,group_allow_videos,group_allow_voice_messages,group_allow_group_video_calls)&user_id=eq.$userId"
         val req = auth(Request.Builder().url(url)).get().build()
         http.newCall(req).execute().use { response ->
             val raw = response.body?.string().orEmpty()
@@ -165,7 +172,11 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
                     groupAllowMessages = conversation.optBoolean("group_allow_messages", true),
                     groupAllowMedia = conversation.optBoolean("group_allow_media", true),
                     groupAllowFiles = conversation.optBoolean("group_allow_files", true),
-                    groupAllowGroupCalls = conversation.optBoolean("group_allow_group_calls", false)
+                    groupAllowGroupCalls = conversation.optBoolean("group_allow_group_calls", false),
+                    groupAllowImages = conversation.optBoolean("group_allow_images", true),
+                    groupAllowVideos = conversation.optBoolean("group_allow_videos", true),
+                    groupAllowVoiceMessages = conversation.optBoolean("group_allow_voice_messages", true),
+                    groupAllowGroupVideoCalls = conversation.optBoolean("group_allow_group_video_calls", false)
                 )
             }.sortedByDescending { it.id in favoriteIds }
         }
@@ -347,13 +358,21 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         allowMessages: Boolean,
         allowMedia: Boolean,
         allowFiles: Boolean,
-        allowGroupCalls: Boolean
+        allowGroupCalls: Boolean,
+        allowImages: Boolean,
+        allowVideos: Boolean,
+        allowVoiceMessages: Boolean,
+        allowGroupVideoCalls: Boolean
     ) {
         val payload = JSONObject()
             .put("group_allow_messages", allowMessages)
             .put("group_allow_media", allowMedia)
             .put("group_allow_files", allowFiles)
             .put("group_allow_group_calls", allowGroupCalls)
+            .put("group_allow_images", allowImages)
+            .put("group_allow_videos", allowVideos)
+            .put("group_allow_voice_messages", allowVoiceMessages)
+            .put("group_allow_group_video_calls", allowGroupVideoCalls)
             .put("updated_at", nowIsoUtc())
         val request = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/conversations?id=eq.$conversationId"))
             .header("Content-Type", "application/json")
@@ -560,7 +579,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             normalizedMimeType.startsWith("audio/") -> "audio"
             else -> "file"
         }
-        val objectPath = "$conversationId/$userId/${clientMessageId}_$safeName"
+        val objectPath = "$conversationId/$userId/$effectiveMessageType/${clientMessageId}_$safeName"
         var messageId: String? = null
         var uploaded = false
         var messageCreated = false
@@ -715,7 +734,8 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         if (originalPath != null) {
             val bytes = downloadAttachmentBytes(originalPath)
             val originalName = originalPath.substringAfterLast('/').takeLast(100)
-            val newPath = "$targetConversationId/$userId/${System.currentTimeMillis()}_forward_$originalName"
+            val storedType = source.optString("message_type", "file").takeIf { it in setOf("image", "video", "voice", "audio") } ?: "file"
+            val newPath = "$targetConversationId/$userId/$storedType/${System.currentTimeMillis()}_forward_$originalName"
             val mimeType = metadata.optString("mime_type", "application/octet-stream")
             val upload = auth(Request.Builder().url(storageObjectUrl(newPath)))
                 .header("Content-Type", mimeType)
@@ -890,7 +910,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         }
         if (members.isEmpty()) return emptyList()
         val restrictionsUrl = baseUrl.trimEnd('/') +
-            "/rest/v1/member_restrictions?select=user_id,can_send_messages,can_send_media,can_send_files,can_send_links,expires_at&conversation_id=eq.$conversationId"
+            "/rest/v1/member_restrictions?select=user_id,can_send_messages,can_send_media,can_send_files,can_send_links,can_send_images,can_send_videos,can_send_voice_messages,expires_at&conversation_id=eq.$conversationId"
         val restrictionsRequest = auth(Request.Builder().url(restrictionsUrl)).get().build()
         val restrictions = http.newCall(restrictionsRequest).execute().use { response ->
             val raw = response.body?.string().orEmpty()
@@ -913,7 +933,10 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
                 canSendMessages = restriction?.optBoolean("can_send_messages", true) ?: true,
                 canSendMedia = restriction?.optBoolean("can_send_media", true) ?: true,
                 canSendFiles = restriction?.optBoolean("can_send_files", true) ?: true,
-                canSendLinks = restriction?.optBoolean("can_send_links", true) ?: true
+                canSendLinks = restriction?.optBoolean("can_send_links", true) ?: true,
+                canSendImages = restriction?.optBoolean("can_send_images", true) ?: true,
+                canSendVideos = restriction?.optBoolean("can_send_videos", true) ?: true,
+                canSendVoiceMessages = restriction?.optBoolean("can_send_voice_messages", true) ?: true
             )
         }
     }
@@ -971,7 +994,18 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         }.associateBy { it.id }
         return ids.mapNotNull { profiles[it] }
     }
-    fun setMemberRestrictions(conversationId: String, targetUserId: String, adminUserId: String, canSendMessages: Boolean, canSendMedia: Boolean, canSendFiles: Boolean, canSendLinks: Boolean) {
+    fun setMemberRestrictions(
+        conversationId: String,
+        targetUserId: String,
+        adminUserId: String,
+        canSendMessages: Boolean,
+        canSendMedia: Boolean,
+        canSendFiles: Boolean,
+        canSendLinks: Boolean,
+        canSendImages: Boolean = true,
+        canSendVideos: Boolean = true,
+        canSendVoiceMessages: Boolean = true
+    ) {
         val payload = JSONObject()
             .put("conversation_id", conversationId)
             .put("user_id", targetUserId)
@@ -980,6 +1014,9 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             .put("can_send_media", canSendMedia)
             .put("can_send_files", canSendFiles)
             .put("can_send_links", canSendLinks)
+            .put("can_send_images", canSendImages)
+            .put("can_send_videos", canSendVideos)
+            .put("can_send_voice_messages", canSendVoiceMessages)
         val req = auth(Request.Builder().url(baseUrl.trimEnd('/') + "/rest/v1/member_restrictions?on_conflict=conversation_id,user_id"))
             .header("Content-Type", "application/json")
             .header("Prefer", "resolution=merge-duplicates,return=minimal")
