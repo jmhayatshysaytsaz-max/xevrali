@@ -1,15 +1,7 @@
-#:schema https://raw.githubusercontent.com/xmtp/libxmtp/main/docs/schemas/backend-v1.json
-
 [server]
-# This identifier is part of every local client database; never change it after connecting test clients.
+# Keep this identifier unchanged after any test client connects.
 identifier = "com.bahramdigital.gconnect.xmtp-poc"
 listen = "0.0.0.0:5050"
-log_level = "warn"
-log_format = "json"
-request_logger = false
 
 [database]
 url = "env:XMTP_DATABASE_URL"
-
-[telemetry]
-metrics_listen = ""
