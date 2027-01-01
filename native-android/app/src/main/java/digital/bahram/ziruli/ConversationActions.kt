@@ -51,15 +51,16 @@ fun ConversationActionMenu(
     onBlock: () -> Unit,
     onReport: () -> Unit
 ) {
+    val containerLabel = if (conversation.kind == "channel") "کانال" else "گروه"
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         if (conversation.kind == "group" || conversation.kind == "channel") {
             DropdownMenuItem(text = { Text("افزودن به فهرست") }, onClick = { onDismiss(); onFavorite() })
-            DropdownMenuItem(text = { Text("رسانه گروه") }, onClick = { onDismiss(); onPage("media") })
-            DropdownMenuItem(text = { Text("اطلاعات گروه") }, onClick = { onDismiss(); onPage("info") })
-            DropdownMenuItem(text = { Text("بی‌صدا کردن اعلان‌های این گروه") }, onClick = { onDismiss(); onMute() })
+            DropdownMenuItem(text = { Text("رسانه $containerLabel") }, onClick = { onDismiss(); onPage("media") })
+            DropdownMenuItem(text = { Text("اطلاعات $containerLabel") }, onClick = { onDismiss(); onPage("info") })
+            DropdownMenuItem(text = { Text("بی‌صدا کردن اعلان‌های این $containerLabel") }, onClick = { onDismiss(); onMute() })
             DropdownMenuItem(text = { Text("تغییر زمینه این گفت‌وگو") }, onClick = { onDismiss(); onPage("theme") })
             DropdownMenuItem(text = { Text("پاک کردن گفت‌وگو") }, onClick = { onDismiss(); onClear() })
-            DropdownMenuItem(text = { Text("خروج از گروه") }, onClick = { onDismiss(); onLeave() })
+            DropdownMenuItem(text = { Text("خروج از $containerLabel") }, onClick = { onDismiss(); onLeave() })
         } else {
             DropdownMenuItem(text = { Text("اطلاعات کاربر") }, onClick = { onDismiss(); onPage("info") })
             DropdownMenuItem(text = { Text("تغییر زمینه این گفت‌وگو") }, onClick = { onDismiss(); onPage("theme") })
@@ -119,7 +120,7 @@ fun ConversationDetailsPage(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(
                 when (page) {
-                    "info" -> if (conversation.kind == "direct") "اطلاعات کاربر" else "اطلاعات گروه"
+                    "info" -> if (conversation.kind == "direct") "اطلاعات کاربر" else "اطلاعات " + if (conversation.kind == "channel") "کانال" else "گروه"
                     "media" -> "رسانه گروه"
                     else -> "زمینه گفت‌وگو"
                 },
@@ -131,8 +132,8 @@ fun ConversationDetailsPage(
         if (page == "info" && conversation.kind != "direct") {
             val myRole = members.firstOrNull { it.id == userId }?.role
             if (myRole == "owner" || myRole == "admin") {
-                Text("ویرایش مشخصات گروه", color = Color(0xFF667781))
-                OutlinedTextField(value = groupTitle, onValueChange = { groupTitle = it }, modifier = Modifier.fillMaxWidth(), label = { Text("نام گروه") }, singleLine = true)
+                Text("ویرایش مشخصات " + if (conversation.kind == "channel") "کانال" else "گروه", color = Color(0xFF667781))
+                OutlinedTextField(value = groupTitle, onValueChange = { groupTitle = it }, modifier = Modifier.fillMaxWidth(), label = { Text(if (conversation.kind == "channel") "نام کانال" else "نام گروه") }, singleLine = true)
                 OutlinedTextField(value = groupDescription, onValueChange = { groupDescription = it }, modifier = Modifier.fillMaxWidth(), label = { Text("توضیحات گروه") }, minLines = 2)
                 Button(onClick = { avatarPicker.launch(arrayOf("image/jpeg", "image/png", "image/webp")) }) { Text("تغییر تصویر گروه") }
                 Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.updateGroupDetails(conversation.id, groupTitle, groupDescription) }; onStatus("اطلاعات گروه ذخیره شد.") } catch (error: Exception) { onStatus(error.message ?: "ویرایش گروه ناموفق بود.") } } }) { Text("ذخیره مشخصات گروه") }
