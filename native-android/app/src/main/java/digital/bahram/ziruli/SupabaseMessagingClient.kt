@@ -151,6 +151,14 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         return rpc("gconnect_create_group",JSONObject().put("group_title",title.trim()).put("group_description",""))
     }
 
+    fun createChannelConversation(title: String, description: String = ""): String {
+        require(title.trim().length in 1..80) { "نام کانال باید بین ۱ تا ۸۰ نویسه باشد." }
+        require(description.length <= 500) { "توضیحات کانال حداکثر ۵۰۰ نویسه است." }
+        return rpc("gconnect_create_channel", JSONObject()
+            .put("channel_title", title.trim())
+            .put("channel_description", description.trim()))
+    }
+
     fun updateGroupDetails(conversationId: String, title: String, description: String) {
         require(title.trim().length in 2..80) { "نام گروه باید بین ۲ تا ۸۰ نویسه باشد." }
         require(description.length <= 500) { "توضیحات گروه حداکثر ۵۰۰ نویسه است." }
