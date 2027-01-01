@@ -2,33 +2,45 @@
 
 This experiment is intentionally separate from the GConnect production Android app. It uses synthetic XMTP identities only. Nothing in this folder changes the GConnect production schema, auth, messages, or release workflow.
 
-## Implemented in this branch
+## Implemented
 
 - Native Android starter app using `org.xmtp:android:8.0.0`.
 - Local signer creation and encrypted persistence in an Android Keystore-backed AES-256-GCM vault.
 - A separate 32-byte local database encryption key and per-installation storage label.
 - Create/open client screen for an explicitly supplied HTTPS self-hosted backend.
+- QR generation and camera scanning for the two-stage pairing flow.
+- XMTP identity signature request on Phone A; Phone B signs the exact SDK-generated request text with its own local signer; Phone A applies the returned public signature.
+- Separate Android local keys and databases; no private key is copied between devices.
 - Isolated Docker Compose definition for PostgreSQL 17 and the official XMTP backend image `ghcr.io/xmtp/backend:8.0.0-rc5`.
 - A standalone short-lived pairing relay with owner/join capability tokens, request digest binding, 120-second expiry, one-time signature submission/consumption, rate limiting, body-size checks, constant-time token comparison, and no request-body logging.
-- Node tests for the relay create/read/sign/result/consume path, bad token rejection, expiry, and replay rejection.
-- Compile-only Android GitHub Actions workflow. It does not package or publish an APK.
+- Node tests for relay create/read/sign/result/consume, bad-token rejection, expiry, and replay rejection.
+
+## Automated checks: passed
+
+The current branch CI run (compile-only workflow) successfully:
+- Set up Java 17 and Android SDK 36.
+- Compiled the PoC Android Kotlin sources with Gradle 8.13.
+- Ran the Node pairing relay tests.
+
+The current backend integration CI run successfully:
+- Started PostgreSQL 17.
+- Started the official XMTP backend container and confirmed its gRPC listener.
+- Created two independent XMTP identities and linked the second identity to the first identity's inbox.
+- Confirmed both identities resolve to the same inbox ID.
+- Created a third independent synthetic user and sent an XMTP DM.
+- Synced and decrypted the message on the recipient client and verified the text.
+
+These are automated GitHub Actions tests against an ephemeral backend. They are not a physical two-phone test.
 
 ## Not yet implemented or proven
 
-- The Android UI does not yet generate/scan pairing QR codes or call the relay.
-- The XMTP backend has not been run successfully in a public deployment or on two phones.
+- No public backend has been deployed. The Docker Compose stack is ready for local development and CI only.
+- No free public always-on gRPC host with durable PostgreSQL 17 has been verified.
+- The Android QR/camera flow has compiled but has not yet been run on two physical phones.
 - The relay is not deployed; its in-memory pending sessions are intentionally lost on restart/sleep.
-- No dedicated Supabase test project or Supabase JWT/account binding is configured. The existing GConnect and ZIRULI projects are not used.
-- No successful Android compile result has yet been confirmed for the current HEAD.
-- No synthetic two-user end-to-end encrypted DM test has been completed.
-- No physical two-phone test has been performed.
+- No dedicated Supabase test project or Supabase JWT/account binding is configured. Existing GConnect/ZIRULI projects are not used.
+- No lost-device revocation, production recovery, or multi-device security review has been completed.
 - No APK has been packaged or released.
-
-## Important protocol detail
-
-A phone is not paired by copying its private key. To add a second independent XMTP identity to an existing inbox, XMTP requires approval from both the existing member and the new identity. The existing phone creates the SDK signature request and signs it with its existing local signer. The new phone signs the exact same SDK-generated signature text with its own local signer. Only public signature bytes and request metadata travel through the relay. The existing phone attaches the new signature and applies the completed SDK request. XMTP remains the authority that validates the identity update.
-
-After the new identity is linked, each phone keeps its own installation key, local database, and database encryption key. The app must confirm that both resolve to the same inbox ID before reporting pairing success.
 
 ## Run the local backend
 
@@ -49,6 +61,24 @@ npm start
 ```
 
 The relay listens on port 3000 by default. Put it behind HTTPS before using it from remote Android devices. Its in-memory sessions last at most 120 seconds; they are not durable and are not suitable for production.
+
+## Run backend identity and DM test locally
+
+Start the backend using the instructions above, then:
+
+```sh
+cd integration
+npm install
+XMTP_BACKEND_URL=http://127.0.0.1:5050 npm test
+```
+
+This creates synthetic identities in memory and verifies account association plus encrypted DM delivery. It is an isolated protocol test, not a production security audit.
+
+## Hosting decision (January 2, 2027)
+
+A public, always-on, zero-cost host for the XMTP backend has not been verified. Render free web services sleep after 15 minutes without inbound traffic, and free Postgres expires 30 days after creation. Render also documents no native external gRPC/mTLS support, and its attempt to provision the relay returned HTTP 402 requesting payment information. No Render service, paid plan, or card was added.
+
+The local Docker Compose stack is ready for controlled development and automated tests, not public production. No paid plan, paid database, or external host has been created.
 
 ## Security boundary
 
