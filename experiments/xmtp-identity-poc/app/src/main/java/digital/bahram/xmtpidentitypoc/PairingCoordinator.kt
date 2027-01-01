@@ -207,8 +207,24 @@ internal class PairingCoordinator(
         require(inboxId == vault.read("inbox-id.bin")?.decodeToString()) {
             "The existing phone's inbox ID unexpectedly changed."
         }
+
+        // Consume the relay capability only after XMTP has accepted the account update.
+        val relayConsumed = runCatching {
+            httpJson(
+                method = "POST",
+                url = "${relayBaseUrl()}/v1/pairings/$pairingId/consume",
+                body = JSONObject().put("requestDigest", digest),
+                bearer = ownerToken,
+            ).optBoolean("consumed")
+        }.getOrDefault(false)
+
         clearPending()
-        return "XMTP accepted the identity update. Existing Inbox ID remains $inboxId. Verify the second phone now."
+        val cleanupNote = if (relayConsumed) {
+            "The QR relay session was consumed."
+        } else {
+            "The XMTP link succeeded; the relay session will expire automatically within 2 minutes."
+        }
+        return "XMTP accepted the identity update. Existing Inbox ID remains $inboxId. $cleanupNote Verify the second phone now."
     }
 
     suspend fun verifyLinkedInbox(backendUrl: String): String {
