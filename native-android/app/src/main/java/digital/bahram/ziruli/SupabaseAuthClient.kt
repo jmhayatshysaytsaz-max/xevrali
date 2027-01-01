@@ -21,13 +21,91 @@ class SupabaseAuthClient(context: Context) {
         authenticate("token?grant_type=password", email, password)
 
     fun signUp(email: String, password: String): AuthResult {
-        val json = requestAuth("signup", JSONObject().put("email", email.trim()).put("password", password))
+        require(email.trim().contains("@")) { "ایمیل معتبر وارد کن." }
+        require(password.length >= 8) { "رمز ثبت‌نام باید حداقل ۸ نویسه باشد." }
+        val json = requestAuth("signup", JSONObject().put("email", email.trim().lowercase()).put("password", password))
         if (json.optString("access_token").isBlank()) {
             throw IllegalStateException("حساب ساخته شد، اما سرور هنوز تأیید ایمیل را اجباری کرده است. در تنظیمات Supabase بخش Authentication → Providers → Email، گزینه Confirm email را خاموش کن؛ سپس با همین ایمیل و رمز وارد شو.")
         }
-        return saveSession(json, email.trim())
+        return saveSession(json, email.trim().lowercase())
     }
 
+    fun sendPasswordRecovery(email: String) {
+        require(email.trim().contains("@")) { "ایمیل معتبر وارد کن." }
+        val baseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
+        val request = Request.Builder()
+            .url(Uri.parse("$baseUrl/auth/v1/recover").buildUpon().appendQueryParameter("redirect_to", OAUTH_REDIRECT_URI).build().toString())
+            .header("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
+            .header("Authorization", "Bearer ${BuildConfig.SUPABASE_PUBLISHABLE_KEY}")
+            .post(JSONObject().put("email", email.trim()).toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        http.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "ارسال ایمیل بازیابی ناموفق بود (${response.code}). $raw" }
+        }
+    }
+
+    fun isPasswordRecoveryCallback(callbackUrl: String): Boolean {
+        val uri = Uri.parse(callbackUrl)
+        val fragment = callbackFragment(uri)
+        return uri.getQueryParameter("type") == "recovery" ||
+            uri.getQueryParameter("token_hash") != null ||
+            fragment?.getQueryParameter("type") == "recovery"
+    }
+
+    fun completePasswordRecovery(callbackUrl: String): AuthResult {
+        val uri = Uri.parse(callbackUrl)
+        val fragment = callbackFragment(uri)
+        val tokenHash = uri.getQueryParameter("token_hash") ?: fragment?.getQueryParameter("token_hash")
+        if (!tokenHash.isNullOrBlank()) {
+            val json = requestAuth("verify", JSONObject().put("token_hash", tokenHash).put("type", "recovery"))
+            return saveSession(json, json.optJSONObject("user")?.optString("email").orEmpty())
+        }
+        val code = uri.getQueryParameter("code") ?: fragment?.getQueryParameter("code")
+        if (!code.isNullOrBlank()) {
+            val verifier = appContext.getSharedPreferences("ziruli_session", Context.MODE_PRIVATE)
+                .getString("oauth_code_verifier", null)
+                ?: throw IllegalStateException("درخواست بازیابی منقضی شده است؛ پیوند بازیابی را دوباره درخواست کن.")
+            val json = requestAuth("token?grant_type=pkce", JSONObject().put("auth_code", code).put("code_verifier", verifier))
+            appContext.getSharedPreferences("ziruli_session", Context.MODE_PRIVATE).edit().remove("oauth_code_verifier").apply()
+            return saveSession(json, json.optJSONObject("user")?.optString("email").orEmpty())
+        }
+        val access = fragment?.getQueryParameter("access_token")
+            ?: uri.getQueryParameter("access_token")
+            ?: throw IllegalStateException("پیوند بازیابی معتبر نیست یا منقضی شده است.")
+        val refresh = fragment?.getQueryParameter("refresh_token") ?: uri.getQueryParameter("refresh_token").orEmpty()
+        val userRequest = Request.Builder()
+            .url(BuildConfig.SUPABASE_URL.trimEnd('/') + "/auth/v1/user")
+            .header("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
+            .header("Authorization", "Bearer $access")
+            .get().build()
+        val user = http.newCall(userRequest).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "اعتبارسنجی پیوند بازیابی ناموفق بود (${response.code})." }
+            JSONObject(raw)
+        }
+        val json = JSONObject().put("access_token", access).put("refresh_token", refresh).put("user", user)
+        return saveSession(json, user.optString("email"))
+    }
+
+    private fun callbackFragment(uri: Uri): Uri? {
+        val raw = uri.encodedFragment?.takeIf { it.isNotBlank() } ?: return null
+        return Uri.parse("https://ziruli.invalid/?$raw")
+    }
+
+    fun updatePassword(accessToken: String, newPassword: String) {
+        require(newPassword.length >= 8) { "رمز جدید باید حداقل ۸ نویسه باشد." }
+        val request = Request.Builder()
+            .url(BuildConfig.SUPABASE_URL.trimEnd('/') + "/auth/v1/user")
+            .header("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
+            .header("Authorization", "Bearer $accessToken")
+            .put(JSONObject().put("password", newPassword).toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        http.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "تغییر رمز عبور ناموفق بود (${response.code}). $raw" }
+        }
+    }
     fun createGoogleOAuthUrl(): String {
         val baseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
         require(baseUrl.startsWith("https://")) { "آدرس سرور زیورالی معتبر نیست." }
@@ -86,6 +164,15 @@ class SupabaseAuthClient(context: Context) {
         appContext.getSharedPreferences("ziruli_session", Context.MODE_PRIVATE).edit().clear().apply()
     }
 
+    fun cachedSession(): AuthResult? {
+        val prefs = appContext.getSharedPreferences("ziruli_session", Context.MODE_PRIVATE)
+        val access = prefs.getString("access_token", null)?.takeIf { it.isNotBlank() } ?: return null
+        val refresh = prefs.getString("refresh_token", "").orEmpty()
+        val userId = prefs.getString("user_id", "").orEmpty()
+        if (userId.isBlank()) return null
+        return AuthResult(access, refresh, prefs.getString("email", "").orEmpty(), userId)
+    }
+
     fun refreshSession(): AuthResult? {
         val prefs = appContext.getSharedPreferences("ziruli_session", Context.MODE_PRIVATE)
         val refreshToken = prefs.getString("refresh_token", null) ?: return null
@@ -101,8 +188,15 @@ class SupabaseAuthClient(context: Context) {
         http.newCall(request).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
-                prefs.edit().clear().apply()
-                return null
+                val invalidRefresh = response.code == 400 &&
+                    (raw.contains("invalid_grant", ignoreCase = true) ||
+                     raw.contains("refresh_token_not_found", ignoreCase = true) ||
+                     raw.contains("invalid_refresh_token", ignoreCase = true))
+                if (invalidRefresh) {
+                    prefs.edit().clear().apply()
+                    return null
+                }
+                throw IllegalStateException("تمدید نشست موقتاً ناموفق بود (${response.code}). اطلاعات ورود ذخیره‌شده پاک نشد.")
             }
             val json = JSONObject(raw)
             val access = json.optString("access_token")

@@ -2,6 +2,8 @@ package digital.bahram.ziruli
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,6 +18,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,7 +48,8 @@ fun ConversationActionMenu(
     onMute: () -> Unit,
     onClear: () -> Unit,
     onLeave: () -> Unit,
-    onBlock: () -> Unit
+    onBlock: () -> Unit,
+    onReport: () -> Unit
 ) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         if (conversation.kind == "group" || conversation.kind == "channel") {
@@ -61,6 +65,7 @@ fun ConversationActionMenu(
             DropdownMenuItem(text = { Text("تغییر زمینه این گفت‌وگو") }, onClick = { onDismiss(); onPage("theme") })
             DropdownMenuItem(text = { Text("پاک کردن گفت‌وگو") }, onClick = { onDismiss(); onClear() })
             DropdownMenuItem(text = { Text("مسدود کردن کاربر") }, onClick = { onDismiss(); onBlock() })
+            DropdownMenuItem(text = { Text("گزارش کاربر") }, onClick = { onDismiss(); onReport() })
         }
     }
 }
@@ -77,16 +82,31 @@ fun ConversationDetailsPage(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            try {
+                val mime = context.contentResolver.getType(uri) ?: throw IllegalStateException("نوع تصویر مشخص نیست.")
+                val bytes = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: throw IllegalStateException("خواندن تصویر گروه ممکن نشد.")
+                }
+                withContext(Dispatchers.IO) { client.updateGroupAvatar(conversation.id, userId, mime, bytes) }
+                onStatus("تصویر گروه ذخیره شد. برای دیدن آن فهرست گفتگوها را تازه‌سازی کن.")
+            } catch (error: Exception) { onStatus(error.message ?: "تغییر تصویر گروه ناموفق بود.") }
+        }
+    }
     var members by remember(conversation.id) { mutableStateOf<List<ZiruliProfile>>(emptyList()) }
     var media by remember(conversation.id) { mutableStateOf<List<ZiruliMessage>>(emptyList()) }
     var loading by remember(conversation.id, page) { mutableStateOf(true) }
+    var groupTitle by remember(conversation.id) { mutableStateOf(conversation.title) }
+    var groupDescription by remember(conversation.id) { mutableStateOf(conversation.description) }
 
     LaunchedEffect(conversation.id, page) {
         loading = true
         try {
             if (page == "info") members = withContext(Dispatchers.IO) { client.loadConversationMembers(conversation.id) }
             if (page == "media") media = withContext(Dispatchers.IO) {
-                client.loadMessages(conversation.id).filter { it.attachmentPath != null }
+                client.loadConversationMedia(conversation.id, 500)
             }
         } catch (error: Exception) {
             onStatus(error.message ?: "بارگذاری اطلاعات ناموفق بود.")
@@ -108,6 +128,16 @@ fun ConversationDetailsPage(
             )
             TextButton(onClick = onBack) { Text("بازگشت به چت") }
         }
+        if (page == "info" && conversation.kind != "direct") {
+            val myRole = members.firstOrNull { it.id == userId }?.role
+            if (myRole == "owner" || myRole == "admin") {
+                Text("ویرایش مشخصات گروه", color = Color(0xFF9FE3C8))
+                OutlinedTextField(value = groupTitle, onValueChange = { groupTitle = it }, modifier = Modifier.fillMaxWidth(), label = { Text("نام گروه") }, singleLine = true)
+                OutlinedTextField(value = groupDescription, onValueChange = { groupDescription = it }, modifier = Modifier.fillMaxWidth(), label = { Text("توضیحات گروه") }, minLines = 2)
+                Button(onClick = { avatarPicker.launch(arrayOf("image/jpeg", "image/png", "image/webp")) }) { Text("تغییر تصویر گروه") }
+                Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.updateGroupDetails(conversation.id, groupTitle, groupDescription) }; onStatus("اطلاعات گروه ذخیره شد.") } catch (error: Exception) { onStatus(error.message ?: "ویرایش گروه ناموفق بود.") } } }) { Text("ذخیره مشخصات گروه") }
+            }
+        }
         when (page) {
             "info" -> {
                 if (loading) Text("در حال دریافت اطلاعات…", color = Color.LightGray)
@@ -125,6 +155,17 @@ fun ConversationDetailsPage(
                                     Text(when (member.role) { "owner" -> "مدیر اصلی"; "admin" -> "مدیر"; else -> "عضو" }, color = Color.LightGray)
                                 }
                                 if (member.bio.isNotBlank()) Text(member.bio, color = Color.LightGray)
+                                val myRole = members.firstOrNull { it.id == userId }?.role
+                                if (conversation.kind != "direct" && member.id != userId && (myRole == "owner" || myRole == "admin")) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.setMemberRestrictions(conversation.id, member.id, userId, false, false, false, false) }; onStatus("محدودیت‌های عضو اعمال شد.") } catch (error: Exception) { onStatus(error.message ?: "اعمال محدودیت ناموفق بود.") } } }) { Text("محدودسازی") }
+                                        Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.setMemberRestrictions(conversation.id, member.id, userId, true, true, true, true) }; onStatus("محدودیت‌های عضو برداشته شد.") } catch (error: Exception) { onStatus(error.message ?: "رفع محدودیت ناموفق بود.") } } }) { Text("رفع محدودیت") }
+                                        if (myRole == "owner" && member.role == "member") Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.manageGroupMember(conversation.id, member.id, "promote_admin") }; members = withContext(Dispatchers.IO) { client.loadConversationMembers(conversation.id) }; onStatus("عضو به مدیر ارتقا یافت.") } catch (error: Exception) { onStatus(error.message ?: "ارتقای مدیر ناموفق بود.") } } }) { Text("ارتقای مدیر") }
+                                        if (myRole == "owner" && member.role == "admin") Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.manageGroupMember(conversation.id, member.id, "demote_admin") }; members = withContext(Dispatchers.IO) { client.loadConversationMembers(conversation.id) }; onStatus("دسترسی مدیریت عضو برداشته شد.") } catch (error: Exception) { onStatus(error.message ?: "کاهش دسترسی ناموفق بود.") } } }) { Text("عزل مدیر") }
+                                        if (member.role != "admin" || myRole == "owner") Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.manageGroupMember(conversation.id, member.id, if (member.bannedAt == null) "ban_member" else "unban_member") }; members = withContext(Dispatchers.IO) { client.loadConversationMembers(conversation.id) }; onStatus(if (member.bannedAt == null) "عضو از گروه مسدود شد." else "مسدودیت عضو برداشته شد.") } catch (error: Exception) { onStatus(error.message ?: "تغییر وضعیت مسدودسازی ناموفق بود.") } } }) { Text(if (member.bannedAt == null) "مسدود کردن" else "رفع مسدودیت") }
+                                        if (member.role != "admin" || myRole == "owner") Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.manageGroupMember(conversation.id, member.id, "remove_member") }; members = withContext(Dispatchers.IO) { client.loadConversationMembers(conversation.id) }; onStatus("عضو از گروه حذف شد.") } catch (error: Exception) { onStatus(error.message ?: "حذف عضو ناموفق بود.") } } }) { Text("حذف عضو") }
+                                    }
+                                }
                             }
                         }
                     }
