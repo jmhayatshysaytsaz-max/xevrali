@@ -565,3 +565,23 @@ begin
 end $$;
 revoke all on function public.gconnect_register_attachment(uuid,text,text,text,bigint,text,uuid) from public,anon;
 grant execute on function public.gconnect_register_attachment(uuid,text,text,text,bigint,text,uuid) to authenticated;
+
+
+create or replace function public.gconnect_forward_text(source_message uuid,target_conversation uuid,request_nonce uuid)
+returns uuid language plpgsql security definer set search_path=public,auth,pg_temp as $$
+declare me uuid:=auth.uid(); source_row public.gconnect_messages%rowtype; new_id uuid;
+begin
+ if me is null then raise exception 'Authentication required'; end if;
+ if not public.gconnect_is_member(target_conversation) then raise exception 'دسترسی به مقصد ندارید'; end if;
+ select * into source_row from public.gconnect_messages where id=source_message and public.gconnect_is_member(conversation_id);
+ if source_row.id is null or source_row.deleted_at is not null then raise exception 'پیام اصلی در دسترس نیست'; end if;
+ if source_row.message_type<>'text' then raise exception 'فوروارد رسانه در این مرحله پشتیبانی نمی‌شود'; end if;
+ insert into public.gconnect_messages(conversation_id,sender_id,client_nonce,body,message_type,forwarded_from_id)
+ values(target_conversation,me,request_nonce,source_row.body,'text',source_row.id)
+ on conflict(sender_id,client_nonce) do update set client_nonce=excluded.client_nonce
+ returning id into new_id;
+ update public.gconnect_conversations set updated_at=now() where id=target_conversation;
+ return new_id;
+end $$;
+revoke all on function public.gconnect_forward_text(uuid,uuid,uuid) from public,anon;
+grant execute on function public.gconnect_forward_text(uuid,uuid,uuid) to authenticated;
