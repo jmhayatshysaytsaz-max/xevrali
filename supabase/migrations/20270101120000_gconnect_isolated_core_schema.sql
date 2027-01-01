@@ -766,3 +766,45 @@ end $$;
 revoke select on public.gconnect_profiles from authenticated;
 grant select(id,public_id,display_name,username,avatar_path,about,created_at,updated_at)
 on public.gconnect_profiles to authenticated;
+
+
+-- Return conversation member profiles through a privacy-aware server function.
+-- Ordinary profile discovery never receives avatar paths or presence timestamps.
+create or replace function public.gconnect_get_conversation_profiles(target_conversation uuid)
+returns table(
+ user_id uuid, username text, display_name text, avatar_path text, about text,
+ presence text, last_seen_at timestamptz, role text, banned_at timestamptz
+)
+language plpgsql stable security definer set search_path=public,auth,pg_temp as $$
+declare me uuid:=auth.uid();
+begin
+ if me is null then raise exception 'Authentication required'; end if;
+ if not public.gconnect_is_member(target_conversation) then raise exception 'دسترسی به گفتگو ندارید'; end if;
+ return query
+ select p.id,p.username,p.display_name,
+   case when p.id=me or coalesce(s.photo_visibility,'everyone')='everyone'
+     or (coalesce(s.photo_visibility,'everyone')='contacts' and exists(
+       select 1 from public.gconnect_contacts c where c.owner_id=p.id and c.contact_id=me
+     )) then p.avatar_path else null end,
+   p.about,
+   case when p.id=me or coalesce(s.online_visibility,'everyone')='everyone'
+     or (coalesce(s.online_visibility,'everyone')='contacts' and exists(
+       select 1 from public.gconnect_contacts c where c.owner_id=p.id and c.contact_id=me
+     )) then p.presence else null end,
+   case when p.id=me or coalesce(s.last_seen_visibility,'everyone')='everyone'
+     or (coalesce(s.last_seen_visibility,'everyone')='contacts' and exists(
+       select 1 from public.gconnect_contacts c where c.owner_id=p.id and c.contact_id=me
+     )) then p.last_seen_at else null end,
+   m.role,m.banned_at
+ from public.gconnect_conversation_members m
+ join public.gconnect_profiles p on p.id=m.user_id
+ left join public.gconnect_user_settings s on s.user_id=p.id
+ where m.conversation_id=target_conversation
+ order by m.joined_at asc;
+end $$;
+revoke all on function public.gconnect_get_conversation_profiles(uuid) from public,anon;
+grant execute on function public.gconnect_get_conversation_profiles(uuid) to authenticated;
+
+revoke select on public.gconnect_profiles from authenticated;
+grant select(id,public_id,display_name,username,about,created_at,updated_at)
+on public.gconnect_profiles to authenticated;
