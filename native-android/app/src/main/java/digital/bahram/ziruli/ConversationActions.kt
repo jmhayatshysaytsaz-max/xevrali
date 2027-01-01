@@ -121,7 +121,7 @@ fun ConversationDetailsPage(
             Text(
                 when (page) {
                     "info" -> if (conversation.kind == "direct") "اطلاعات کاربر" else "اطلاعات " + if (conversation.kind == "channel") "کانال" else "گروه"
-                    "media" -> "رسانه گروه"
+                    "media" -> "رسانه " + if (conversation.kind == "channel") "کانال" else "گروه"
                     else -> "زمینه گفت‌وگو"
                 },
                 color = Color(0xFF128C7E),
@@ -134,9 +134,9 @@ fun ConversationDetailsPage(
             if (myRole == "owner" || myRole == "admin") {
                 Text("ویرایش مشخصات " + if (conversation.kind == "channel") "کانال" else "گروه", color = Color(0xFF667781))
                 OutlinedTextField(value = groupTitle, onValueChange = { groupTitle = it }, modifier = Modifier.fillMaxWidth(), label = { Text(if (conversation.kind == "channel") "نام کانال" else "نام گروه") }, singleLine = true)
-                OutlinedTextField(value = groupDescription, onValueChange = { groupDescription = it }, modifier = Modifier.fillMaxWidth(), label = { Text("توضیحات گروه") }, minLines = 2)
-                Button(onClick = { avatarPicker.launch(arrayOf("image/jpeg", "image/png", "image/webp")) }) { Text("تغییر تصویر گروه") }
-                Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.updateGroupDetails(conversation.id, groupTitle, groupDescription) }; onStatus("اطلاعات گروه ذخیره شد.") } catch (error: Exception) { onStatus(error.message ?: "ویرایش گروه ناموفق بود.") } } }) { Text("ذخیره مشخصات گروه") }
+                OutlinedTextField(value = groupDescription, onValueChange = { groupDescription = it }, modifier = Modifier.fillMaxWidth(), label = { Text("توضیحات " + if (conversation.kind == "channel") "کانال" else "گروه") }, minLines = 2)
+                Button(onClick = { avatarPicker.launch(arrayOf("image/jpeg", "image/png", "image/webp")) }) { Text("تغییر تصویر " + if (conversation.kind == "channel") "کانال" else "گروه") }
+                Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.updateGroupDetails(conversation.id, groupTitle, groupDescription) }; onStatus("اطلاعات " + (if (conversation.kind == "channel") "کانال" else "گروه") + " ذخیره شد.") } catch (error: Exception) { onStatus(error.message ?: "ویرایش گروه ناموفق بود.") } } }) { Text("ذخیره مشخصات " + if (conversation.kind == "channel") "کانال" else "گروه") }
             }
         }
         when (page) {
