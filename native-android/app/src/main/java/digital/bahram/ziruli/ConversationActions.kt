@@ -1,5 +1,11 @@
 package digital.bahram.ziruli
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Bitmap.CompressFormat
+import java.io.ByteArrayOutputStream
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -35,8 +41,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -92,6 +100,25 @@ fun ConversationDetailsPage(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var pendingGroupAvatar by remember(conversation.id) { mutableStateOf<Bitmap?>(null) }
+    var showGroupAvatarCrop by remember(conversation.id) { mutableStateOf(false) }
+    var showGroupAvatarPreview by remember(conversation.id) { mutableStateOf(false) }
+    var groupAvatarSaving by remember(conversation.id) { mutableStateOf(false) }
+
+    fun stageGroupAvatar(bytes: ByteArray, mime: String) {
+        if (mime !in setOf("image/jpeg", "image/png", "image/webp") || bytes.isEmpty() || bytes.size > 5 * 1024 * 1024) {
+            onStatus("تصویر گروه باید JPG، PNG یا WebP و حداکثر ۵ مگابایت باشد.")
+            return
+        }
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        if (bitmap == null) {
+            onStatus("خواندن تصویر انتخاب‌شده ممکن نشد.")
+            return
+        }
+        pendingGroupAvatar = bitmap
+        showGroupAvatarCrop = true
+    }
+
     val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             try {
@@ -100,11 +127,20 @@ fun ConversationDetailsPage(
                     context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                         ?: throw IllegalStateException("خواندن تصویر گروه ممکن نشد.")
                 }
-                withContext(Dispatchers.IO) { client.updateGroupAvatar(conversation.id, userId, mime, bytes) }
-                onConversationUpdated()
-                onStatus("تصویر گروه ذخیره و در فهرست گفتگوها به‌روزرسانی شد.")
-            } catch (error: Exception) { onStatus(error.message ?: "تغییر تصویر گروه ناموفق بود.") }
+                stageGroupAvatar(bytes, mime)
+            } catch (error: Exception) { onStatus(error.message ?: "انتخاب تصویر گروه ناموفق بود.") }
         }
+    }
+    val groupCameraPicker = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
+        if (bitmap != null) {
+            val output = ByteArrayOutputStream()
+            bitmap.compress(CompressFormat.JPEG, 92, output)
+            stageGroupAvatar(output.toByteArray(), "image/jpeg")
+        } else onStatus("گرفتن عکس گروه لغو شد.")
+    }
+    val groupCameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) groupCameraPicker.launch(null)
+        else onStatus("برای گرفتن عکس گروه باید مجوز دوربین را بدهی.")
     }
     var members by remember(conversation.id) { mutableStateOf<List<ZiruliProfile>>(emptyList()) }
     var media by remember(conversation.id) { mutableStateOf<List<ZiruliMessage>>(emptyList()) }
@@ -153,6 +189,75 @@ fun ConversationDetailsPage(
         } finally {
             loading = false
         }
+    }
+
+    if (showGroupAvatarCrop && pendingGroupAvatar != null) {
+        AvatarCropDialog(
+            sourceBitmap = pendingGroupAvatar!!,
+            onDismiss = {
+                showGroupAvatarCrop = false
+                pendingGroupAvatar = null
+            },
+            onConfirm = { cropped ->
+                pendingGroupAvatar = cropped
+                showGroupAvatarCrop = false
+                showGroupAvatarPreview = true
+            }
+        )
+    }
+    if (showGroupAvatarPreview && pendingGroupAvatar != null) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!groupAvatarSaving) {
+                    showGroupAvatarPreview = false
+                    pendingGroupAvatar = null
+                }
+            },
+            title = { Text("پیش‌نمایش عکس گروه") },
+            text = {
+                Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+                    androidx.compose.foundation.Image(
+                        bitmap = pendingGroupAvatar!!.asImageBitmap(),
+                        contentDescription = "پیش‌نمایش عکس گروه",
+                        modifier = Modifier.size(180.dp).clip(CircleShape)
+                    )
+                    Text("تصویر مربعی را بررسی کن و سپس ذخیره کن.")
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !groupAvatarSaving,
+                    onClick = {
+                        val selectedBitmap = pendingGroupAvatar ?: return@Button
+                        scope.launch {
+                            groupAvatarSaving = true
+                            try {
+                                val output = ByteArrayOutputStream()
+                                selectedBitmap.compress(CompressFormat.JPEG, 90, output)
+                                withContext(Dispatchers.IO) {
+                                    client.updateGroupAvatar(conversation.id, userId, "image/jpeg", output.toByteArray())
+                                }
+                                showGroupAvatarPreview = false
+                                pendingGroupAvatar = null
+                                onConversationUpdated()
+                                onStatus("عکس گروه ذخیره و برای اعضا به‌روزرسانی شد.")
+                            } catch (error: Exception) {
+                                onStatus(error.message ?: "ذخیره عکس گروه ناموفق بود.")
+                            } finally { groupAvatarSaving = false }
+                        }
+                    }
+                ) { Text(if (groupAvatarSaving) "در حال ذخیره…" else "تأیید و ذخیره") }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !groupAvatarSaving,
+                    onClick = {
+                        showGroupAvatarPreview = false
+                        pendingGroupAvatar = null
+                    }
+                ) { Text("لغو") }
+            }
+        )
     }
 
     Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
@@ -206,7 +311,14 @@ fun ConversationDetailsPage(
                 Text("ویرایش مشخصات گروه", color = Color(0xFF9FE3C8))
                 OutlinedTextField(value = groupTitle, onValueChange = { groupTitle = it }, modifier = Modifier.fillMaxWidth(), label = { Text("نام گروه") }, singleLine = true)
                 OutlinedTextField(value = groupDescription, onValueChange = { groupDescription = it }, modifier = Modifier.fillMaxWidth(), label = { Text("توضیحات گروه") }, minLines = 2)
-                Button(onClick = { avatarPicker.launch(arrayOf("image/jpeg", "image/png", "image/webp")) }) { Text("تغییر تصویر گروه") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { avatarPicker.launch(arrayOf("image/jpeg", "image/png", "image/webp")) }) { Text("انتخاب از گالری") }
+                    Button(onClick = {
+                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                            groupCameraPicker.launch(null)
+                        } else groupCameraPermission.launch(Manifest.permission.CAMERA)
+                    }) { Text("گرفتن عکس") }
+                }
                 Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.updateGroupDetails(conversation.id, groupTitle, groupDescription) }; onConversationUpdated(); onStatus("اطلاعات گروه ذخیره و به‌روزرسانی شد.") } catch (error: Exception) { onStatus(error.message ?: "ویرایش گروه ناموفق بود.") } } }) { Text("ذخیره مشخصات گروه") }
                 Text("مجوزهای کلی گروه", color = Color(0xFF9FE3C8), style = MaterialTheme.typography.titleSmall)
                 GroupPermissionSwitch("ارسال پیام", groupAllowMessages) { saveGroupPermissionChanges(messages = it) }
