@@ -1357,6 +1357,18 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                     client = client,
                     userId = userId,
                     avatarUrl = conversationAvatarUrls[selected!!.id],
+                    onConversationUpdated = {
+                        val currentId = selected?.id
+                        scope.launch {
+                            try {
+                                val refreshed = withContext(Dispatchers.IO) { client.loadConversations(userId) }
+                                conversations = refreshed
+                                selected = refreshed.firstOrNull { it.id == currentId } ?: selected
+                            } catch (error: Exception) {
+                                status = error.message ?: "به‌روزرسانی گروه ناموفق بود."
+                            }
+                        }
+                    },
                     onBack = { conversationPage = "" },
                     onStatus = { status = it },
                     onThemeChanged = { chatTheme = it }
@@ -1852,6 +1864,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                         profileDialogProfile = refreshed
                         profileFullName = refreshed.fullName
                         profileBio = refreshed.bio
+                        refreshConversations()
                         status = "اطلاعات پروفایل به‌روزرسانی شد."
                     } catch (e: Exception) {
                         status = e.message ?: "ذخیره پروفایل ناموفق بود."
