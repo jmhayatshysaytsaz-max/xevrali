@@ -5,7 +5,7 @@ Status: architecture proposal only. No cryptographic code or database changes ma
 
 ## 1. Findings in the current Android project
 
-- `AndroidManifest.xml` currently sets `android:allowBackup="false"`.
+- The active native app manifest is `native-android/app/src/main/AndroidManifest.xml`; it sets `android:allowBackup="false"`. (The separate legacy/root `android/` Flutter manifest is not the native GConnect app.)
 - The existing Supabase Auth session is stored by the current auth client in app preferences; it is an account login credential, not an E2EE identity key and must never be repurposed as one.
 - There is no E2EE device-key store, device-linking flow, encrypted key backup, or key recovery flow in the current app.
 - A successful Supabase login on a second phone must not automatically grant access to old E2EE message keys.
