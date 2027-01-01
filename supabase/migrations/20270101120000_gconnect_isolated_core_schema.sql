@@ -1016,3 +1016,11 @@ with check(
   where c.id=call_id and (c.caller_id=(select auth.uid()) or c.callee_id=(select auth.uid()))
  )
 );
+
+
+-- Call offers and answers are private to the two call participants.
+drop policy if exists "gconnect calls member read" on public.gconnect_calls;
+drop policy if exists "gconnect calls participant read" on public.gconnect_calls;
+create policy "gconnect calls participant read" on public.gconnect_calls
+for select to authenticated
+using(caller_id=(select auth.uid()) or callee_id=(select auth.uid()));
