@@ -34,10 +34,11 @@ fun ZiruliProfileDialog(
     onDismiss: () -> Unit,
     onChangeAvatar: (() -> Unit)? = null,
     onRemoveAvatar: (() -> Unit)? = null,
-    onSaveProfile: ((fullName: String, handle: String, bio: String) -> Unit)? = null,
+    onSaveProfile: ((fullName: String, displayName: String, handle: String, bio: String) -> Unit)? = null,
     saving: Boolean = false
 ) {
     var fullName by remember(profile.id, profile.fullName) { mutableStateOf(profile.fullName) }
+    var displayName by remember(profile.id, profile.displayName) { mutableStateOf(profile.displayName.ifBlank { profile.fullName }) }
     var handle by remember(profile.id, profile.handle) { mutableStateOf(profile.handle) }
     var bio by remember(profile.id, profile.bio) { mutableStateOf(profile.bio) }
     AlertDialog(
@@ -60,13 +61,20 @@ fun ZiruliProfileDialog(
                         Modifier.size(104.dp).clip(CircleShape).background(Color(0xFF174735)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(profile.fullName.trim().take(1).ifBlank { "Z" }, color = Color(0xFF9FE3C8))
+                        Text(profile.displayName.ifBlank { profile.fullName }.trim().take(1).ifBlank { "Z" }, color = Color(0xFF9FE3C8))
                     }
                 }
                 if (isOwnProfile) {
                     OutlinedTextField(
                         value = fullName,
                         onValueChange = { fullName = it.take(80) },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("نام حساب") },
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = displayName,
+                        onValueChange = { displayName = it.take(80) },
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text("نام نمایشی") },
                         singleLine = true
@@ -93,7 +101,10 @@ fun ZiruliProfileDialog(
                         onRemoveAvatar?.let { action -> TextButton(onClick = action, enabled = !saving) { Text("حذف عکس") } }
                     }
                 } else {
-                    Text(profile.fullName.ifBlank { "کاربر زیورالی" }, color = Color.White)
+                    Text(profile.displayName.ifBlank { profile.fullName }.ifBlank { "کاربر زیورالی" }, color = Color.White)
+                    if (profile.fullName.isNotBlank() && profile.fullName != profile.displayName) {
+                        Text("نام حساب: ${profile.fullName}", color = Color.LightGray)
+                    }
                     if (profile.handle.isNotBlank()) Text("@${profile.handle}", color = Color(0xFF9FE3C8))
                     Text("شناسه کاربری: ${profile.publicCode.ifBlank { profile.id.take(8) }}", color = Color.LightGray)
                     if (profile.bio.isNotBlank()) Text(profile.bio, color = Color.White)
@@ -103,8 +114,10 @@ fun ZiruliProfileDialog(
         confirmButton = {
             if (isOwnProfile && onSaveProfile != null) {
                 Button(
-                    enabled = !saving && fullName.trim().length in 2..80 && handle.matches(Regex("[A-Za-z0-9_]{3,24}")) && bio.length <= 300,
-                    onClick = { onSaveProfile(fullName.trim(), handle.trim(), bio.trim()) }
+                    enabled = !saving && fullName.trim().length in 2..80 && displayName.length <= 80 &&
+                        (displayName.isBlank() || displayName.trim().length in 2..80) &&
+                        handle.matches(Regex("[A-Za-z0-9_]{3,24}")) && bio.length <= 300,
+                    onClick = { onSaveProfile(fullName.trim(), displayName.trim(), handle.trim(), bio.trim()) }
                 ) { Text(if (saving) "در حال ذخیره…" else "ذخیره تغییرات") }
             } else TextButton(onClick = onDismiss) { Text("بستن") }
         },
