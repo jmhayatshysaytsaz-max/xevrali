@@ -156,6 +156,7 @@ fun ConversationDetailsPage(
     var groupAllowVideos by remember(conversation.id, conversation.groupAllowVideos) { mutableStateOf(conversation.groupAllowVideos) }
     var groupAllowVoiceMessages by remember(conversation.id, conversation.groupAllowVoiceMessages) { mutableStateOf(conversation.groupAllowVoiceMessages) }
     var groupAllowGroupVideoCalls by remember(conversation.id, conversation.groupAllowGroupVideoCalls) { mutableStateOf(conversation.groupAllowGroupVideoCalls) }
+    var groupAllowJoinGroupCalls by remember(conversation.id, conversation.groupAllowJoinGroupCalls) { mutableStateOf(conversation.groupAllowJoinGroupCalls) }
 
     fun saveGroupPermissionChanges(
         messages: Boolean = groupAllowMessages,
@@ -165,14 +166,15 @@ fun ConversationDetailsPage(
         images: Boolean = groupAllowImages,
         videos: Boolean = groupAllowVideos,
         voices: Boolean = groupAllowVoiceMessages,
-        videoCalls: Boolean = groupAllowGroupVideoCalls
+        videoCalls: Boolean = groupAllowGroupVideoCalls,
+        joinCalls: Boolean = groupAllowJoinGroupCalls
     ) {
         scope.launch {
             try {
                 withContext(Dispatchers.IO) {
                     client.updateGroupPermissions(
                         conversation.id, messages, media, files, calls,
-                        images, videos, voices, videoCalls
+                        images, videos, voices, videoCalls, joinCalls
                     )
                 }
                 groupAllowMessages = messages
@@ -183,6 +185,7 @@ fun ConversationDetailsPage(
                 groupAllowVideos = videos
                 groupAllowVoiceMessages = voices
                 groupAllowGroupVideoCalls = videoCalls
+                groupAllowJoinGroupCalls = joinCalls
                 onConversationUpdated()
                 onStatus("مجوزهای گروه ذخیره شدند.")
             } catch (error: Exception) {
@@ -360,6 +363,7 @@ fun ConversationDetailsPage(
                 GroupPermissionSwitch("ارسال پیام صوتی", groupAllowVoiceMessages) { saveGroupPermissionChanges(voices = it) }
                 GroupPermissionSwitch("ارسال فایل", groupAllowFiles) { saveGroupPermissionChanges(files = it) }
                 GroupPermissionSwitch("شروع تماس صوتی گروهی", groupAllowGroupCalls) { saveGroupPermissionChanges(calls = it) }
+                GroupPermissionSwitch("ورود اعضا به تماس صوتی", groupAllowJoinGroupCalls) { saveGroupPermissionChanges(joinCalls = it) }
                 GroupPermissionSwitch("تماس تصویری گروهی (تا راه‌اندازی رسانه)", groupAllowGroupVideoCalls, enabled = false) { saveGroupPermissionChanges(videoCalls = it) }
             }
         }
@@ -447,7 +451,9 @@ fun ConversationDetailsPage(
                                         linksAllowed: Boolean = member.canSendLinks,
                                         imagesAllowed: Boolean = member.canSendImages,
                                         videosAllowed: Boolean = member.canSendVideos,
-                                        voiceAllowed: Boolean = member.canSendVoiceMessages
+                                        voiceAllowed: Boolean = member.canSendVoiceMessages,
+                                        startCallsAllowed: Boolean = member.canStartGroupCalls,
+                                        joinCallsAllowed: Boolean = member.canJoinGroupCalls
                                     ) {
                                         scope.launch {
                                             try {
@@ -455,7 +461,8 @@ fun ConversationDetailsPage(
                                                     client.setMemberRestrictions(
                                                         conversation.id, member.id, userId,
                                                         messages, mediaAllowed, filesAllowed, linksAllowed,
-                                                        imagesAllowed, videosAllowed, voiceAllowed
+                                                        imagesAllowed, videosAllowed, voiceAllowed,
+                                                        startCallsAllowed, joinCallsAllowed
                                                     )
                                                 }
                                                 members = withContext(Dispatchers.IO) {
@@ -487,6 +494,12 @@ fun ConversationDetailsPage(
                                     }
                                     GroupPermissionSwitch("ارسال پیام صوتی", member.canSendVoiceMessages) {
                                         saveMemberRestrictions(voiceAllowed = it)
+                                    }
+                                    GroupPermissionSwitch("شروع تماس صوتی گروهی", member.canStartGroupCalls) {
+                                        saveMemberRestrictions(startCallsAllowed = it)
+                                    }
+                                    GroupPermissionSwitch("ورود به تماس صوتی گروهی", member.canJoinGroupCalls) {
+                                        saveMemberRestrictions(joinCallsAllowed = it)
                                     }
                                     if (myRole == "owner" && member.role == "member") {
                                         Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.manageGroupMember(conversation.id, member.id, "promote_admin") }; members = withContext(Dispatchers.IO) { client.loadConversationMembers(conversation.id) }; onStatus("عضو به مدیر ارتقا یافت.") } catch (error: Exception) { onStatus(error.message ?: "ارتقای مدیر ناموفق بود.") } } }) { Text("ارتقای مدیر") }
