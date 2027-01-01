@@ -321,6 +321,16 @@ class CallSignalingClient(
         execute(req)
     }
 
+    fun closeGroupCallLink(linkId: String) {
+        val payload = JSONObject().put("status", "closed").put("updated_at", nowIsoUtc())
+        val req = request("$root/rest/v1/ziruli_group_call_links?id=eq.$linkId")
+            .header("Content-Type", "application/json")
+            .header("Prefer", "return=minimal")
+            .patch(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        execute(req)
+    }
+
     fun addGroupCallIceCandidate(linkId: String, senderId: String, candidate: RtcIceCandidate) {
         val candidateJson = JSONObject()
             .put("sdp_mid", candidate.sdpMid ?: JSONObject.NULL)
