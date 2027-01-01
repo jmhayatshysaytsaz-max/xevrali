@@ -288,7 +288,7 @@ internal class PairingCoordinator(
         )
     }
 
-    private fun clearPending() {
+    private suspend fun clearPending() {
         pendingClient?.end()
         pendingClient = null
         pendingRequest = null
