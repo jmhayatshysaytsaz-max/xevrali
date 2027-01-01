@@ -22,6 +22,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.Dispatchers
@@ -101,6 +104,7 @@ class MainActivity : ComponentActivity() {
 
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF00A878), background = Color(0xFF080B0A), surface = Color(0xFF101513), onBackground = Color.White, onSurface = Color.White)) {
+                    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                     when {
                         restoring -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                         passwordResetToken != null -> PasswordResetScreen(client = authClient, accessToken = passwordResetToken!!, onComplete = { passwordResetToken = null; authError = "" }, onCancel = { passwordResetToken = null })
@@ -138,6 +142,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
+                    }
                     if (showPermissionIntro) {
                         AlertDialog(
                             onDismissRequest = {
