@@ -585,3 +585,18 @@ begin
 end $$;
 revoke all on function public.gconnect_forward_text(uuid,uuid,uuid) from public,anon;
 grant execute on function public.gconnect_forward_text(uuid,uuid,uuid) to authenticated;
+
+
+-- Explicit PostgREST grants and policies for newly added GConnect features.
+grant update(presence,last_seen_at) on public.gconnect_profiles to authenticated;
+grant update(title,description,avatar_path,updated_at) on public.gconnect_conversations to authenticated;
+drop policy if exists "gconnect conversations admin update" on public.gconnect_conversations;
+create policy "gconnect conversations admin update" on public.gconnect_conversations
+for update to authenticated using(exists(
+ select 1 from public.gconnect_conversation_members m where m.conversation_id=id and m.user_id=(select auth.uid()) and m.role in ('owner','admin') and m.banned_at is null
+)) with check(exists(
+ select 1 from public.gconnect_conversation_members m where m.conversation_id=id and m.user_id=(select auth.uid()) and m.role in ('owner','admin') and m.banned_at is null
+));
+grant select,insert,update,delete on public.gconnect_conversation_preferences to authenticated;
+grant select,insert,update on public.gconnect_member_restrictions to authenticated;
+grant select on public.gconnect_conversation_invites to authenticated;
