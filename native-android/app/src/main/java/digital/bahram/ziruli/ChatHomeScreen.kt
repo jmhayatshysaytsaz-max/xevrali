@@ -812,7 +812,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                             Text(message.createdAt.substringAfter('T').take(5), color = Color(0xFF667781), style = MaterialTheme.typography.labelSmall)
-                            if (message.senderId == userId) Text(if (message.readByOthers) "  ✓✓ خوانده شد" else if (message.deliveredByOthers) "  ✓✓ تحویل شد" else "  ✓ ارسال شد", color = Color(0xFF667781), style = MaterialTheme.typography.labelSmall)
+                            if (message.senderId == userId) Text(when { message.recipientCount > 0 && message.readCount >= message.recipientCount -> "  ✓✓ خوانده شد"; message.readCount > 0 -> "  ✓✓ خوانده ${message.readCount}/${message.recipientCount}"; message.recipientCount > 0 && message.deliveredCount >= message.recipientCount -> "  ✓✓ تحویل شد"; message.deliveredCount > 0 -> "  ✓ تحویل ${message.deliveredCount}/${message.recipientCount}"; else -> "  ✓ ارسال شد" }, color = Color(0xFF667781), style = MaterialTheme.typography.labelSmall)
                         }
                         if (message.reactionSummary.isNotBlank()) {
                             Text(message.reactionSummary, color = Color(0xFF128C7E), style = MaterialTheme.typography.labelMedium,
