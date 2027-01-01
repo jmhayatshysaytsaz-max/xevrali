@@ -84,6 +84,7 @@ fun ConversationDetailsPage(
     client: SupabaseMessagingClient,
     userId: String,
     avatarUrl: String? = null,
+    onConversationUpdated: () -> Unit = {},
     onBack: () -> Unit,
     onStatus: (String) -> Unit,
     onThemeChanged: (String) -> Unit
@@ -99,7 +100,8 @@ fun ConversationDetailsPage(
                         ?: throw IllegalStateException("خواندن تصویر گروه ممکن نشد.")
                 }
                 withContext(Dispatchers.IO) { client.updateGroupAvatar(conversation.id, userId, mime, bytes) }
-                onStatus("تصویر گروه ذخیره شد. برای دیدن آن فهرست گفتگوها را تازه‌سازی کن.")
+                onConversationUpdated()
+                onStatus("تصویر گروه ذخیره و در فهرست گفتگوها به‌روزرسانی شد.")
             } catch (error: Exception) { onStatus(error.message ?: "تغییر تصویر گروه ناموفق بود.") }
         }
     }
@@ -177,7 +179,7 @@ fun ConversationDetailsPage(
                 OutlinedTextField(value = groupTitle, onValueChange = { groupTitle = it }, modifier = Modifier.fillMaxWidth(), label = { Text("نام گروه") }, singleLine = true)
                 OutlinedTextField(value = groupDescription, onValueChange = { groupDescription = it }, modifier = Modifier.fillMaxWidth(), label = { Text("توضیحات گروه") }, minLines = 2)
                 Button(onClick = { avatarPicker.launch(arrayOf("image/jpeg", "image/png", "image/webp")) }) { Text("تغییر تصویر گروه") }
-                Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.updateGroupDetails(conversation.id, groupTitle, groupDescription) }; onStatus("اطلاعات گروه ذخیره شد.") } catch (error: Exception) { onStatus(error.message ?: "ویرایش گروه ناموفق بود.") } } }) { Text("ذخیره مشخصات گروه") }
+                Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.updateGroupDetails(conversation.id, groupTitle, groupDescription) }; onConversationUpdated(); onStatus("اطلاعات گروه ذخیره و به‌روزرسانی شد.") } catch (error: Exception) { onStatus(error.message ?: "ویرایش گروه ناموفق بود.") } } }) { Text("ذخیره مشخصات گروه") }
             }
         }
         if (page == "info" && conversation.kind != "direct" && canManageGroupInvites) {
