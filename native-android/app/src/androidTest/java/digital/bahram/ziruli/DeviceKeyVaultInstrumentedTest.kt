@@ -35,7 +35,7 @@ class DeviceKeyVaultInstrumentedTest {
 
             val restored = DeviceKeyVault(context).readSecret(recordId)
             assertNotNull(restored)
-            assertArrayEquals(secret, restored)
+            assertArrayEquals(secret, requireNotNull(restored))
         } finally {
             vault.deleteSecret(recordId)
         }
