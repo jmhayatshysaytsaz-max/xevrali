@@ -696,7 +696,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                 modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
             if (conversations.isEmpty()) {
                 Box(
-                    Modifier.fillMaxWidth().padding(top = 18.dp).background(Color(0xFF101A16), RoundedCornerShape(22.dp)).padding(24.dp),
+                    Modifier.weight(1f).fillMaxWidth().padding(top = 18.dp).background(Color(0xFF101A16), RoundedCornerShape(22.dp)).padding(24.dp),
                     contentAlignment = androidx.compose.ui.Alignment.Center
                 ) {
                     Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
@@ -708,7 +708,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                 }
             } else {
                 LazyColumn(
-                    modifier = Modifier.weight(1f, fill = false),
+                    modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     items(conversations.filter { it.title.contains(conversationSearch.trim(), ignoreCase = true) }) { conversation ->
@@ -1168,7 +1168,6 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
             )
         }
         if (status.isNotBlank()) Text(status, color = Color(0xFFB9E8D6), modifier = Modifier.padding(top = 8.dp))
-        if (selected == null && !showMore && conversationPage.isBlank()) Spacer(Modifier.weight(1f))
         if (selected == null && !showMore && conversationPage.isBlank()) Row(
             Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 4.dp).background(Color(0xFF101A16)).padding(horizontal = 6.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceEvenly
