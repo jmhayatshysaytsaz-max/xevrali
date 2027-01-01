@@ -37,6 +37,7 @@ fun VoiceRecordingPreview(
     onSend: () -> Unit,
     onRetake: () -> Unit,
     onCancel: () -> Unit,
+    sending: Boolean = false,
     onError: (String) -> Unit = {}
 ) {
     var playing by remember(file.absolutePath) { mutableStateOf(false) }
@@ -95,7 +96,7 @@ fun VoiceRecordingPreview(
         Text("پیش‌نمایش پیام صوتی", color = Color(0xFF9FE3C8))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Button(
-                enabled = prepared && playbackError == null,
+                enabled = prepared && playbackError == null && !sending,
                 onClick = {
                     runCatching {
                         if (playing) {
@@ -148,11 +149,11 @@ fun VoiceRecordingPreview(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Button(enabled = prepared && playbackError == null, onClick = onSend, modifier = Modifier.weight(1f)) {
-                Text("ارسال ویس")
+            Button(enabled = prepared && playbackError == null && !sending, onClick = onSend, modifier = Modifier.weight(1f)) {
+                Text(if (sending) "در حال ارسال…" else "ارسال ویس")
             }
-            TextButton(onClick = onRetake) { Text("ضبط مجدد") }
-            TextButton(onClick = onCancel) { Text("لغو") }
+            TextButton(enabled = !sending, onClick = onRetake) { Text("ضبط مجدد") }
+            TextButton(enabled = !sending, onClick = onCancel) { Text("لغو") }
         }
     }
 }
