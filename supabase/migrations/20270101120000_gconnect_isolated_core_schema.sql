@@ -965,3 +965,25 @@ grant select on public.gconnect_conversation_invites to authenticated;
 grant select,insert,update,delete on public.gconnect_conversation_preferences to authenticated;
 grant select,insert,update on public.gconnect_member_restrictions to authenticated;
 grant insert on public.gconnect_user_reports to authenticated;
+
+
+-- Include group avatar path in the member-scoped inbox response.
+drop function if exists public.gconnect_list_inbox();
+create function public.gconnect_list_inbox()
+returns table(
+ conversation_id uuid, kind text, title text, description text,
+ updated_at timestamptz, avatar_path text
+)
+language sql stable security invoker set search_path=public,auth,pg_temp as $$
+ select c.id,c.kind,coalesce(c.title,(
+   select p.display_name from public.gconnect_conversation_members other_m
+   join public.gconnect_profiles p on p.id=other_m.user_id
+   where other_m.conversation_id=c.id and other_m.user_id<>(select auth.uid()) limit 1
+ )),c.description,c.updated_at,c.avatar_path
+ from public.gconnect_conversations c
+ join public.gconnect_conversation_members m on m.conversation_id=c.id
+ where m.user_id=(select auth.uid())
+ order by c.updated_at desc;
+$$;
+revoke all on function public.gconnect_list_inbox() from public,anon;
+grant execute on function public.gconnect_list_inbox() to authenticated;
