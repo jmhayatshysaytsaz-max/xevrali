@@ -106,10 +106,16 @@ class PrivacyAndReportsClient(
         return baseUrl.trimEnd('/') + "/storage/v1/object/ziruli-media/" + encoded
     }
 
-    fun updateOwnProfile(userId: String, fullName: String, bio: String) {
-        require(fullName.trim().length in 2..80) { "نام نمایشی باید بین ۲ تا ۸۰ نویسه باشد." }
+    fun updateOwnProfile(userId: String, fullName: String, displayName: String, bio: String) {
+        require(fullName.trim().length in 2..80) { "نام حساب باید بین ۲ تا ۸۰ نویسه باشد." }
+        require(displayName.length <= 80 && (displayName.isBlank() || displayName.trim().length in 2..80)) {
+            "نام نمایشی باید خالی یا بین ۲ تا ۸۰ نویسه باشد."
+        }
         require(bio.length <= 300) { "معرفی کوتاه حداکثر ۳۰۰ نویسه است." }
-        val payload = JSONObject().put("full_name", fullName.trim()).put("bio", bio.trim())
+        val payload = JSONObject()
+            .put("full_name", fullName.trim())
+            .put("display_name", displayName.trim())
+            .put("bio", bio.trim())
         val req = request(baseUrl.trimEnd('/') + "/rest/v1/profiles?id=eq.${URLEncoder.encode(userId, "UTF-8")}")
             .header("Content-Type", "application/json").header("Prefer", "return=minimal")
             .patch(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
