@@ -18,6 +18,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,6 +32,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.Divider
@@ -66,6 +69,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
     var messageSearch by remember { mutableStateOf("") }
     var showMessageSearch by remember { mutableStateOf(false) }
     var editingMessageId by remember { mutableStateOf<String?>(null) }
+    var activeMessageMenuId by remember { mutableStateOf<String?>(null) }
     var editDraft by remember { mutableStateOf("") }
     var replyingTo by remember { mutableStateOf<ZiruliMessage?>(null) }
     var forwardingMessage by remember { mutableStateOf<ZiruliMessage?>(null) }
@@ -855,7 +859,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
             }
             LazyColumn(Modifier.weight(1f, fill = true)) {
                 items(messages.filter { messageSearch.isBlank() || (it.deletedAt == null && it.body.contains(messageSearch.trim(), ignoreCase = true)) }, key = { it.id }) { message ->
-                    Column(Modifier.fillMaxWidth().padding(vertical = 5.dp).background(when (chatTheme) { "emerald" -> if (message.senderId == userId) Color(0xFF0D4938) else Color(0xFF10352C); "midnight" -> if (message.senderId == userId) Color(0xFF26354A) else Color(0xFF1B2636); "wood" -> if (message.senderId == userId) Color(0xFF60452F) else Color(0xFF3C3028); "ocean" -> if (message.senderId == userId) Color(0xFF16465C) else Color(0xFF17313D); else -> if (message.senderId == userId) Color(0xFF123A2B) else Color(0xFF18211D) }, RoundedCornerShape(16.dp)).padding(12.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 5.dp).background(when (chatTheme) { "emerald" -> if (message.senderId == userId) Color(0xFF0D4938) else Color(0xFF10352C); "midnight" -> if (message.senderId == userId) Color(0xFF26354A) else Color(0xFF1B2636); "wood" -> if (message.senderId == userId) Color(0xFF60452F) else Color(0xFF3C3028); "ocean" -> if (message.senderId == userId) Color(0xFF16465C) else Color(0xFF17313D); else -> if (message.senderId == userId) Color(0xFF123A2B) else Color(0xFF18211D) }, RoundedCornerShape(16.dp)).combinedClickable(onClick = {}, onLongClick = { activeMessageMenuId = message.id }).padding(12.dp)) {
                         Text(
                             (if (message.senderId == userId) "من: " else "مخاطب: ") +
                                 (if (message.deletedAt != null) "این پیام حذف شده است" else
@@ -894,17 +898,16 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                             Text(message.createdAt.substringAfter('T').take(5), color = Color(0xFF9AAEA4), style = MaterialTheme.typography.labelSmall)
                             if (message.senderId == userId) Text(if (message.readByOthers) "  ✓✓ خوانده شد" else if (message.deliveredByOthers) "  ✓✓ تحویل شد" else "  ✓ ارسال شد", color = Color(0xFF9AAEA4), style = MaterialTheme.typography.labelSmall)
                         }
-                        if (message.deletedAt == null) {
-                            Button(onClick = {
-                                scope.launch {
-                                    try {
-                                        withContext(Dispatchers.IO) { client.toggleReaction(message.id, userId) }
-                                        status = "واکنش ثبت شد."
-                                    } catch (e: Exception) { status = e.message ?: "ثبت واکنش ناموفق بود" }
+                        DropdownMenu(expanded = activeMessageMenuId == message.id, onDismissRequest = { activeMessageMenuId = null }) {
+                            if (message.deletedAt == null) {
+                                DropdownMenuItem(text = { Text("پاسخ") }, onClick = { activeMessageMenuId = null; replyingTo = message })
+                                DropdownMenuItem(text = { Text("پسندیدن ❤️") }, onClick = { activeMessageMenuId = null; scope.launch { try { withContext(Dispatchers.IO) { client.toggleReaction(message.id, userId) }; status = "واکنش ثبت شد." } catch (e: Exception) { status = e.message ?: "ثبت واکنش ناموفق بود." } } })
+                                DropdownMenuItem(text = { Text("فوروارد") }, onClick = { activeMessageMenuId = null; forwardingMessage = message })
+                                if (message.senderId == userId) {
+                                    DropdownMenuItem(text = { Text("ویرایش") }, onClick = { activeMessageMenuId = null; editingMessageId = message.id; editDraft = message.body })
+                                    DropdownMenuItem(text = { Text("حذف") }, onClick = { activeMessageMenuId = null; scope.launch { try { withContext(Dispatchers.IO) { client.deleteMessage(message.id) }; refreshMessages(selected!!); status = "پیام حذف شد." } catch (e: Exception) { status = e.message ?: "حذف پیام ناموفق بود." } } })
                                 }
-                            }) { Text("❤️") }
-                            Button(onClick = { replyingTo = message }) { Text("پاسخ") }
-                            Button(onClick = { forwardingMessage = message }) { Text("فوروارد") }
+                            }
                         }
                         if (message.senderId == userId && message.deletedAt == null) {
                             if (editingMessageId == message.id) {
@@ -928,19 +931,6 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                                         }
                                     }, enabled = editDraft.isNotBlank()) { Text("ذخیره") }
                                     Button(onClick = { editingMessageId = null; editDraft = "" }) { Text("لغو") }
-                                }
-                            } else {
-                                Row {
-                                    Button(onClick = { editingMessageId = message.id; editDraft = message.body }) { Text("ویرایش") }
-                                    Button(onClick = {
-                                        scope.launch {
-                                            try {
-                                                withContext(Dispatchers.IO) { client.deleteMessage(message.id) }
-                                                refreshMessages(selected!!)
-                                                status = "پیام حذف شد."
-                                            } catch (e: Exception) { status = e.message ?: "حذف پیام ناموفق بود" }
-                                        }
-                                    }) { Text("حذف") }
                                 }
                             }
                         }
