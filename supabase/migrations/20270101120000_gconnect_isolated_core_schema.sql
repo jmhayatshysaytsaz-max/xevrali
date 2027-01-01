@@ -758,3 +758,11 @@ begin
   end loop;
  end if;
 end $$;
+
+
+-- Public profile discovery must not expose raw online/last-seen timestamps.
+-- Presence visibility needs a privacy-aware read path; until that is implemented,
+-- only non-sensitive profile columns are readable by ordinary authenticated clients.
+revoke select on public.gconnect_profiles from authenticated;
+grant select(id,public_id,display_name,username,avatar_path,about,created_at,updated_at)
+on public.gconnect_profiles to authenticated;
