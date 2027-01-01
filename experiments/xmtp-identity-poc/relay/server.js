@@ -74,7 +74,6 @@ function digestChallenge(challenge) {
     challenge.inboxId,
     challenge.newIdentity.toLowerCase(),
     challenge.signatureText,
-    challenge.existingMemberSignatureHex.toLowerCase(),
   ])).toString("hex");
 }
 
@@ -127,7 +126,6 @@ export function createRelayServer({ now = () => Date.now() } = {}) {
           inboxId: body.inboxId,
           newIdentity: body.newIdentity,
           signatureText: body.signatureText,
-          existingMemberSignatureHex: body.existingMemberSignatureHex,
         };
 
         if (
@@ -138,9 +136,7 @@ export function createRelayServer({ now = () => Date.now() } = {}) {
           typeof challenge.signatureText !== "string" ||
           challenge.signatureText.length < 1 ||
           challenge.signatureText.length > 12_000 ||
-          challenge.signatureText.includes("\\0") ||
-          typeof challenge.existingMemberSignatureHex !== "string" ||
-          !/^[0-9a-fA-F]{130}$/.test(challenge.existingMemberSignatureHex)
+          challenge.signatureText.includes("\0")
         ) {
           return send(res, 400, { error: "invalid_challenge" });
         }
