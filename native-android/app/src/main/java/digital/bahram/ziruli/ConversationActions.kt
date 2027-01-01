@@ -630,9 +630,11 @@ fun ConversationDetailsPage(
                                         GroupPermissionSwitch("ورود به تماس صوتی گروهی", member.adminPermissions["join_group_calls"] ?: true) {
                                             saveAdminPermission("join_group_calls", it)
                                         }
-                                        GroupPermissionSwitch("مدیریت شرکت‌کنندگان تماس", member.adminPermissions["manage_call_participants"] ?: true) {
-                                            saveAdminPermission("manage_call_participants", it)
-                                        }
+                                        GroupPermissionSwitch(
+                                            "مدیریت شرکت‌کنندگان تماس (هنوز فعال نیست)",
+                                            member.adminPermissions["manage_call_participants"] ?: true,
+                                            enabled = false
+                                        ) { saveAdminPermission("manage_call_participants", it) }
                                     }
                                     if (canAppointAdmins && member.role == "member") {
                                         Button(onClick = { scope.launch { try { withContext(Dispatchers.IO) { client.manageGroupMember(conversation.id, member.id, "promote_admin") }; members = withContext(Dispatchers.IO) { client.loadConversationMembers(conversation.id) }; onStatus("عضو به مدیر ارتقا یافت.") } catch (error: Exception) { onStatus(error.message ?: "ارتقای مدیر ناموفق بود.") } } }) { Text("ارتقای مدیر") }
