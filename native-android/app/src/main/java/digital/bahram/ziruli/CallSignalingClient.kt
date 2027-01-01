@@ -101,7 +101,7 @@ class CallSignalingClient(
 
     fun incomingCalls(userId: String): List<Call> {
         val cutoff = nowIsoUtc(-60_000L)
-        val url = "$root/rest/v1/gconnect_calls?select=id,conversation_id,caller_id,callee_id,call_type,status,offer,answer&callee_id=eq.$userId&status=eq.ringing&started_at=gte.$cutoff&order=created_at.desc&limit=10"
+        val url = "$root/rest/v1/gconnect_calls?select=id,conversation_id,caller_id,callee_id,call_type,status,offer,answer&callee_id=eq.$userId&status=eq.ringing&started_at=gte.$cutoff&order=started_at.desc&limit=10"
         val rows = JSONArray(execute(request(url).get().build()))
         return (0 until rows.length()).map { parse(rows.getJSONObject(it)) }
     }
