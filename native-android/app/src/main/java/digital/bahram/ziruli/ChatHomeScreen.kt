@@ -354,7 +354,6 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
             }
         }
     }
-    var mediaCameraFile by remember { mutableStateOf<File?>(null) }
     val mediaCameraPicker = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
         val file = mediaCameraFile
         mediaCameraFile = null
