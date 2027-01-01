@@ -1123,7 +1123,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
         if (showAdminReports) AlertDialog(
             onDismissRequest = { showAdminReports = false },
             title = { Text("صف بررسی گزارش‌ها") },
-            text = { Column {
+            text = { Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf("open" to "باز", "reviewing" to "در حال بررسی", "closed" to "بسته", "rejected" to "ردشده", "all" to "همه").forEach { (filter, label) ->
                         TextButton(onClick = {
@@ -1134,6 +1134,15 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                             }
                         }) { Text(if (adminReportFilter == filter) "• $label" else label) }
                     }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("تعداد گزارش‌های بارگذاری‌شده: ${adminReports.size}", color = Color(0xFF667781))
+                    TextButton(onClick = {
+                        scope.launch {
+                            try { adminReports = withContext(Dispatchers.IO) { privacyClient.loadAdminReports(adminReportFilter, 100) } }
+                            catch (e: Exception) { status = e.message ?: "بارگذاری گزارش‌ها ناموفق بود." }
+                        }
+                    }) { Text("تازه‌سازی") }
                 }
                 OutlinedTextField(value = adminNoteDraft, onValueChange = { adminNoteDraft = it },
                     modifier = Modifier.fillMaxWidth(), label = { Text("یادداشت مدیر (اختیاری)") }, minLines = 2)
