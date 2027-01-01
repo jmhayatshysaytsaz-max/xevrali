@@ -610,3 +610,79 @@ begin
    alter publication supabase_realtime add table public.gconnect_messages;
  end if;
 end $$;
+
+
+-- GConnect call signaling metadata and report/privacy settings.
+alter table public.gconnect_calls
+ add column if not exists caller_id uuid references public.gconnect_profiles(id),
+ add column if not exists callee_id uuid references public.gconnect_profiles(id),
+ add column if not exists offer jsonb,
+ add column if not exists answer jsonb,
+ add column if not exists accepted_at timestamptz;
+alter table public.gconnect_calls drop constraint if exists gconnect_calls_call_type_check;
+alter table public.gconnect_calls add constraint gconnect_calls_call_type_check check(call_type in ('voice','audio','video'));
+alter table public.gconnect_calls drop constraint if exists gconnect_calls_status_check;
+alter table public.gconnect_calls add constraint gconnect_calls_status_check check(status in ('ringing','active','accepted','ended','missed','rejected','failed'));
+
+create table if not exists public.gconnect_call_ice_candidates (
+ id uuid primary key default gen_random_uuid(),
+ call_id uuid not null references public.gconnect_calls(id) on delete cascade,
+ sender_id uuid not null references public.gconnect_profiles(id),
+ candidate jsonb not null,
+ created_at timestamptz not null default now()
+);
+alter table public.gconnect_call_ice_candidates enable row level security;
+drop policy if exists "gconnect ice participants" on public.gconnect_call_ice_candidates;
+create policy "gconnect ice participants" on public.gconnect_call_ice_candidates
+for select to authenticated using(exists(select 1 from public.gconnect_calls c where c.id=call_id and public.gconnect_is_member(c.conversation_id)));
+drop policy if exists "gconnect ice sender insert" on public.gconnect_call_ice_candidates;
+create policy "gconnect ice sender insert" on public.gconnect_call_ice_candidates
+for insert to authenticated with check(sender_id=(select auth.uid()) and exists(select 1 from public.gconnect_calls c where c.id=call_id and public.gconnect_is_member(c.conversation_id)));
+grant select,insert on public.gconnect_call_ice_candidates to authenticated;
+grant update on public.gconnect_calls to authenticated;
+drop policy if exists "gconnect calls participant update" on public.gconnect_calls;
+create policy "gconnect calls participant update" on public.gconnect_calls
+for update to authenticated using(
+ started_by=(select auth.uid()) or exists(select 1 from public.gconnect_call_participants p where p.call_id=id and p.user_id=(select auth.uid()))
+ or exists(select 1 from public.gconnect_conversation_members m where m.conversation_id=gconnect_calls.conversation_id and m.user_id=(select auth.uid()) and m.banned_at is null)
+) with check(
+ started_by=(select auth.uid()) or exists(select 1 from public.gconnect_conversation_members m where m.conversation_id=gconnect_calls.conversation_id and m.user_id=(select auth.uid()) and m.banned_at is null)
+);
+grant select,insert,update on public.gconnect_calls, public.gconnect_call_participants to authenticated;
+
+alter table public.gconnect_user_settings
+ add column if not exists notifications_enabled boolean not null default true,
+ add column if not exists show_message_preview boolean not null default false,
+ add column if not exists lock_screen_notifications boolean not null default true;
+
+create table if not exists public.gconnect_user_reports (
+ id uuid primary key default gen_random_uuid(),
+ reporter_id uuid not null references public.gconnect_profiles(id),
+ reported_user_id uuid references public.gconnect_profiles(id),
+ conversation_id uuid references public.gconnect_conversations(id),
+ message_id uuid references public.gconnect_messages(id),
+ reason text not null check(length(reason) between 3 and 1000),
+ status text not null default 'pending' check(status in ('pending','reviewing','resolved','dismissed')),
+ created_at timestamptz not null default now()
+);
+alter table public.gconnect_user_reports enable row level security;
+drop policy if exists "gconnect report own insert" on public.gconnect_user_reports;
+create policy "gconnect report own insert" on public.gconnect_user_reports for insert to authenticated with check(reporter_id=(select auth.uid()));
+grant insert,select on public.gconnect_user_reports to authenticated;
+
+-- Private storage supports conversation objects and each user's own profile assets.
+drop policy if exists "gconnect media member read" on storage.objects;
+create policy "gconnect media member read" on storage.objects for select to authenticated
+using(bucket_id='gconnect-media' and (
+ (split_part(name,'/',1)='profiles' and split_part(name,'/',2)=(select auth.uid())::text)
+ or (split_part(name,'/',1)<>'profiles' and exists(select 1 from public.gconnect_conversation_members m where m.conversation_id=(split_part(name,'/',1))::uuid and m.user_id=(select auth.uid()) and m.banned_at is null))
+));
+drop policy if exists "gconnect media member upload" on storage.objects;
+create policy "gconnect media member upload" on storage.objects for insert to authenticated
+with check(bucket_id='gconnect-media' and (
+ (split_part(name,'/',1)='profiles' and split_part(name,'/',2)=(select auth.uid())::text)
+ or (split_part(name,'/',1)<>'profiles' and exists(select 1 from public.gconnect_conversation_members m where m.conversation_id=(split_part(name,'/',1))::uuid and m.user_id=(select auth.uid()) and m.banned_at is null))
+));
+drop policy if exists "gconnect media owner delete" on storage.objects;
+create policy "gconnect media owner delete" on storage.objects for delete to authenticated
+using(bucket_id='gconnect-media' and (split_part(name,'/',2)=(select auth.uid())::text or exists(select 1 from public.gconnect_conversation_members m where m.conversation_id=(split_part(name,'/',1))::uuid and m.user_id=(select auth.uid()) and m.role in ('owner','admin'))));
