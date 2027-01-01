@@ -7,6 +7,14 @@ concurrency:
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+      - feature/ziruli-complete-v1
+    paths:
+      - "native-android/**"
+      - "supabase/**"
+      - ".github/workflows/ziruli-android.yml"
 
 jobs:
   debug-apk:
