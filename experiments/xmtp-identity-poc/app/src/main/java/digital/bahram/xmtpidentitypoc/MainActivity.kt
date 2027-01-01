@@ -91,6 +91,7 @@ class MainActivity : ComponentActivity() {
                                                 pairing.joinPairingFromQr(
                                                     pairingQr = scanned,
                                                     expectedBackendUrl = backendUrl.trim(),
+                                                    expectedRelayUrl = relayUrl.trim(),
                                                     expectedBackendId = PairingCoordinator.DEFAULT_BACKEND_ID,
                                                 )
                                             }
