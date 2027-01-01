@@ -1,20 +1,22 @@
-name: ZIRULI Android Validation
+name: GConnect Android Validation
 
 on:
   push:
     branches:
       - feature/ziruli-complete-v1
+      - gconnect-foundation
   pull_request:
     branches:
       - main
       - feature/ziruli-complete-v1
+      - gconnect-foundation
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ziruli-validation-${{ github.ref }}-${{ github.event_name }}
+  group: gconnect-validation-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
