@@ -922,3 +922,46 @@ for insert to authenticated with check(owner_id=(select auth.uid()) and exists(
 ));
 create policy "gconnect attachments owner delete" on public.gconnect_attachments
 for delete to authenticated using(owner_id=(select auth.uid()));
+
+
+-- Reset inherited/default grants on every GConnect table. RLS does not protect
+-- against TRUNCATE, so authenticated clients receive only the operations they use.
+revoke all privileges on table
+ public.gconnect_profiles, public.gconnect_user_settings, public.gconnect_devices,
+ public.gconnect_contacts, public.gconnect_blocked_users, public.gconnect_conversations,
+ public.gconnect_conversation_members, public.gconnect_messages, public.gconnect_message_receipts,
+ public.gconnect_message_reactions, public.gconnect_attachments, public.gconnect_calls,
+ public.gconnect_call_participants, public.gconnect_conversation_invites,
+ public.gconnect_conversation_preferences, public.gconnect_member_restrictions,
+ public.gconnect_call_ice_candidates, public.gconnect_user_reports
+from anon, authenticated;
+
+grant select(id,public_id,display_name,username,about,created_at,updated_at)
+on public.gconnect_profiles to authenticated;
+grant update(display_name,username,avatar_path,about,updated_at,presence,last_seen_at)
+on public.gconnect_profiles to authenticated;
+
+grant select,insert,update,delete on public.gconnect_user_settings to authenticated;
+grant select,insert,update,delete on public.gconnect_devices to authenticated;
+grant select,insert,update,delete on public.gconnect_contacts to authenticated;
+grant select,insert,delete on public.gconnect_blocked_users to authenticated;
+
+grant select on public.gconnect_conversations to authenticated;
+grant update(title,description,avatar_path,updated_at) on public.gconnect_conversations to authenticated;
+grant select on public.gconnect_conversation_members to authenticated;
+
+grant select on public.gconnect_messages to authenticated;
+grant update(body,edited_at,deleted_at) on public.gconnect_messages to authenticated;
+grant select,insert,update,delete on public.gconnect_message_receipts to authenticated;
+grant select,insert,update,delete on public.gconnect_message_reactions to authenticated;
+grant select,delete on public.gconnect_attachments to authenticated;
+
+grant select,insert on public.gconnect_calls to authenticated;
+grant update(status,answer,accepted_at,ended_at) on public.gconnect_calls to authenticated;
+grant select,insert on public.gconnect_call_participants to authenticated;
+grant select,insert on public.gconnect_call_ice_candidates to authenticated;
+
+grant select on public.gconnect_conversation_invites to authenticated;
+grant select,insert,update,delete on public.gconnect_conversation_preferences to authenticated;
+grant select,insert,update on public.gconnect_member_restrictions to authenticated;
+grant insert on public.gconnect_user_reports to authenticated;
