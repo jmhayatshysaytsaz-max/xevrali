@@ -15,7 +15,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.*
@@ -103,7 +103,7 @@ class MainActivity : ComponentActivity() {
             }
 
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF00A878), background = Color(0xFF080B0A), surface = Color(0xFF101513), onBackground = Color.White, onSurface = Color.White)) {
+                MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF25D366), secondary = Color(0xFF128C7E), background = Color(0xFFFFFFFF), surface = Color(0xFFFFFFFF), onBackground = Color(0xFF111B21), onSurface = Color(0xFF111B21))) {
                     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                     when {
                         restoring -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -149,8 +149,8 @@ class MainActivity : ComponentActivity() {
                                 getSharedPreferences("ziruli_first_run", MODE_PRIVATE).edit().putBoolean("permission_intro_seen", true).apply()
                                 showPermissionIntro = false
                             },
-                            title = { Text("مجوزهای اولیه زیورالی") },
-                            text = { Text("برای اعلان پیام‌ها، تماس صوتی و تصویری و ثبت عکس، زیورالی به مجوز اعلان، دوربین و میکروفون نیاز دارد. انتخابت قابل تغییر است و می‌توانی بدون دادن مجوز هم وارد برنامه شوی.") },
+                            title = { Text("مجوزهای اولیه GConnect") },
+                            text = { Text("برای اعلان پیام‌ها، تماس صوتی و تصویری و ثبت عکس، GConnect به مجوز اعلان، دوربین و میکروفون نیاز دارد. انتخابت قابل تغییر است و می‌توانی بدون دادن مجوز هم وارد برنامه شوی.") },
                             confirmButton = {
                                 Button(onClick = {
                                     getSharedPreferences("ziruli_first_run", MODE_PRIVATE).edit().putBoolean("permission_intro_seen", true).apply()
