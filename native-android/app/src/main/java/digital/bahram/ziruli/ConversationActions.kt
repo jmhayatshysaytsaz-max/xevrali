@@ -44,6 +44,7 @@ fun ConversationActionMenu(
     expanded: Boolean,
     onDismiss: () -> Unit,
     onPage: (String) -> Unit,
+    onSearchMessages: () -> Unit,
     onFavorite: () -> Unit,
     onMute: () -> Unit,
     onClear: () -> Unit,
@@ -52,6 +53,7 @@ fun ConversationActionMenu(
     onReport: () -> Unit
 ) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        DropdownMenuItem(text = { Text("جست‌وجوی پیام‌ها") }, onClick = { onDismiss(); onSearchMessages() })
         if (conversation.kind == "group" || conversation.kind == "channel") {
             DropdownMenuItem(text = { Text("افزودن به فهرست") }, onClick = { onDismiss(); onFavorite() })
             DropdownMenuItem(text = { Text("رسانه گروه") }, onClick = { onDismiss(); onPage("media") })

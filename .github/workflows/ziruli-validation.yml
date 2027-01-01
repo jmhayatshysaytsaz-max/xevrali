@@ -5,10 +5,13 @@ on:
     branches:
       - feature/ziruli-complete-v1
       - feature/ziruli-e2ee-matrix
+      - feature/ziruli-whatsapp-chat-ui
   pull_request:
     branches:
       - main
       - feature/ziruli-complete-v1
+      - feature/ziruli-e2ee-matrix
+      - feature/ziruli-whatsapp-chat-ui
   workflow_dispatch:
 
 permissions:
