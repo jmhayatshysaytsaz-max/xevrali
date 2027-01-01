@@ -842,3 +842,28 @@ using(bucket_id='gconnect-media' and (
     )
   )
 ));
+
+
+-- Remove broad default table-level privileges that would defeat column-level grants.
+-- All message creation and membership changes go through validated SECURITY DEFINER RPCs.
+revoke insert,update,delete on public.gconnect_conversations from authenticated;
+grant select on public.gconnect_conversations to authenticated;
+revoke insert,update,delete on public.gconnect_conversation_members from authenticated;
+grant select on public.gconnect_conversation_members to authenticated;
+
+revoke insert,update on public.gconnect_messages from authenticated;
+grant select,update(body,edited_at,deleted_at) on public.gconnect_messages to authenticated;
+
+revoke update on public.gconnect_profiles from authenticated;
+grant update(display_name,username,avatar_path,about,updated_at,presence,last_seen_at)
+on public.gconnect_profiles to authenticated;
+
+revoke update on public.gconnect_conversations from authenticated;
+grant update(title,description,avatar_path,updated_at)
+on public.gconnect_conversations to authenticated;
+
+revoke update on public.gconnect_calls from authenticated;
+grant update(status,answer,accepted_at,ended_at) on public.gconnect_calls to authenticated;
+
+revoke insert,update on public.gconnect_attachments from authenticated;
+grant select,delete on public.gconnect_attachments to authenticated;
