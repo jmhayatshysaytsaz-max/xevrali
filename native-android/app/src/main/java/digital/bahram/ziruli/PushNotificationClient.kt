@@ -5,7 +5,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
-import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 class PushNotificationClient(
@@ -20,19 +19,22 @@ class PushNotificationClient(
         .header("Accept", "application/json")
 
     fun registerToken(userId: String, token: String, deviceId: String) {
-        require(token.isNotBlank())
-        val root=baseUrl.trimEnd('/')
-        val safeDevice=URLEncoder.encode(deviceId,"UTF-8")
-        val oldUrl="$root/rest/v1/gconnect_devices?user_id=eq.$userId&device_name=eq.$safeDevice"
-        http.newCall(request(oldUrl).delete().build()).execute().use{r->
-            val raw=r.body?.string().orEmpty();check(r.isSuccessful){"پاک‌سازی توکن قدیمی ناموفق بود (${r.code}). $raw"}
+        require(userId.isNotBlank()) { "حساب کاربری برای ثبت اعلان مشخص نیست." }
+        require(token.length in 20..4096) { "توکن اعلان معتبر نیست." }
+        require(deviceId.isNotBlank()) { "شناسهٔ دستگاه مشخص نیست." }
+        val payload = JSONObject()
+            .put("target_user_id", userId)
+            .put("target_device_name", deviceId.take(100))
+            .put("target_platform", "android")
+            .put("target_push_token", token)
+        val req = request(baseUrl.trimEnd('/') + "/rest/v1/rpc/gconnect_register_device_token")
+            .header("Content-Type", "application/json")
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        http.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "ثبت امن توکن اعلان ناموفق بود (${response.code}). $raw" }
         }
-        val payload=JSONObject().put("user_id",userId).put("device_name",deviceId.take(100))
-            .put("platform","android").put("push_token",token).put("last_active_at",java.time.Instant.now().toString())
-        val req=request("$root/rest/v1/gconnect_devices")
-            .header("Content-Type","application/json").header("Prefer","return=minimal")
-            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
-        http.newCall(req).execute().use{r->val raw=r.body?.string().orEmpty();check(r.isSuccessful){"ثبت توکن اعلان ناموفق بود (${r.code}). $raw"}}
     }
 
     fun sendMessageNotification(messageId: String) = sendNotification(JSONObject().put("message_id", messageId))
