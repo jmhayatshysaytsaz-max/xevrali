@@ -279,7 +279,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
         }
     }
     val profileCameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) profileCameraPicker.launch()
+        if (granted) profileCameraPicker.launch(null)
         else status = "برای گرفتن عکس پروفایل باید مجوز دوربین را بدهی."
     }
 
@@ -1616,7 +1616,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                     TextButton(onClick = {
                         showAvatarSourceDialog = false
                         if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                            profileCameraPicker.launch()
+                            profileCameraPicker.launch(null)
                         } else profileCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                     }, modifier = Modifier.fillMaxWidth()) { Text("گرفتن عکس با دوربین") }
                 }
