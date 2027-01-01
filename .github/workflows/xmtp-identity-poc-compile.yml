@@ -47,3 +47,10 @@ jobs:
       - name: Compile PoC Kotlin sources only
         working-directory: experiments/xmtp-identity-poc
         run: gradle :app:compileDebugKotlin --no-daemon
+      - name: Set up Node 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Test one-time pairing relay
+        working-directory: experiments/xmtp-identity-poc/relay
+        run: npm test
