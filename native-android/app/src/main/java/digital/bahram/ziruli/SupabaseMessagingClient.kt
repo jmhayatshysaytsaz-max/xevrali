@@ -979,7 +979,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
                         userId = row.optString("user_id"),
                         role = row.optString("role", "member"),
                         bannedAt = row.optString("banned_at").takeIf { it.isNotBlank() && it != "null" },
-                        adminPermissions = item.adminPermissions
+                        adminPermissions = adminPermissions
                     )
                 }
             }
@@ -1016,7 +1016,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
                 canSendVoiceMessages = restriction?.optBoolean("can_send_voice_messages", true) ?: true,
                 canStartGroupCalls = restriction?.optBoolean("can_start_group_calls", true) ?: true,
                 canJoinGroupCalls = restriction?.optBoolean("can_join_group_calls", true) ?: true,
-                adminPermissions = adminPermissions
+                adminPermissions = item.adminPermissions
             )
         }
     }
