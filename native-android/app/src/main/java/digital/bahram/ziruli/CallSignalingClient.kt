@@ -11,6 +11,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import kotlin.concurrent.thread
 
 /**
  * Authenticated Supabase signaling transport for 1:1 WebRTC calls.
@@ -96,6 +97,9 @@ class CallSignalingClient(
             .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
         val callId = JSONArray(execute(req)).getJSONObject(0).getString("id")
+        thread(name = "GConnectCallPush", isDaemon = true) {
+            runCatching { PushNotificationClient(baseUrl, publishableKey, accessToken).sendCallNotification(callId) }
+        }
         return callId
     }
 
