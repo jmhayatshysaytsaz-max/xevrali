@@ -6,6 +6,8 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import org.json.JSONTokener
+import org.webrtc.IceCandidate as RtcIceCandidate
 import java.util.concurrent.TimeUnit
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -33,6 +35,37 @@ class CallSignalingClient(
     )
 
     data class IceCandidate(
+        val id: String,
+        val senderId: String,
+        val candidate: JSONObject
+    )
+
+    data class GroupCall(
+        val id: String,
+        val conversationId: String,
+        val startedBy: String,
+        val status: String
+    )
+
+    data class GroupCallParticipant(
+        val userId: String,
+        val state: String,
+        val micMuted: Boolean,
+        val joinedAt: String,
+        val lastSeenAt: String
+    )
+
+    data class GroupCallLink(
+        val id: String,
+        val callId: String,
+        val callerId: String,
+        val calleeId: String,
+        val offer: JSONObject,
+        val answer: JSONObject?,
+        val status: String
+    )
+
+    data class GroupCallIceCandidate(
         val id: String,
         val senderId: String,
         val candidate: JSONObject
@@ -159,6 +192,165 @@ class CallSignalingClient(
         return (0 until rows.length()).map {
             val row = rows.getJSONObject(it)
             IceCandidate(row.getString("id"), row.getString("sender_id"), row.getJSONObject("candidate"))
+        }
+    }
+
+    private fun groupRpc(functionName: String, payload: JSONObject): String {
+        val req = request("$root/rest/v1/rpc/$functionName")
+            .header("Content-Type", "application/json")
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        val raw = execute(req)
+        val value = JSONTokener(raw).nextValue()
+        return if (value is String) value else value.toString()
+    }
+
+    private fun groupRpcVoid(functionName: String, payload: JSONObject = JSONObject()) {
+        val req = request("$root/rest/v1/rpc/$functionName")
+            .header("Content-Type", "application/json")
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        execute(req)
+    }
+
+    fun startGroupCall(conversationId: String): String =
+        groupRpc("ziruli_start_group_call", JSONObject().put("p_conversation_id", conversationId))
+
+    fun joinGroupCall(callId: String) {
+        groupRpcVoid("ziruli_join_group_call", JSONObject().put("p_call_id", callId))
+    }
+
+    fun heartbeatGroupCall(callId: String, microphoneMuted: Boolean) {
+        groupRpcVoid(
+            "ziruli_group_call_heartbeat",
+            JSONObject().put("p_call_id", callId).put("p_mic_muted", microphoneMuted)
+        )
+    }
+
+    fun leaveGroupCall(callId: String) {
+        groupRpcVoid("ziruli_leave_group_call", JSONObject().put("p_call_id", callId))
+    }
+
+    fun endGroupCall(callId: String) {
+        groupRpcVoid("ziruli_end_group_call", JSONObject().put("p_call_id", callId))
+    }
+
+    fun loadGroupCall(callId: String): GroupCall {
+        val url = "$root/rest/v1/ziruli_group_calls?select=id,conversation_id,started_by,status&id=eq.$callId&limit=1"
+        val rows = JSONArray(execute(request(url).get().build()))
+        val row = rows.optJSONObject(0) ?: throw IllegalStateException("تماس گروهی دیگر فعال نیست.")
+        return GroupCall(
+            id = row.getString("id"),
+            conversationId = row.getString("conversation_id"),
+            startedBy = row.getString("started_by"),
+            status = row.getString("status")
+        )
+    }
+
+    fun loadGroupCallParticipants(callId: String): List<GroupCallParticipant> {
+        val freshAfter = java.net.URLEncoder.encode(nowIsoUtc(-30_000L), "UTF-8")
+        val url = "$root/rest/v1/ziruli_group_call_participants?select=user_id,state,mic_muted,joined_at,last_seen_at&call_id=eq.$callId&state=eq.joined&last_seen_at=gt.$freshAfter&order=joined_at.asc"
+        val rows = JSONArray(execute(request(url).get().build()))
+        return (0 until rows.length()).mapNotNull { index ->
+            rows.optJSONObject(index)?.let { row ->
+                GroupCallParticipant(
+                    userId = row.optString("user_id"),
+                    state = row.optString("state"),
+                    micMuted = row.optBoolean("mic_muted", false),
+                    joinedAt = row.optString("joined_at"),
+                    lastSeenAt = row.optString("last_seen_at")
+                )
+            }
+        }
+    }
+
+    fun loadGroupCallLinks(callId: String): List<GroupCallLink> {
+        val url = "$root/rest/v1/ziruli_group_call_links?select=id,call_id,caller_id,callee_id,offer,answer,status&call_id=eq.$callId&order=created_at.asc&limit=100"
+        val rows = JSONArray(execute(request(url).get().build()))
+        return (0 until rows.length()).mapNotNull { index ->
+            rows.optJSONObject(index)?.let { row ->
+                GroupCallLink(
+                    id = row.optString("id"),
+                    callId = row.optString("call_id"),
+                    callerId = row.optString("caller_id"),
+                    calleeId = row.optString("callee_id"),
+                    offer = row.optJSONObject("offer") ?: JSONObject(),
+                    answer = row.optJSONObject("answer"),
+                    status = row.optString("status")
+                )
+            }
+        }
+    }
+
+    fun createGroupCallLink(callId: String, calleeId: String, offer: JSONObject): GroupCallLink {
+        val payload = JSONObject()
+            .put("call_id", callId)
+            .put("caller_id", accessTokenUserId())
+            .put("callee_id", calleeId)
+            .put("offer", offer)
+            .put("status", "pending")
+        val req = request("$root/rest/v1/ziruli_group_call_links")
+            .header("Content-Type", "application/json")
+            .header("Prefer", "return=representation")
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        val row = JSONArray(execute(req)).optJSONObject(0)
+            ?: throw IllegalStateException("ثبت ارتباط تماس با عضو گروه ناموفق بود.")
+        return GroupCallLink(
+            id = row.getString("id"),
+            callId = row.getString("call_id"),
+            callerId = row.getString("caller_id"),
+            calleeId = row.getString("callee_id"),
+            offer = row.getJSONObject("offer"),
+            answer = row.optJSONObject("answer"),
+            status = row.getString("status")
+        )
+    }
+
+    private fun accessTokenUserId(): String {
+        val req = request("$root/auth/v1/user").get().build()
+        return JSONObject(execute(req)).optString("id").takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("شناسه حساب فعلی دریافت نشد.")
+    }
+
+    fun acceptGroupCallLink(linkId: String, answer: JSONObject) {
+        val payload = JSONObject().put("answer", answer).put("status", "accepted").put("updated_at", nowIsoUtc())
+        val req = request("$root/rest/v1/ziruli_group_call_links?id=eq.$linkId")
+            .header("Content-Type", "application/json")
+            .header("Prefer", "return=minimal")
+            .patch(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        execute(req)
+    }
+
+    fun addGroupCallIceCandidate(linkId: String, senderId: String, candidate: RtcIceCandidate) {
+        val candidateJson = JSONObject()
+            .put("sdp_mid", candidate.sdpMid ?: JSONObject.NULL)
+            .put("sdp_mline_index", candidate.sdpMLineIndex)
+            .put("candidate", candidate.sdp)
+        val payload = JSONObject()
+            .put("link_id", linkId)
+            .put("sender_id", senderId)
+            .put("candidate", candidateJson)
+        val req = request("$root/rest/v1/ziruli_group_call_ice_candidates")
+            .header("Content-Type", "application/json")
+            .header("Prefer", "return=minimal")
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        execute(req)
+    }
+
+    fun loadGroupCallIceCandidates(linkId: String): List<GroupCallIceCandidate> {
+        val url = "$root/rest/v1/ziruli_group_call_ice_candidates?select=id,sender_id,candidate&link_id=eq.$linkId&order=created_at.asc&limit=200"
+        val rows = JSONArray(execute(request(url).get().build()))
+        return (0 until rows.length()).mapNotNull { index ->
+            rows.optJSONObject(index)?.let { row ->
+                GroupCallIceCandidate(
+                    id = row.optString("id"),
+                    senderId = row.optString("sender_id"),
+                    candidate = row.optJSONObject("candidate") ?: JSONObject()
+                )
+            }
         }
     }
 
