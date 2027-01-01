@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import coil.compose.AsyncImage
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,7 +34,9 @@ fun ZiruliWhatsAppChatHeader(
     onVideo: () -> Unit,
     onMenu: () -> Unit,
     callsEnabled: Boolean,
-    menuContent: @Composable () -> Unit
+    menuContent: @Composable () -> Unit,
+    avatarUrl: String? = null,
+    onProfile: () -> Unit = {}
 ) {
     Row(
         modifier = Modifier
@@ -48,16 +51,25 @@ fun ZiruliWhatsAppChatHeader(
             modifier = Modifier
                 .size(43.dp)
                 .clip(CircleShape)
-                .background(Color(0xFF176044)),
+                .background(Color(0xFF176044))
+                .clickable(onClick = onProfile),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                title.trim().take(1).ifBlank { "Z" },
-                color = Color(0xFFB7F5D9),
-                fontWeight = FontWeight.Bold
-            )
+            if (!avatarUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = avatarUrl,
+                    contentDescription = "پروفایل $title",
+                    modifier = Modifier.size(43.dp).clip(CircleShape)
+                )
+            } else {
+                Text(
+                    title.trim().take(1).ifBlank { "Z" },
+                    color = Color(0xFFB7F5D9),
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f).clickable(onClick = onProfile)) {
             Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
             Text(
                 if (kind == "group" || kind == "channel") "گفت‌وگوی گروهی" else "گفت‌وگوی خصوصی",
