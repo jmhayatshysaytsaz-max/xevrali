@@ -282,10 +282,10 @@ class CallSignalingClient(
         }
     }
 
-    fun createGroupCallLink(callId: String, calleeId: String, offer: JSONObject): GroupCallLink {
+    fun createGroupCallLink(callId: String, callerId: String, calleeId: String, offer: JSONObject): GroupCallLink {
         val payload = JSONObject()
             .put("call_id", callId)
-            .put("caller_id", accessTokenUserId())
+            .put("caller_id", callerId)
             .put("callee_id", calleeId)
             .put("offer", offer)
             .put("status", "pending")
@@ -305,12 +305,6 @@ class CallSignalingClient(
             answer = row.optJSONObject("answer"),
             status = row.getString("status")
         )
-    }
-
-    private fun accessTokenUserId(): String {
-        val req = request("$root/auth/v1/user").get().build()
-        return JSONObject(execute(req)).optString("id").takeIf { it.isNotBlank() }
-            ?: throw IllegalStateException("شناسه حساب فعلی دریافت نشد.")
     }
 
     fun acceptGroupCallLink(linkId: String, answer: JSONObject) {
