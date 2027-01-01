@@ -235,3 +235,95 @@ grant select,insert,update on public.gconnect_messages to authenticated;
 grant select,insert,update on public.gconnect_message_receipts, public.gconnect_message_reactions to authenticated;
 grant select,insert,delete on public.gconnect_attachments to authenticated;
 grant select,insert on public.gconnect_calls, public.gconnect_call_participants to authenticated;
+
+
+-- Secure direct-chat creation by public eight-digit ID.
+create or replace function public.gconnect_open_direct(target_public_id text)
+returns uuid
+language plpgsql
+security definer
+set search_path = public, auth, pg_temp
+as $$
+declare
+  me uuid := auth.uid();
+  target uuid;
+  existing_id uuid;
+  new_id uuid;
+begin
+  if me is null then raise exception 'Authentication required'; end if;
+  if target_public_id !~ '^[0-9]{8}$' then raise exception 'شناسه باید ۸ رقم باشد'; end if;
+  select id into target from public.gconnect_profiles where public_id=target_public_id;
+  if target is null then raise exception 'کاربری با این شناسه پیدا نشد'; end if;
+  if target=me then raise exception 'نمی‌توانی با حساب خودت گفتگو بسازی'; end if;
+  if exists(select 1 from public.gconnect_blocked_users b where
+      (b.owner_id=me and b.blocked_id=target) or (b.owner_id=target and b.blocked_id=me)) then
+    raise exception 'امکان شروع گفتگو با این کاربر وجود ندارد';
+  end if;
+
+  select c.id into existing_id
+  from public.gconnect_conversations c
+  join public.gconnect_conversation_members a on a.conversation_id=c.id and a.user_id=me
+  join public.gconnect_conversation_members b on b.conversation_id=c.id and b.user_id=target
+  where c.kind='direct'
+    and (select count(*) from public.gconnect_conversation_members x where x.conversation_id=c.id)=2
+  limit 1;
+  if existing_id is not null then return existing_id; end if;
+
+  insert into public.gconnect_conversations(kind,created_by)
+  values('direct',me) returning id into new_id;
+  insert into public.gconnect_conversation_members(conversation_id,user_id,role)
+  values(new_id,me,'owner'),(new_id,target,'member');
+  return new_id;
+end;
+$$;
+revoke all on function public.gconnect_open_direct(text) from public, anon;
+grant execute on function public.gconnect_open_direct(text) to authenticated;
+
+-- Text send endpoint with membership, sender and idempotency checks.
+create or replace function public.gconnect_send_text(
+  target_conversation uuid, message_text text, request_nonce uuid,
+  reply_message uuid default null
+) returns uuid
+language plpgsql
+security definer
+set search_path = public, auth, pg_temp
+as $$
+declare me uuid := auth.uid(); new_message uuid;
+begin
+  if me is null then raise exception 'Authentication required'; end if;
+  if length(trim(coalesce(message_text,'')))=0 or length(message_text)>10000 then
+    raise exception 'متن پیام معتبر نیست';
+  end if;
+  if not public.gconnect_is_member(target_conversation) then raise exception 'دسترسی به گفتگو ندارید'; end if;
+  if reply_message is not null and not exists(
+    select 1 from public.gconnect_messages m where m.id=reply_message and m.conversation_id=target_conversation
+  ) then raise exception 'پیام پاسخ معتبر نیست'; end if;
+  insert into public.gconnect_messages(conversation_id,sender_id,client_nonce,body,message_type,reply_to_id)
+  values(target_conversation,me,request_nonce,trim(message_text),'text',reply_message)
+  on conflict(sender_id,client_nonce) do update set client_nonce=excluded.client_nonce
+  returning id into new_message;
+  update public.gconnect_conversations set updated_at=now() where id=target_conversation;
+  return new_message;
+end;
+$$;
+revoke all on function public.gconnect_send_text(uuid,text,uuid,uuid) from public, anon;
+grant execute on function public.gconnect_send_text(uuid,text,uuid,uuid) to authenticated;
+
+-- A member can only read their own inbox entries and messages in conversations they belong to.
+create or replace function public.gconnect_list_inbox()
+returns table(conversation_id uuid, kind text, title text, description text, updated_at timestamptz)
+language sql stable security invoker set search_path = public, auth, pg_temp
+as $$
+  select c.id,c.kind,coalesce(c.title,(
+      select p.display_name from public.gconnect_conversation_members other_m
+      join public.gconnect_profiles p on p.id=other_m.user_id
+      where other_m.conversation_id=c.id and other_m.user_id<>(select auth.uid()) limit 1
+    )),c.description,c.updated_at
+  from public.gconnect_conversations c
+  join public.gconnect_conversation_members m on m.conversation_id=c.id
+  where m.user_id=(select auth.uid())
+  order by c.updated_at desc;
+$$;
+revoke all on function public.gconnect_list_inbox() from public, anon;
+grant execute on function public.gconnect_list_inbox() to authenticated;
+
