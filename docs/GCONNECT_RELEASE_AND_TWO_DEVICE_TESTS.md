@@ -20,6 +20,17 @@ Use two physical Android devices and two distinct GConnect accounts. Record the 
 
 A check is complete only when observed on both devices. Do not mark push as verified until Firebase app configuration, FCM credentials, and a real push are confirmed.
 
+## Remaining release blockers (do not skip)
+
+- [ ] Verify media forwarding on two physical devices for image, video, audio/voice, and documents. The Android client now downloads the source attachment through a signed URL and re-uploads it into the destination conversation; server authorization, size/type limits, and channel/block restrictions still need live verification.
+- [ ] Configure and verify Firebase Android app values and the Supabase FCM service-account secret; send a real push notification.
+- [ ] Configure and verify Google OAuth provider settings and the Android redirect URI `digital.bahram.gconnect://login-callback`.
+- [ ] Supply a TURN service URL, username, and credential through protected build secrets/properties, then test calls across Wi-Fi and mobile networks. STUN-only connectivity is not reliable behind every NAT; no TURN provider is selected or provisioned yet.
+- [ ] Verify the admin report queue with the actual super-admin account, including list, filters, refresh, and status changes.
+- [ ] Complete the full two-device end-to-end checklist above, including account, chat, group, channel, receipts, media, notifications, and calls.
+- [ ] Decide and implement a reviewed end-to-end encryption design before claiming WhatsApp-equivalent E2EE; current messaging must not be described as end-to-end encrypted.
+- [ ] Configure the four release-signing secrets below, then create and verify the signed release APK/AAB only after explicit approval.
+
 ## Release signing gate
 
 The Android release build now requires all four GitHub Actions secrets below. No signing key or APK is committed to this repository.
