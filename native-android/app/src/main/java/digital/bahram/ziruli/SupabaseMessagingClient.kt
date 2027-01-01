@@ -259,7 +259,7 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         val upload=auth(Request.Builder().url(baseUrl.trimEnd('/')+"/storage/v1/object/gconnect-media/$objectPath")
             .header("Content-Type",mimeType).header("x-upsert","true").post(bytes.toRequestBody(mimeType.toMediaType()))).build()
         http.newCall(upload).execute().use{r->val raw=r.body?.string().orEmpty();check(r.isSuccessful){"بارگذاری فایل ناموفق بود (${r.code}). $raw"}}
-        try {
+        return try {
             val messageId = rpc("gconnect_register_attachment",JSONObject().put("target_conversation",conversationId)
                 .put("display_file_name",safeName).put("object_path",objectPath).put("file_mime_type",mimeType)
                 .put("file_byte_size",bytes.size).put("attachment_type",messageType).put("request_nonce",clientMessageId))
@@ -291,9 +291,11 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         http.newCall(req).execute().use { r->val raw=r.body?.string().orEmpty();check(r.isSuccessful){"حذف پیام ناموفق بود (${r.code}). $raw"}}
     }
 
-    fun forwardMessage(messageId:String,targetConversationId:String,userId:String) {
-        rpc("gconnect_forward_text",JSONObject().put("source_message",messageId)
+    fun forwardMessage(messageId:String,targetConversationId:String,userId:String): String {
+        val forwardedId = rpc("gconnect_forward_text",JSONObject().put("source_message",messageId)
             .put("target_conversation",targetConversationId).put("request_nonce",UUID.randomUUID().toString()))
+        notifyMessageSent(forwardedId)
+        return forwardedId
     }
     fun sendText(conversationId: String, userId: String, text: String, replyToId: String? = null, clientMessageId: String = UUID.randomUUID().toString()): String {
         require(text.isNotBlank()) { "متن پیام خالی است." }
