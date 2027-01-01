@@ -706,3 +706,19 @@ create policy "gconnect call participants self insert" on public.gconnect_call_p
 for insert to authenticated with check(user_id=(select auth.uid()) and exists(
  select 1 from public.gconnect_calls c where c.id=call_id and public.gconnect_is_member(c.conversation_id)
 ));
+
+
+-- A caller can only originate a call as themselves and address a real conversation member.
+drop policy if exists "gconnect calls participant insert" on public.gconnect_calls;
+create policy "gconnect calls participant insert" on public.gconnect_calls
+for insert to authenticated with check(
+ started_by=(select auth.uid())
+ and caller_id=(select auth.uid())
+ and callee_id is not null
+ and callee_id<>(select auth.uid())
+ and public.gconnect_is_member(conversation_id)
+ and exists(select 1 from public.gconnect_conversation_members target_member
+   where target_member.conversation_id=gconnect_calls.conversation_id
+     and target_member.user_id=gconnect_calls.callee_id
+     and target_member.banned_at is null)
+);
