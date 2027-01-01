@@ -356,3 +356,77 @@ end;
 $$;
 revoke all on function public.gconnect_create_group(text,text) from public, anon;
 grant execute on function public.gconnect_create_group(text,text) to authenticated;
+
+
+-- Group invitation lifecycle, scoped to GConnect and managed by group admins.
+create table if not exists public.gconnect_conversation_invites (
+  id uuid primary key default gen_random_uuid(),
+  conversation_id uuid not null references public.gconnect_conversations(id) on delete cascade,
+  code text not null unique,
+  created_by uuid not null references public.gconnect_profiles(id),
+  expires_at timestamptz not null,
+  revoked_at timestamptz,
+  created_at timestamptz not null default now()
+);
+alter table public.gconnect_conversation_invites enable row level security;
+drop policy if exists "gconnect invites admin read" on public.gconnect_conversation_invites;
+create policy "gconnect invites admin read" on public.gconnect_conversation_invites
+for select to authenticated using (
+  exists(select 1 from public.gconnect_conversation_members m
+    where m.conversation_id=gconnect_conversation_invites.conversation_id
+      and m.user_id=(select auth.uid()) and m.role in ('owner','admin'))
+);
+
+create or replace function public.gconnect_create_conversation_invite(target_conversation uuid, valid_hours integer default 168)
+returns text language plpgsql security definer set search_path=public,auth,pg_temp as $$
+declare me uuid:=auth.uid(); token text;
+begin
+ if me is null then raise exception 'Authentication required'; end if;
+ if not exists(select 1 from public.gconnect_conversation_members m where m.conversation_id=target_conversation and m.user_id=me and m.role in ('owner','admin')) then
+   raise exception 'فقط مدیر گروه می‌تواند دعوت بسازد';
+ end if;
+ if not exists(select 1 from public.gconnect_conversations c where c.id=target_conversation and c.kind in ('group','community')) then
+   raise exception 'این گفتگو قابلیت دعوت گروهی ندارد';
+ end if;
+ token:=upper(substr(encode(gen_random_bytes(8),'hex'),1,12));
+ insert into public.gconnect_conversation_invites(conversation_id,code,created_by,expires_at)
+ values(target_conversation,token,me,now()+make_interval(hours=>greatest(1,least(valid_hours,720))));
+ return token;
+end $$;
+revoke all on function public.gconnect_create_conversation_invite(uuid,integer) from public,anon;
+grant execute on function public.gconnect_create_conversation_invite(uuid,integer) to authenticated;
+
+create or replace function public.gconnect_revoke_conversation_invites(target_conversation uuid)
+returns integer language plpgsql security definer set search_path=public,auth,pg_temp as $$
+declare me uuid:=auth.uid(); changed integer;
+begin
+ if me is null then raise exception 'Authentication required'; end if;
+ if not exists(select 1 from public.gconnect_conversation_members m where m.conversation_id=target_conversation and m.user_id=me and m.role in ('owner','admin')) then
+   raise exception 'اجازه لغو دعوت‌ها را نداری';
+ end if;
+ update public.gconnect_conversation_invites set revoked_at=now()
+ where conversation_id=target_conversation and revoked_at is null;
+ get diagnostics changed=row_count;
+ return changed;
+end $$;
+revoke all on function public.gconnect_revoke_conversation_invites(uuid) from public,anon;
+grant execute on function public.gconnect_revoke_conversation_invites(uuid) to authenticated;
+
+create or replace function public.gconnect_join_conversation_by_invite(invite_code text)
+returns uuid language plpgsql security definer set search_path=public,auth,pg_temp as $$
+declare me uuid:=auth.uid(); invite_row public.gconnect_conversation_invites%rowtype;
+begin
+ if me is null then raise exception 'Authentication required'; end if;
+ select * into invite_row from public.gconnect_conversation_invites
+ where code=upper(trim(invite_code)) and revoked_at is null and expires_at>now();
+ if invite_row.id is null then raise exception 'کد دعوت نامعتبر یا منقضی شده است'; end if;
+ if exists(select 1 from public.gconnect_blocked_users b join public.gconnect_conversation_members m
+   on m.user_id=b.owner_id where m.conversation_id=invite_row.conversation_id and b.blocked_id=me) then
+   raise exception 'امکان پیوستن به این گروه وجود ندارد';
+ end if;
+ insert into public.gconnect_conversation_members(conversation_id,user_id,role)
+ values(invite_row.conversation_id,me,'member') on conflict do nothing;
+ return invite_row.conversation_id;
+end $$;
+revoke all on function public.gconnect_join_conversation_by_invite(text) from public,anon;
+grant execute on function public.gconnect_join_conversation_by_invite(text) to authenticated;
