@@ -35,6 +35,21 @@ class PushNotificationClient(
         http.newCall(req).execute().use{r->val raw=r.body?.string().orEmpty();check(r.isSuccessful){"ثبت توکن اعلان ناموفق بود (${r.code}). $raw"}}
     }
 
+    fun sendMessageNotification(messageId: String) = sendNotification(JSONObject().put("message_id", messageId))
+
+    fun sendCallNotification(callId: String) = sendNotification(JSONObject().put("call_id", callId))
+
+    private fun sendNotification(payload: JSONObject) {
+        val req = request(baseUrl.trimEnd('/') + "/functions/v1/gconnect-send-push")
+            .header("Content-Type", "application/json")
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        http.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "ارسال اعلان ناموفق بود (${response.code}). $raw" }
+        }
+    }
+
     fun removeToken(token: String) {
         val safe=URLEncoder.encode(token,"UTF-8")
         val req=request(baseUrl.trimEnd('/')+"/rest/v1/gconnect_devices?push_token=eq.$safe").delete().build()
