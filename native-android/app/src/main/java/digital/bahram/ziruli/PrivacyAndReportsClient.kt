@@ -103,6 +103,26 @@ class PrivacyAndReportsClient(
         }
     }
 
+    fun changeOwnHandle(newHandle: String): String {
+        val normalized = newHandle.trim()
+        require(normalized.matches(Regex("[A-Za-z0-9_]{3,24}"))) {
+            "نام کاربری باید ۳ تا ۲۴ نویسه و شامل حروف انگلیسی، عدد یا زیرخط باشد."
+        }
+        val payload = JSONObject().put("p_new_handle", normalized)
+        val req = request(baseUrl.trimEnd('/') + "/rest/v1/rpc/change_my_handle")
+            .header("Content-Type", "application/json")
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        http.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) {
+                if (response.code == 400 || response.code == 409) "تغییر نام کاربری فقط هر ۷ روز یک‌بار مجاز است. $raw"
+                else "تغییر نام کاربری ناموفق بود (${response.code}). $raw"
+            }
+            return raw.trim().trim('"')
+        }
+    }
+
     fun uploadOwnAvatar(userId: String, mimeType: String, bytes: ByteArray) {
         require(mimeType in setOf("image/jpeg", "image/png", "image/webp")) { "تصویر پروفایل باید JPG، PNG یا WebP باشد." }
         require(bytes.isNotEmpty() && bytes.size <= 5 * 1024 * 1024) { "حجم تصویر پروفایل باید حداکثر ۵ مگابایت باشد." }
