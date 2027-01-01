@@ -996,3 +996,23 @@ create policy "gconnect calls participant update" on public.gconnect_calls
 for update to authenticated
 using(caller_id=(select auth.uid()) or callee_id=(select auth.uid()))
 with check(caller_id=(select auth.uid()) or callee_id=(select auth.uid()));
+
+
+-- ICE candidates are visible and writable only by the two participants of that call.
+-- Conversation membership alone must not expose call network metadata or allow injection.
+drop policy if exists "gconnect ice participants" on public.gconnect_call_ice_candidates;
+create policy "gconnect ice participants" on public.gconnect_call_ice_candidates
+for select to authenticated
+using(exists(
+ select 1 from public.gconnect_calls c
+ where c.id=call_id and (c.caller_id=(select auth.uid()) or c.callee_id=(select auth.uid()))
+));
+drop policy if exists "gconnect ice sender insert" on public.gconnect_call_ice_candidates;
+create policy "gconnect ice sender insert" on public.gconnect_call_ice_candidates
+for insert to authenticated
+with check(
+ sender_id=(select auth.uid()) and exists(
+  select 1 from public.gconnect_calls c
+  where c.id=call_id and (c.caller_id=(select auth.uid()) or c.callee_id=(select auth.uid()))
+ )
+);
