@@ -1294,6 +1294,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                         }
                         val mimeType = message.attachmentMimeType.orEmpty().lowercase()
                         val mediaKind = when {
+                            message.messageType == "location" -> "location"
                             message.attachmentPath.isNullOrBlank() -> "text"
                             message.messageType == "voice" -> "voice"
                             message.messageType == "video" || mimeType.startsWith("video/") -> "video"
@@ -1309,6 +1310,7 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                                     "audio" -> "فایل صوتی"
                                     "image" -> "تصویر ارسالی"
                                     "video" -> "ویدئوی ارسالی"
+                                    "location" -> "موقعیت مکانی"
                                     "file" -> "سند پیوست: " + fileName
                                     else -> message.body
                                 }) +
@@ -1316,6 +1318,9 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                             color = if (message.senderId == userId) Color(0xFF9FE3C8) else Color.White,
                             modifier = Modifier.fillMaxWidth()
                         )
+                        if (message.deletedAt == null && mediaKind == "location" && message.latitude != null && message.longitude != null) {
+                            MessageLocationCard(latitude = message.latitude, longitude = message.longitude)
+                        }
                         if (message.deletedAt == null && !message.attachmentPath.isNullOrBlank()) {
                             when (mediaKind) {
                                 "image" -> {
@@ -1498,7 +1503,10 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
                     maxLines = 5
                 )
                 Button(
-                    onClick = { attachmentPicker.launch(arrayOf("*/*")) },
+                    onClick = {
+                        keyboardController?.hide()
+                        showAttachmentMenu = true
+                    },
                     modifier = Modifier.size(44.dp),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
                 ) { Text("＋") }
@@ -1549,6 +1557,150 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
             }
             }
             }
+        if (showAttachmentMenu) AlertDialog(
+            onDismissRequest = { showAttachmentMenu = false },
+            title = { Text("ارسال محتوا") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = {
+                        showAttachmentMenu = false
+                        requestCurrentLocation()
+                    }, modifier = Modifier.fillMaxWidth()) { Text("ارسال لوکیشن") }
+                    TextButton(onClick = {
+                        showAttachmentMenu = false
+                        showMediaOptions = true
+                    }, modifier = Modifier.fillMaxWidth()) { Text("ارسال رسانه · عکس و ویدیو") }
+                    TextButton(onClick = {
+                        showAttachmentMenu = false
+                        musicPicker.launch(arrayOf("audio/*"))
+                    }, modifier = Modifier.fillMaxWidth()) { Text("ارسال موسیقی") }
+                    TextButton(onClick = {
+                        showAttachmentMenu = false
+                        attachmentPicker.launch(arrayOf("*/*"))
+                    }, modifier = Modifier.fillMaxWidth()) { Text("ارسال فایل") }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showAttachmentMenu = false }) { Text("لغو") } }
+        )
+        if (showMediaOptions) AlertDialog(
+            onDismissRequest = { showMediaOptions = false },
+            title = { Text("انتخاب رسانه") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = {
+                        showMediaOptions = false
+                        mediaPicker.launch(arrayOf("image/*", "video/*"))
+                    }, modifier = Modifier.fillMaxWidth()) { Text("انتخاب عکس یا ویدیو از گالری") }
+                    TextButton(onClick = {
+                        showMediaOptions = false
+                        requestCameraCapture(false)
+                    }, modifier = Modifier.fillMaxWidth()) { Text("گرفتن عکس با دوربین") }
+                    TextButton(onClick = {
+                        showMediaOptions = false
+                        requestCameraCapture(true)
+                    }, modifier = Modifier.fillMaxWidth()) { Text("ضبط ویدیو با دوربین") }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showMediaOptions = false }) { Text("لغو") } }
+        )
+        if (showAvatarSourceDialog) AlertDialog(
+            onDismissRequest = { showAvatarSourceDialog = false },
+            title = { Text("انتخاب تصویر پروفایل") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = {
+                        showAvatarSourceDialog = false
+                        profileAvatarPicker.launch(arrayOf("image/jpeg", "image/png", "image/webp"))
+                    }, modifier = Modifier.fillMaxWidth()) { Text("انتخاب از گالری") }
+                    TextButton(onClick = {
+                        showAvatarSourceDialog = false
+                        if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                            profileCameraPicker.launch()
+                        } else profileCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                    }, modifier = Modifier.fillMaxWidth()) { Text("گرفتن عکس با دوربین") }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showAvatarSourceDialog = false }) { Text("لغو") } }
+        )
+        if (showAvatarPreview && pendingAvatarBitmap != null) AlertDialog(
+            onDismissRequest = {
+                showAvatarPreview = false
+                pendingAvatarBytes = null
+                pendingAvatarMime = null
+                pendingAvatarBitmap = null
+            },
+            title = { Text("پیش‌نمایش تصویر پروفایل") },
+            text = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AsyncImage(
+                        model = pendingAvatarBitmap,
+                        contentDescription = "پیش‌نمایش عکس پروفایل",
+                        modifier = Modifier.size(180.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                    )
+                    Text("قبل از ذخیره، تصویر را بررسی کن.", color = Color.LightGray)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = pendingAvatarBytes != null && pendingAvatarMime != null && !busy, onClick = {
+                    val bytes = pendingAvatarBytes ?: return@TextButton
+                    val mime = pendingAvatarMime ?: return@TextButton
+                    scope.launch {
+                        busy = true
+                        try {
+                            withContext(Dispatchers.IO) { privacyClient.uploadOwnAvatar(userId, mime, bytes) }
+                            val refreshed = withContext(Dispatchers.IO) { client.loadProfileCard(userId) }
+                            ownProfile = refreshed
+                            ownAvatarUrl = refreshed?.avatarPath?.let { path ->
+                                withContext(Dispatchers.IO) { client.createSignedAttachmentUrl(path) }
+                            }
+                            profileDialogProfile = refreshed
+                            profileDialogAvatarUrl = ownAvatarUrl
+                            showAvatarPreview = false
+                            pendingAvatarBytes = null
+                            pendingAvatarMime = null
+                            pendingAvatarBitmap = null
+                            status = "تصویر پروفایل ذخیره و به‌روزرسانی شد."
+                        } catch (e: Exception) {
+                            status = e.message ?: "ذخیره تصویر پروفایل ناموفق بود."
+                        } finally { busy = false }
+                    }
+                }) { Text(if (busy) "در حال ذخیره…" else "ذخیره تصویر") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showAvatarPreview = false
+                    pendingAvatarBytes = null
+                    pendingAvatarMime = null
+                    pendingAvatarBitmap = null
+                }) { Text("لغو") }
+            }
+        )
+        if (showProfileDialog && profileDialogProfile != null) ZiruliProfileDialog(
+            profile = profileDialogProfile!!,
+            avatarUrl = profileDialogAvatarUrl,
+            isOwnProfile = profileDialogProfile!!.id == userId,
+            onDismiss = { showProfileDialog = false },
+            onChangeAvatar = {
+                showProfileDialog = false
+                showAvatarSourceDialog = true
+            },
+            onRemoveAvatar = if (profileDialogProfile!!.id == userId) ({
+                scope.launch {
+                    busy = true
+                    try {
+                        withContext(Dispatchers.IO) { privacyClient.removeOwnAvatar(userId, ownProfile?.avatarPath) }
+                        val refreshed = withContext(Dispatchers.IO) { client.loadProfileCard(userId) }
+                        ownProfile = refreshed
+                        ownAvatarUrl = null
+                        profileDialogProfile = refreshed
+                        profileDialogAvatarUrl = null
+                        status = "تصویر پروفایل حذف شد."
+                    } catch (e: Exception) {
+                        status = e.message ?: "حذف تصویر پروفایل ناموفق بود."
+                    } finally { busy = false }
+                }
+            }) else null
+        )
         if (showStorageManager) AlertDialog(onDismissRequest = { showStorageManager = false }, title = { Text("مدیریت حافظه") }, text = { Column {
             Text("حجم فایل‌های ذخیره‌شده: ${downloadedAttachments.sumOf { it.byteSize }} بایت", color = Color(0xFF9FE3C8))
             downloadedAttachments.groupBy { it.conversationId }.forEach { (conversationId, items) ->
