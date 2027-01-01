@@ -686,3 +686,23 @@ with check(bucket_id='gconnect-media' and (
 drop policy if exists "gconnect media owner delete" on storage.objects;
 create policy "gconnect media owner delete" on storage.objects for delete to authenticated
 using(bucket_id='gconnect-media' and (split_part(name,'/',2)=(select auth.uid())::text or exists(select 1 from public.gconnect_conversation_members m where m.conversation_id=(split_part(name,'/',1))::uuid and m.user_id=(select auth.uid()) and m.role in ('owner','admin'))));
+
+
+-- Make membership checks SECURITY DEFINER to avoid recursive RLS evaluation
+-- when membership is referenced by policies on messages/conversations/members.
+create or replace function public.gconnect_is_member(target_conversation uuid)
+returns boolean
+language sql stable security definer
+set search_path=public,auth,pg_temp
+as $$
+ select exists(select 1 from public.gconnect_conversation_members m
+ where m.conversation_id=target_conversation and m.user_id=(select auth.uid()) and m.banned_at is null)
+$$;
+revoke all on function public.gconnect_is_member(uuid) from public,anon;
+grant execute on function public.gconnect_is_member(uuid) to authenticated;
+
+drop policy if exists "gconnect call participants self insert" on public.gconnect_call_participants;
+create policy "gconnect call participants self insert" on public.gconnect_call_participants
+for insert to authenticated with check(user_id=(select auth.uid()) and exists(
+ select 1 from public.gconnect_calls c where c.id=call_id and public.gconnect_is_member(c.conversation_id)
+));
