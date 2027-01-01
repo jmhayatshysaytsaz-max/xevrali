@@ -96,6 +96,8 @@ Supabase pricing currently lists Free quotas and notes that inactive projects ca
 
 ## Current remaining work
 
+- The two-client protocol test is maintained as an isolated CI validation; it does not touch production accounts or Supabase data.
+
 - Android OpenMLS NDK/UniFFI compatibility is unproven.
 - No actual Supabase E2EE schema, RLS, RPC or Realtime subscription has been created.
 - No MLS key package, group, encrypted message or QR exchange has been implemented in this branch yet.
