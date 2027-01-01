@@ -34,7 +34,8 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             val id = row.optString("conversation_id")
             if (id.isBlank() || id == "null") return@mapNotNull null
             ZiruliConversation(id, row.optString("title").ifBlank { "گفتگوی خصوصی" },
-                row.optString("kind"), row.optString("description"))
+                row.optString("kind"), row.optString("description"),
+                row.optString("avatar_path").takeIf { it.isNotBlank() && it != "null" })
         }
     }
 
