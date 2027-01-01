@@ -492,3 +492,48 @@ with check(bucket_id='gconnect-media' and exists(
  select 1 from public.gconnect_conversation_members m
  where m.conversation_id=(split_part(name,'/',1))::uuid and m.user_id=(select auth.uid())
 ));
+
+
+-- Group membership moderation RPCs. Banned members are excluded from membership checks.
+alter table public.gconnect_conversation_members add column if not exists banned_at timestamptz;
+create or replace function public.gconnect_is_member(target_conversation uuid)
+returns boolean language sql stable security invoker set search_path=public,pg_temp as $$
+ select exists(select 1 from public.gconnect_conversation_members m
+ where m.conversation_id=target_conversation and m.user_id=(select auth.uid()) and m.banned_at is null)
+$$;
+
+create or replace function public.gconnect_manage_group_member(target_conversation uuid,target_user uuid,action_key text)
+returns boolean language plpgsql security definer set search_path=public,auth,pg_temp as $$
+declare me uuid:=auth.uid(); actor_role text; target_role text;
+begin
+ if me is null then raise exception 'Authentication required'; end if;
+ select role into actor_role from public.gconnect_conversation_members where conversation_id=target_conversation and user_id=me and banned_at is null;
+ if actor_role not in ('owner','admin') then raise exception 'اجازه مدیریت اعضا را نداری'; end if;
+ select role into target_role from public.gconnect_conversation_members where conversation_id=target_conversation and user_id=target_user;
+ if target_role is null then raise exception 'عضو پیدا نشد'; end if;
+ if target_role='owner' then raise exception 'مدیر اصلی قابل تغییر نیست'; end if;
+ if actor_role='admin' and target_role='admin' then raise exception 'مدیر گروه فقط می‌تواند اعضای عادی را مدیریت کند'; end if;
+ if action_key='promote_admin' then update public.gconnect_conversation_members set role='admin' where conversation_id=target_conversation and user_id=target_user;
+ elsif action_key='demote_admin' then update public.gconnect_conversation_members set role='member' where conversation_id=target_conversation and user_id=target_user;
+ elsif action_key='remove_member' then delete from public.gconnect_conversation_members where conversation_id=target_conversation and user_id=target_user;
+ elsif action_key='ban_member' then update public.gconnect_conversation_members set banned_at=now() where conversation_id=target_conversation and user_id=target_user;
+ elsif action_key='unban_member' then update public.gconnect_conversation_members set banned_at=null where conversation_id=target_conversation and user_id=target_user;
+ else raise exception 'عملیات نامعتبر است'; end if;
+ return true;
+end $$;
+revoke all on function public.gconnect_manage_group_member(uuid,uuid,text) from public,anon;
+grant execute on function public.gconnect_manage_group_member(uuid,uuid,text) to authenticated;
+
+create or replace function public.gconnect_leave_group(target_conversation uuid)
+returns boolean language plpgsql security definer set search_path=public,auth,pg_temp as $$
+declare me uuid:=auth.uid(); role_now text;
+begin
+ if me is null then raise exception 'Authentication required'; end if;
+ select role into role_now from public.gconnect_conversation_members where conversation_id=target_conversation and user_id=me;
+ if role_now is null then return true; end if;
+ if role_now='owner' then raise exception 'مدیر اصلی باید ابتدا مالکیت گروه را منتقل کند'; end if;
+ delete from public.gconnect_conversation_members where conversation_id=target_conversation and user_id=me;
+ return true;
+end $$;
+revoke all on function public.gconnect_leave_group(uuid) from public,anon;
+grant execute on function public.gconnect_leave_group(uuid) to authenticated;
