@@ -233,17 +233,170 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
     var profileFullName by remember { mutableStateOf("") }
     var profileBio by remember { mutableStateOf("") }
     val privacyClient = remember(accessToken) { PrivacyAndReportsClient(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, accessToken) }
+    fun stageProfileAvatar(bytes: ByteArray, mimeType: String) {
+        if (mimeType !in setOf("image/jpeg", "image/png", "image/webp")) {
+            status = "تصویر پروفایل باید JPG، PNG یا WebP باشد."
+            return
+        }
+        if (bytes.isEmpty() || bytes.size > 5 * 1024 * 1024) {
+            status = "حجم تصویر پروفایل باید حداکثر ۵ مگابایت باشد."
+            return
+        }
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        if (bitmap == null) {
+            status = "خواندن تصویر انتخاب‌شده ممکن نشد."
+            return
+        }
+        pendingAvatarBytes = bytes
+        pendingAvatarMime = mimeType
+        pendingAvatarBitmap = bitmap
+        showAvatarPreview = true
+    }
+
     val profileAvatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             try {
                 val mime = context.contentResolver.getType(uri) ?: throw IllegalStateException("نوع تصویر مشخص نیست.")
-                val bytes = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: throw IllegalStateException("خواندن تصویر ممکن نشد.") }
-                withContext(Dispatchers.IO) { privacyClient.uploadOwnAvatar(userId, mime, bytes) }
-                status = "تصویر پروفایل بارگذاری شد."
-            } catch (e: Exception) { status = e.message ?: "تغییر تصویر پروفایل ناموفق بود." }
+                val bytes = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: throw IllegalStateException("خواندن تصویر ممکن نشد.")
+                }
+                stageProfileAvatar(bytes, mime)
+            } catch (e: Exception) {
+                status = e.message ?: "انتخاب تصویر پروفایل ناموفق بود."
+            }
         }
     }
 
+    val profileCameraPicker = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
+        if (bitmap != null) {
+            val stream = ByteArrayOutputStream()
+            bitmap.compress(CompressFormat.JPEG, 90, stream)
+            stageProfileAvatar(stream.toByteArray(), "image/jpeg")
+        } else {
+            status = "گرفتن عکس لغو شد."
+        }
+    }
+
+    suspend fun uploadAttachmentBytes(
+        fileName: String,
+        mimeType: String,
+        bytes: ByteArray,
+        requestedMessageType: String = "file"
+    ) {
+        val target = selected ?: throw IllegalStateException("ابتدا یک گفت‌وگو را باز کن.")
+        if (requestedMessageType == "audio" && !mimeType.lowercase().startsWith("audio/") &&
+            !fileName.substringAfterLast('.', "").lowercase().let { it in setOf("mp3", "m4a", "aac", "ogg", "wav", "flac") }) {
+            throw IllegalStateException("برای ارسال موسیقی، یک فایل صوتی انتخاب کن.")
+        }
+        val normalizedName = fileName.substringAfterLast('/').ifBlank { "attachment" }
+        if (!hasValidatedInternet()) {
+            withContext(Dispatchers.IO) {
+                offlineAttachmentQueue.add(target.id, normalizedName, mimeType, requestedMessageType, bytes)
+            }
+            pendingAttachments = offlineAttachmentQueue.load()
+            status = "فایل رمزگذاری‌شده فقط روی گوشی در صف ماند؛ برای ارسال دوباره، «ارسال مجدد» را بزن."
+            return
+        }
+        withContext(Dispatchers.IO) {
+            client.sendAttachment(target.id, userId, normalizedName, mimeType, bytes, requestedMessageType)
+        }
+        messages = withContext(Dispatchers.IO) { client.loadMessages(target.id) }
+        status = "محتوا ارسال شد."
+    }
+
+    suspend fun uploadSelectedAttachment(uri: Uri, requestedMessageType: String = "file") {
+        val fileName = context.contentResolver.query(
+            uri,
+            arrayOf(OpenableColumns.DISPLAY_NAME),
+            null,
+            null,
+            null
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else "attachment"
+        } ?: "attachment"
+        val mimeType = context.contentResolver.getType(uri) ?: "application/octet-stream"
+        val bytes = withContext(Dispatchers.IO) {
+            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: throw IllegalStateException("خواندن فایل ممکن نشد.")
+        }
+        uploadAttachmentBytes(fileName, mimeType, bytes, requestedMessageType)
+    }
+
+    val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            try {
+                uploadSelectedAttachment(uri, "file")
+            } catch (e: Exception) {
+                status = e.message ?: "ارسال فایل ناموفق بود."
+            }
+        }
+    }
+    val mediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            try {
+                val mime = context.contentResolver.getType(uri).orEmpty().lowercase()
+                if (!mime.startsWith("image/") && !mime.startsWith("video/")) {
+                    throw IllegalStateException("از بخش رسانه فقط عکس یا ویدیو انتخاب کن.")
+                }
+                uploadSelectedAttachment(uri, "file")
+            } catch (e: Exception) {
+                status = e.message ?: "ارسال رسانه ناموفق بود."
+            }
+        }
+    }
+    val musicPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            try {
+                uploadSelectedAttachment(uri, "audio")
+            } catch (e: Exception) {
+                status = e.message ?: "ارسال موسیقی ناموفق بود."
+            }
+        }
+    }
+    var mediaCameraFile by remember { mutableStateOf<File?>(null) }
+    val mediaCameraPicker = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+        val file = mediaCameraFile
+        mediaCameraFile = null
+        if (success && file != null) scope.launch {
+            try {
+                val bytes = withContext(Dispatchers.IO) { file.readBytes() }
+                uploadAttachmentBytes(file.name, "image/jpeg", bytes, "image")
+                status = "عکس دوربین ارسال شد."
+            } catch (e: Exception) {
+                status = e.message ?: "ارسال عکس دوربین ناموفق بود."
+            } finally {
+                file.delete()
+            }
+        } else {
+            file?.delete()
+            status = "گرفتن عکس لغو شد."
+        }
+    }
+    val videoCameraPicker = rememberLauncherForActivityResult(ActivityResultContracts.CaptureVideo()) { success ->
+        val file = mediaCameraFile
+        mediaCameraFile = null
+        if (success && file != null) scope.launch {
+            try {
+                val bytes = withContext(Dispatchers.IO) { file.readBytes() }
+                uploadAttachmentBytes(file.name, "video/mp4", bytes, "video")
+                status = "ویدیو از دوربین ارسال شد."
+            } catch (e: Exception) {
+                status = e.message ?: "ارسال ویدیو از دوربین ناموفق بود."
+            } finally {
+                file.delete()
+            }
+        } else {
+            file?.delete()
+            status = "ضبط ویدیو لغو شد."
+        }
+    }
+
+    fun createCameraFile(extension: String): File {
+        val folder = File(context.cacheDir, "camera")
+        if (!folder.exists() && !folder.mkdirs()) throw IllegalStateException("ساخت پوشه موقت دوربین ممکن نشد.")
+        return File(folder, "ziruli_camera_${System.currentTimeMillis()}.$extension")
+    }
     val saveAttachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
         val item = savingAttachment
         if (uri != null && item?.attachmentPath != null) scope.launch {
@@ -264,36 +417,6 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
         val capabilities = manager.getNetworkCapabilities(network) ?: return false
         return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
             capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-    }
-
-    val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        val target = selected
-        if (uri != null && target != null) {
-            scope.launch {
-                try {
-                    val fileName = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                        ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else "attachment" }
-                        ?: "attachment"
-                    val mimeType = context.contentResolver.getType(uri) ?: "application/octet-stream"
-                    val bytes = withContext(Dispatchers.IO) {
-                        context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                            ?: throw IllegalStateException("خواندن فایل ممکن نشد.")
-                    }
-                    if (!hasValidatedInternet()) {
-                        withContext(Dispatchers.IO) { offlineAttachmentQueue.add(target.id, fileName, mimeType, "file", bytes) }
-                        pendingAttachments = offlineAttachmentQueue.load()
-                        status = "فایل رمزگذاری‌شده فقط روی گوشی در صف ماند؛ ارسال نشد."
-                    } else {
-                        withContext(Dispatchers.IO) { client.sendAttachment(target.id, userId, fileName, mimeType, bytes) }
-                        val refreshed = withContext(Dispatchers.IO) { client.loadMessages(target.id) }
-                        messages = refreshed
-                        try { withContext(Dispatchers.IO) { client.markMessagesRead(refreshed, userId) } }
-                        catch (_: Exception) { }
-                        status = "فایل ارسال شد."
-                    }
-                } catch (e: Exception) { status = e.message ?: "ارسال فایل ناموفق بود" }
-            }
-        }
     }
 
     fun refreshConversations() {
