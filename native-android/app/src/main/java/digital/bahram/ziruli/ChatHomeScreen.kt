@@ -282,10 +282,11 @@ fun ChatHomeScreen(userId: String, accessToken: String, notificationCallId: Stri
             ?: throw IllegalStateException("گفتگوی ساخته‌شده در فهرست حساب پیدا نشد.")
         selected = target
         conversationPage = ""
-        messages = withContext(Dispatchers.IO) { client.loadMessages(target.id) }
+        val loadedMessages = withContext(Dispatchers.IO) { client.loadMessages(target.id) }
+        messages = loadedMessages
         withContext(Dispatchers.IO) {
-            if (privacySettings.readReceipts) client.markMessagesRead(messages, userId)
-            else client.markMessagesDelivered(messages, userId)
+            if (privacySettings.readReceipts) client.markMessagesRead(loadedMessages, userId)
+            else client.markMessagesDelivered(loadedMessages, userId)
         }
         status = ""
     }
