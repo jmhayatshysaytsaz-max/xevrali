@@ -13,7 +13,7 @@ import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
 
-data class ZiruliConversation(val id: String, val title: String, val kind: String, val description: String = "", val avatarPath: String? = null)
+data class ZiruliConversation(val id: String, val title: String, val kind: String, val description: String = "", val avatarPath: String? = null, val isFavorite: Boolean = false, val isMuted: Boolean = false)
 data class ZiruliMessage(val id: String, val senderId: String, val body: String, val createdAt: String, val attachmentPath: String? = null, val editedAt: String? = null, val deletedAt: String? = null, val attachmentMimeType: String? = null, val messageType: String = "text", val replyToId: String? = null, val forwardedFromId: String? = null, val deliveredByOthers: Boolean = false, val readByOthers: Boolean = false)
 data class ZiruliProfile(val id: String, val handle: String, val fullName: String, val avatarPath: String?, val bio: String, val role: String = "member", val bannedAt: String? = null)
 data class ZiruliSearchResult(val kind: String, val title: String, val detail: String, val conversationId: String, val messageId: String? = null, val profileId: String? = null)
@@ -46,11 +46,12 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
             val rows = JSONArray(raw)
             val hiddenIds = loadHiddenConversationIds(userId)
             val favoriteIds = loadFavoriteConversationIds(userId)
+            val mutedIds = loadMutedConversationIds(userId)
             return (0 until rows.length()).mapNotNull { i ->
                 val conversation = rows.optJSONObject(i)?.optJSONObject("conversations") ?: return@mapNotNull null
                 val id = conversation.optString("id")
                 if (id.isBlank() || id in hiddenIds) return@mapNotNull null
-                ZiruliConversation(id, conversation.optString("title").ifBlank { "گفتگوی خصوصی" }, conversation.optString("kind"), conversation.optString("description"), conversation.optString("avatar_path").takeIf { it.isNotBlank() && it != "null" })
+                ZiruliConversation(id, conversation.optString("title").ifBlank { "گفتگوی خصوصی" }, conversation.optString("kind"), conversation.optString("description"), conversation.optString("avatar_path").takeIf { it.isNotBlank() && it != "null" }, id in favoriteIds, id in mutedIds)
             }.sortedByDescending { it.id in favoriteIds }
         }
     }
@@ -58,7 +59,15 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
     fun searchMessages(conversationId: String, query: String): List<ZiruliMessage> {
         val term = query.trim()
         if (term.isBlank()) return emptyList()
-        return loadMessages(conversationId, 500).filter {
+        val allMessages = mutableListOf<ZiruliMessage>()
+        var offset = 0
+        while (true) {
+            val page = loadMessages(conversationId, 500, offset)
+            allMessages += page
+            if (page.size < 500) break
+            offset += page.size
+        }
+        return allMessages.filter {
             it.deletedAt == null && (it.body.contains(term, ignoreCase = true) ||
                 it.attachmentPath?.contains(term, ignoreCase = true) == true)
         }
@@ -113,9 +122,10 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         return results.distinctBy { "${it.kind}:${it.profileId ?: it.conversationId}:${it.messageId ?: it.title}" }.take(100)
     }
 
-    fun loadMessages(conversationId: String, limit: Int = 100): List<ZiruliMessage> {
+    fun loadMessages(conversationId: String, limit: Int = 100, offset: Int = 0): List<ZiruliMessage> {
         val safeLimit = limit.coerceIn(1, 500)
-        val url = baseUrl.trimEnd('/') + "/rest/v1/messages?select=id,sender_id,body,created_at,metadata,edited_at,deleted_at,reply_to_id,forwarded_from_id&conversation_id=eq.$conversationId&order=created_at.desc&limit=$safeLimit"
+        val safeOffset = offset.coerceAtLeast(0)
+        val url = baseUrl.trimEnd('/') + "/rest/v1/messages?select=id,sender_id,body,created_at,metadata,edited_at,deleted_at,reply_to_id,forwarded_from_id&conversation_id=eq.$conversationId&order=created_at.desc&limit=$safeLimit&offset=$safeOffset"
         val req = auth(Request.Builder().url(url)).get().build()
         http.newCall(req).execute().use { response ->
             val raw = response.body?.string().orEmpty()
@@ -742,6 +752,17 @@ class SupabaseMessagingClient(private val baseUrl: String, private val publishab
         http.newCall(req).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             check(response.isSuccessful) { "دریافت فهرست منتخب‌ها ناموفق بود (${response.code}). $raw" }
+            val rows = JSONArray(raw)
+            return (0 until rows.length()).mapNotNull { rows.optJSONObject(it)?.optString("conversation_id") }.toSet()
+        }
+    }
+
+    fun loadMutedConversationIds(userId: String): Set<String> {
+        val url = baseUrl.trimEnd('/') + "/rest/v1/conversation_preferences?select=conversation_id&user_id=eq.$userId&is_muted=eq.true"
+        val req = auth(Request.Builder().url(url)).get().build()
+        http.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "دریافت وضعیت بی‌صداکردن گفتگوها ناموفق بود (${response.code}). $raw" }
             val rows = JSONArray(raw)
             return (0 until rows.length()).mapNotNull { rows.optJSONObject(it)?.optString("conversation_id") }.toSet()
         }

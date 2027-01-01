@@ -53,10 +53,10 @@ fun ConversationActionMenu(
 ) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         if (conversation.kind == "group" || conversation.kind == "channel") {
-            DropdownMenuItem(text = { Text("افزودن به فهرست") }, onClick = { onDismiss(); onFavorite() })
+            DropdownMenuItem(text = { Text(if (conversation.isFavorite) "حذف از فهرست" else "افزودن به فهرست") }, onClick = { onDismiss(); onFavorite() })
             DropdownMenuItem(text = { Text("رسانه گروه") }, onClick = { onDismiss(); onPage("media") })
             DropdownMenuItem(text = { Text("اطلاعات گروه") }, onClick = { onDismiss(); onPage("info") })
-            DropdownMenuItem(text = { Text("بی‌صدا کردن اعلان‌های این گروه") }, onClick = { onDismiss(); onMute() })
+            DropdownMenuItem(text = { Text(if (conversation.isMuted) "فعال‌کردن دوباره اعلان‌های گروه" else "بی‌صدا کردن اعلان‌های این گروه") }, onClick = { onDismiss(); onMute() })
             DropdownMenuItem(text = { Text("تغییر زمینه این گفت‌وگو") }, onClick = { onDismiss(); onPage("theme") })
             DropdownMenuItem(text = { Text("پاک کردن گفت‌وگو") }, onClick = { onDismiss(); onClear() })
             DropdownMenuItem(text = { Text("خروج از گروه") }, onClick = { onDismiss(); onLeave() })
